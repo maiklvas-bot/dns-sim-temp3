@@ -16,6 +16,7 @@ import {
   calculateSimulationScoreSummary,
   type CompetencyTotals,
 } from "../shared/simulation-scoring";
+import nodemailer from "nodemailer";
 import * as React from "react";
 import { sendPendingAnswers } from "../client/src/features/simulation-engine/persistence/answer-queue";
 import { apiRequest } from "@/lib/queryClient";
@@ -825,6 +826,41 @@ async function main() {
         );
         assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
         assert.ok(pdf.subarray(-1024).toString().includes("%%EOF"));
+      }
+    });
+
+    await check("replyTo ставится только для одиночного корректного адреса, письмо не отправляется", async () => {
+      const sent: any[] = [];
+      const realCreate = nodemailer.createTransport;
+      const saved = { host: process.env.FEEDBACK_SMTP_HOST, from: process.env.FEEDBACK_FROM };
+      (nodemailer as any).createTransport = () => ({ sendMail: async (mail: unknown) => { sent.push(mail); } });
+      process.env.FEEDBACK_SMTP_HOST = "smtp.invalid";
+      process.env.FEEDBACK_FROM = "sim@example.invalid";
+      try {
+        const { sendFeedbackMail } = await import("../server/mail");
+        const deliver = async (contact: string) => {
+          await sendFeedbackMail({ category: "c", message: "сообщение", contact });
+          return sent[sent.length - 1];
+        };
+        assert.equal((await deliver("  Ivan.Petrov+sim@dns-shop.ru ")).replyTo, "Ivan.Petrov+sim@dns-shop.ru");
+        for (const contact of [
+          "a@example.com, b@example.com",
+          "a@example.com;b@example.com",
+          "Имя <a@example.com>",
+          "группа: a@example.com, b@example.com;",
+          "a@example.com\r\nBcc: b@example.com",
+          "a@example.com b@example.com",
+          "звоните, почта a@example.com",
+          "@login",
+        ]) {
+          const mail = await deliver(contact);
+          assert.equal(mail.replyTo, undefined, contact);
+          assert.ok(mail.text.includes(`Контакт для ответа: ${contact}`), contact);
+        }
+      } finally {
+        (nodemailer as any).createTransport = realCreate;
+        if (saved.host === undefined) delete process.env.FEEDBACK_SMTP_HOST; else process.env.FEEDBACK_SMTP_HOST = saved.host;
+        if (saved.from === undefined) delete process.env.FEEDBACK_FROM; else process.env.FEEDBACK_FROM = saved.from;
       }
     });
   } finally {
