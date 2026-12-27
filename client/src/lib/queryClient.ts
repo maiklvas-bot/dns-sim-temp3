@@ -27,7 +27,7 @@ function isMutatingMethod(method: string) {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly body?: any) {
     super(message);
   }
 }
@@ -47,9 +47,10 @@ async function throwIfResNotOk(res: Response) {
 
     const rawText = await res.text();
     let message = "";
+    let payload: any = null;
 
     try {
-      const payload = rawText ? JSON.parse(rawText) : null;
+      payload = rawText ? JSON.parse(rawText) : null;
       message = payload?.message || payload?.error || "";
       if (payload?.errors && typeof payload.errors === "string") {
         message = message ? `${message}: ${payload.errors}` : payload.errors;
@@ -72,6 +73,7 @@ async function throwIfResNotOk(res: Response) {
     throw new ApiError(
       message || fallbackByStatus[res.status] || res.statusText || "Не удалось выполнить запрос.",
       res.status,
+      payload,
     );
   }
 }
@@ -83,6 +85,8 @@ export async function apiRequest(
   options?: {
     headers?: Record<string, string>;
     keepalive?: boolean;
+    /** Зависший запрос прерывается и считается обрывом связи. */
+    timeoutMs?: number;
   },
 ): Promise<Response> {
   const headers: Record<string, string> = {
@@ -100,6 +104,7 @@ export async function apiRequest(
     headers,
     body: data ? JSON.stringify(data) : undefined,
     keepalive: options?.keepalive,
+    signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
   });
 
   await throwIfResNotOk(res);

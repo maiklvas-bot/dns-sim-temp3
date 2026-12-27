@@ -445,3 +445,25 @@ export interface DecideResponse {
   simTime: string;
   replayed?: boolean;
 }
+
+/** Вариант, как его видит участник до ответа: без баллов, эффектов и перехода. */
+export interface RuntimeOption {
+  id: string;
+  text: string;
+  status?: CaseOption["status"];
+}
+
+export type RuntimeCaseCycle = Omit<CaseCycle, "options"> & { options: RuntimeOption[] };
+export type RuntimeSimCase = Omit<SimCase, "cycles"> & { cycles: RuntimeCaseCycle[] };
+export type RuntimeEmailCase = Omit<EmailCase, "options"> & { options: RuntimeOption[] };
+export type RuntimeMessengerCase = Omit<MessengerCase, "options"> & { options: RuntimeOption[] };
+export type RuntimeVideoCase = Omit<VideoCase, "options"> & { options: RuntimeOption[] };
+
+/** Контент в движке участника. */
+export type RuntimeSimulationContent =
+  Omit<PublicSimulationContent, "cases" | "emailCases" | "messengerCases" | "videoCases"> & {
+    cases: RuntimeSimCase[];
+    emailCases: RuntimeEmailCase[];
+    messengerCases: RuntimeMessengerCase[];
+    videoCases: RuntimeVideoCase[];
+  };

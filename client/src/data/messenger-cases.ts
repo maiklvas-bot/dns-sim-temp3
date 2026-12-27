@@ -1,4 +1,4 @@
-import type { ChatInfo, MessengerCase, MessengerOption } from "@shared/simulation-content";
+import type { ChatInfo, RuntimeMessengerCase as MessengerCase, RuntimeOption as MessengerOption } from "@shared/simulation-content";
 import { createRuntimeArrayProxy, getSimulationContentSnapshot } from "@/lib/runtime-content";
 
 export type { ChatInfo, MessengerCase, MessengerOption };

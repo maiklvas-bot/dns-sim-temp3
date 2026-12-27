@@ -3,10 +3,11 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { accumulateCompetencyTotals, calculateSimulationScoreSummary, type CompetencyTotals } from "../shared/simulation-scoring";
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "dns-decide-"));
@@ -170,6 +171,8 @@ async function call(method: string, pathname: string, body?: unknown, headers: R
 
 async function main() {
   const { sqlite, contentStorage } = await seed();
+  // Тест пишет в базу рядом с сервером: ждать блокировку, а не падать.
+  sqlite.pragma("busy_timeout = 5000");
   const server = await startServer();
   baseUrl = server.baseUrl;
 
@@ -404,6 +407,104 @@ async function main() {
       } finally {
         resetContent();
       }
+    });
+
+    // ── Клиент ─────────────────────────────────────────────────────────
+    // Движок тянет звуки и картинки, которые понимает только сборщик: собираем его esbuild.
+    const bundle = path.join(tempDir, "engine.mjs");
+    const { build } = await import("esbuild");
+    await build({
+      stdin: {
+        resolveDir: process.cwd(),
+        contents: `
+          export * from "./client/src/features/simulation-engine/SimulationProviderRuntime";
+          export { setSimulationContentSnapshot } from "./client/src/lib/runtime-content";
+          ${existsSync("client/src/features/simulation-engine/persistence/decision-errors.ts")
+            ? 'export { classifyDecisionError } from "./client/src/features/simulation-engine/persistence/decision-errors";' : ""}
+          export { ApiError } from "./client/src/lib/queryClient";
+        `,
+      },
+      outfile: bundle, bundle: true, format: "esm", platform: "node", jsx: "automatic", logLevel: "silent",
+      tsconfig: path.resolve("tsconfig.json"),
+      alias: { "@assets": path.resolve("attached_assets") },
+      loader: { ".mp3": "empty", ".png": "empty", ".jpg": "empty", ".svg": "empty", ".webp": "empty", ".css": "empty" },
+      banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+    });
+    const engine = await import(pathToFileURL(bundle).href) as any;
+    const { setSimulationContentSnapshot } = engine;
+
+    /** Смена в движке участника с одним открытым звонком по кейсу. */
+    async function engineWithCall(caseId: string) {
+      const content = (await call("GET", "/api/simulation-content")).body;
+      setSimulationContentSnapshot(content, content.settings);
+      let state = engine.reducer(engine.getInitialState(), {
+        type: "BOOTSTRAP_SIMULATION",
+        payload: {
+          participantName: "e2e", selectedCaseIds: [caseId], timeLimit: 60,
+          enabledChannels: { audio: false, email: false, messenger: false, video: false },
+        },
+      });
+      state = engine.reducer({ ...state, sessionId: 1, elapsedSeconds: state.nextSignalAt }, { type: "FIRE_SIGNAL" });
+      return state;
+    }
+    const submit = (state: any, index = 0) => engine.reducer(state, {
+      type: "SUBMIT_DECISION",
+      payload: {
+        sourceType: "main_case", contentId: state.activeSignals[0].caseId, signal: state.activeSignals[0],
+        option: state.activeSignals[0].options[index], timestamp: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    const serverAnswer = (pending: any, extra: Record<string, unknown> = {}) => ({
+      optionId: pending.body.optionId, optionText: "текст", level: 4, baseScore: 4, score: 4, timerPenalty: 0,
+      effects: effectsFor(1), competencyScores: { planning: 4 }, nextCycleIndex: 1, nextDelaySeconds: 30,
+      timer: pending.body.details.timer, timestamp: "2026-01-02T00:00:00.000Z", simTime: "11:11", ...extra,
+    });
+
+    await check("клиент: выбор фиксирует время, ничего не считает и не принимает второй клик", async () => {
+      const state = await engineWithCall("M1");
+      const pending = submit(state);
+      assert.equal(pending.decisions.length, 0);
+      assert.deepEqual(pending.metrics, state.metrics);
+      assert.equal(pending.pendingDecision.body.visit, 0);
+      assert.equal(pending.pendingDecision.body.cycle, 1);
+      assert.equal(pending.pendingDecision.body.optionId, state.activeSignals[0].options[0].id);
+      assert.equal(pending.pendingDecision.body.simTime, state.simDateTime);
+      assert.ok(!("score" in pending.pendingDecision.body));
+      assert.equal(submit(pending, 1), pending);
+    });
+
+    await check("клиент: ответ сервера применяется со временем клика", async () => {
+      const pending = submit(await engineWithCall("M1"));
+      const later = { ...pending, elapsedSeconds: pending.elapsedSeconds + 900, simDateTime: "17:00" };
+      const done = engine.reducer(later, { type: "RESOLVE_DECISION", payload: serverAnswer(pending.pendingDecision) });
+      assert.equal(done.pendingDecision, null);
+      const [decision] = done.decisions;
+      assert.equal(decision.timestamp, "2026-01-01T00:00:00.000Z");
+      assert.equal(decision.simTime, pending.simDateTime);
+      assert.deepEqual(decision.timer, pending.pendingDecision.body.details.timer);
+      assert.equal(decision.score, 4);
+      assert.deepEqual(decision.competencyScores, { planning: 4 });
+      assert.deepEqual(done.caseQueue, [1]);
+      assert.equal(done.nextSignalAt, pending.pendingDecision.at.elapsedSeconds + 30);
+    });
+
+    await check("клиент: пока ответ не принят, смена сама не завершается", async () => {
+      const pending = submit(await engineWithCall("DONE"));
+      const emptied = { ...pending, activeSignals: [], caseQueue: [] };
+      assert.equal(engine.shouldAutoCompleteSimulation(emptied), false);
+      assert.equal(engine.shouldAutoCompleteSimulation({ ...emptied, pendingDecision: null }), true);
+      const dropped = engine.reducer(pending, { type: "DROP_DECISION" });
+      assert.equal(dropped.pendingDecision, null);
+      assert.equal(dropped.activeSignals.length, 1);
+    });
+
+    await check("клиент: какие ошибки отправки повторять", async () => {
+      const { classifyDecisionError, ApiError } = engine;
+      assert.equal(classifyDecisionError(new TypeError("fetch failed")), "retry");
+      for (const status of [408, 429, 500, 502, 503]) assert.equal(classifyDecisionError(new ApiError("x", status)), "retry", String(status));
+      for (const status of [401, 403]) assert.equal(classifyDecisionError(new ApiError("x", status)), "access", String(status));
+      assert.equal(classifyDecisionError(new ApiError("x", 409, { code: "DECISION_ALREADY_MADE" })), "already");
+      for (const status of [400, 404, 409]) assert.equal(classifyDecisionError(new ApiError("x", status)), "drop", String(status));
     });
   } finally {
     stopServer(server.child);

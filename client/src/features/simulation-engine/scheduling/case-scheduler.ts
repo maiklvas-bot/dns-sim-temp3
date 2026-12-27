@@ -9,7 +9,7 @@ function midpointBetween(min: number, max: number) {
   return Math.round((Math.min(min, max) + Math.max(min, max)) / 2);
 }
 
-export function shuffleOptions<T extends { level: number }>(options: T[]): T[] {
+export function shuffleOptions<T>(options: T[]): T[] {
   const result = [...options];
   for (let index = result.length - 1; index > 0; index--) {
     const targetIndex = Math.floor(Math.random() * (index + 1));

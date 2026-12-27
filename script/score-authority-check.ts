@@ -18,8 +18,6 @@ import {
 } from "../shared/simulation-scoring";
 import nodemailer from "nodemailer";
 import * as React from "react";
-import { sendPendingAnswers } from "../client/src/features/simulation-engine/persistence/answer-queue";
-import { apiRequest } from "@/lib/queryClient";
 import { buildReportFromSessionDetails } from "@/lib/report-data";
 
 // В report-data есть разметка значков, а tsx компилирует JSX по классической схеме.
@@ -806,52 +804,6 @@ async function main() {
       const pdf = await buildPdf({ caseTitle, optionText: "вариант" });
       assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
       assert.equal((await session.answer(answerBody(d, { caseTitle: "т".repeat(401) }))).status, 400);
-    });
-
-    /** Очередь клиента с настоящим apiRequest; сервер на каждый ответ отдаёт заданный статус. */
-    async function runQueue(statuses: Array<number | "network">) {
-      const realFetch = globalThis.fetch;
-      const attempted: number[] = [];
-      let persisted = 0;
-      globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
-        const index = JSON.parse(String(init?.body)).index as number;
-        attempted.push(index);
-        const status = statuses[index];
-        if (status === "network") throw new TypeError("fetch failed");
-        return new Response(JSON.stringify({ message: "x" }), { status });
-      }) as typeof fetch;
-      const warn = console.warn;
-      let warnings = 0;
-      console.warn = () => { warnings += 1; };
-      let failed = false;
-      try {
-        await sendPendingAnswers(
-          statuses.map((_, index) => ({ index })),
-          0,
-          (answer) => apiRequest("POST", "/api/sessions/1/answers", answer),
-          (nextIndex) => { persisted = nextIndex; return true; },
-        );
-      } catch {
-        failed = true;
-      } finally {
-        globalThis.fetch = realFetch;
-        console.warn = warn;
-      }
-      return { attempted, persisted, failed, warnings };
-    }
-
-    await check("отклонённый сервером ответ не останавливает отправку следующих", async () => {
-      for (const status of [400, 404, 409]) {
-        assert.deepEqual(await runQueue([200, status, 200]),
-          { attempted: [0, 1, 2], persisted: 3, failed: false, warnings: 1 }, String(status));
-      }
-    });
-
-    await check("при сетевой ошибке и временном отказе ответ остаётся в очереди", async () => {
-      for (const status of ["network", 401, 403, 408, 429, 500, 503] as const) {
-        assert.deepEqual(await runQueue([200, status, 200]),
-          { attempted: [0, 1], persisted: 1, failed: true, warnings: 0 }, String(status));
-      }
     });
 
     await check("PDF строится с вариантом в 5000 знаков", async () => {

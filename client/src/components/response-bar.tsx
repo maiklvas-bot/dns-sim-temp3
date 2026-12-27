@@ -1,10 +1,11 @@
+import type { RuntimeOption } from "@shared/simulation-content";
 import { useSimulation } from "../context/SimulationContext";
-import { stopCurrentAudio } from "../data/audio-map";
 import { summarizeOptionText } from "@/lib/choice-text";
 import { EMAIL_CASES } from "../data/email-cases";
 import { CHATS, MESSENGER_CASES } from "../data/messenger-cases";
 import { VIDEO_CASES } from "../data/video-cases";
 import DeadlineChip from "./deadline-chip";
+import type { ActionPanelSource } from "../context/SimulationContext";
 
 export function OptionCard({
   option,
@@ -12,17 +13,24 @@ export function OptionCard({
   onClick,
   className = "",
   fitToContent = false,
+  disabled = false,
+  sending = false,
 }: {
-  option: any;
+  option: RuntimeOption;
   idx: number;
   onClick: () => void;
   className?: string;
   fitToContent?: boolean;
+  disabled?: boolean;
+  /** этот вариант выбран и ждёт ответа сервера */
+  sending?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className={`flex w-full flex-col rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:border-[#f68b1f]/45 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f68b1f]/55 focus-visible:ring-offset-0 active:scale-[0.99] cursor-pointer ${className}`}
+      disabled={disabled}
+      aria-busy={sending}
+      className={`flex w-full flex-col rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:border-[#f68b1f]/45 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f68b1f]/55 focus-visible:ring-offset-0 active:scale-[0.99] cursor-pointer disabled:cursor-wait disabled:opacity-60 aria-busy:border-primary aria-busy:opacity-100 ${className}`}
       data-testid={`option-${idx}`}
       title={option.text}
     >
@@ -34,6 +42,7 @@ export function OptionCard({
           className="text-sm leading-6 text-foreground whitespace-pre-wrap break-words"
         >
           {fitToContent ? option.text : summarizeOptionText(option.text)}
+          {sending && <span className="mt-1 block text-xs font-semibold text-primary" role="status">Отправляем…</span>}
         </p>
       </div>
     </button>
@@ -101,7 +110,7 @@ function PanelHeader({
 }
 
 export default function ResponseBar() {
-  const { state, dispatch } = useSimulation();
+  const { state, submitDecision, canDecide } = useSimulation();
   const { activeSignals } = state;
 
   const currentSignal =
@@ -121,37 +130,18 @@ export default function ResponseBar() {
       ? VIDEO_CASES.find((video) => video.id === state.actionPanelContentId) || null
       : null;
 
-  const handleSignalOption = (option: any) => {
-    if (!currentSignal) {
-      return;
-    }
-    stopCurrentAudio();
-    dispatch({ type: "SELECT_OPTION", payload: { option, signal: currentSignal } });
+  const choose = (sourceType: ActionPanelSource, contentId: string, option: RuntimeOption) => {
+    submitDecision({
+      sourceType,
+      contentId,
+      option,
+      signal: sourceType === "main_case" ? currentSignal || undefined : undefined,
+    });
   };
-
-  const handleEmailOption = (option: any) => {
-    if (!currentEmail) {
-      return;
-    }
-    stopCurrentAudio();
-    dispatch({ type: "ANSWER_EMAIL", payload: { emailId: currentEmail.id, option } });
-  };
-
-  const handleMessengerOption = (option: any) => {
-    if (!currentMessenger) {
-      return;
-    }
-    stopCurrentAudio();
-    dispatch({ type: "ANSWER_MESSENGER", payload: { msgId: currentMessenger.id, option } });
-  };
-
-  const handleVideoOption = (option: any) => {
-    if (!currentVideo) {
-      return;
-    }
-    stopCurrentAudio();
-    dispatch({ type: "ANSWER_VIDEO", payload: { videoId: currentVideo.id, option } });
-  };
+  const optionState = (option: RuntimeOption) => ({
+    disabled: !canDecide,
+    sending: state.pendingDecision?.body.optionId === option.id,
+  });
 
   if (!state.actionPanelSource || !state.actionPanelContentId) {
     return <EmptyPanel />;
@@ -176,7 +166,8 @@ export default function ResponseBar() {
                 option={option}
                 idx={idx}
                 fitToContent
-                onClick={() => handleSignalOption(option)}
+                {...optionState(option)}
+                onClick={() => choose("main_case", currentSignal.caseId, option)}
               />
             ))}
           </div>
@@ -208,7 +199,8 @@ export default function ResponseBar() {
                 option={option}
                 idx={idx}
                 fitToContent
-                onClick={() => handleEmailOption(option)}
+                {...optionState(option)}
+                onClick={() => choose("email", currentEmail.id, option)}
               />
             ))}
           </div>
@@ -242,7 +234,8 @@ export default function ResponseBar() {
                 option={option}
                 idx={idx}
                 fitToContent
-                onClick={() => handleMessengerOption(option)}
+                {...optionState(option)}
+                onClick={() => choose("messenger", currentMessenger.id, option)}
               />
             ))}
           </div>
@@ -274,7 +267,8 @@ export default function ResponseBar() {
                 option={option}
                 idx={idx}
                 fitToContent
-                onClick={() => handleVideoOption(option)}
+                {...optionState(option)}
+                onClick={() => choose("video", currentVideo.id, option)}
               />
             ))}
           </div>

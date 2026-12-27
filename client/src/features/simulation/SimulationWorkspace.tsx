@@ -14,6 +14,7 @@ import { setLiveSimulationRole } from "@/lib/live-session";
 import { ThemeToggle, useDnsTheme } from "@/components/theme-toggle";
 import { BrandVisualBackdrop } from "@/components/brand-access-shell";
 import { ProductFooter } from "@/components/product-footer";
+import LinkBanner from "@/components/link-banner";
 import { SimulationProgressCompact, SimulationProgressRail } from "./layout/SimulationProgressRail";
 import { useIsMobile } from "@/hooks/use-mobile";
 import storeBg from "@assets/store_bg.png";
@@ -58,11 +59,11 @@ export default function SimulationPage() {
 
   // Navigate to results when completed
   useEffect(() => {
-    if (state.isCompleted) {
+    if (state.isCompleted && !state.pendingDecision) {
       const timeout = setTimeout(() => navigate("/results"), 1500);
       return () => clearTimeout(timeout);
     }
-  }, [state.isCompleted, navigate]);
+  }, [state.isCompleted, state.pendingDecision, navigate]);
 
   const isLowTime = state.timeRemaining < 120;
   const pendingSignals = state.activeSignals.filter(s => !s.isExpired).length;
@@ -305,6 +306,7 @@ export default function SimulationPage() {
               <span>{isReadOnly ? "Только просмотр" : "Завершить"}</span>
             </button>
           </div>
+        <LinkBanner className="mx-3 mt-2" />
         {pauseLimitReached && !state.isPaused ? (<div className="mx-3 mt-2 rounded-xl border border-[#ff4444]/40 bg-[#ff4444]/10 px-3 py-2 text-xs text-[#ffd7d7]">Достигнут лимит пауз. Новая пауза недоступна: это нарушение безопасности проведения симуляции.</div>) : null}
         </header>
 
