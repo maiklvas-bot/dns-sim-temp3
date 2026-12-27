@@ -18,6 +18,7 @@ import {
   excelExportSchema,
   listResultsQuerySchema,
   liveRecoverSessionParamSchema,
+  patchSessionSchema,
   pdfExportSchema,
   safeParse,
   sessionIdParamSchema,
@@ -1339,6 +1340,34 @@ assertSchemaRejects(
   excelExportSchema,
   { sheets: [] },
   "XLSX export schema must reject empty workbook payloads",
+);
+
+// Поведение, которое переход на zod 4 менял бы без явных поправок в validation.ts.
+const minimalPdf = safeParse(pdfExportSchema, {});
+assertCondition(
+  minimalPdf.success
+    && JSON.stringify((minimalPdf.data as { verdict: unknown }).verdict) === '{"level":"","description":""}',
+  "PDF export defaults must fill the nested verdict fields",
+);
+assertSchemaAccepts(
+  patchSessionSchema,
+  { completedAt: "2026-12-27T10:00Z" },
+  "UTC timestamps without seconds must stay accepted",
+);
+assertSchemaRejects(
+  patchSessionSchema,
+  { completedAt: "2026-12-27T10:00:00+05:00" },
+  "Timestamps with a timezone offset must stay rejected",
+);
+const badWeightKey = safeParse(adminSettingsSchema, { caseWeights: { "bad key": 1 } });
+assertCondition(
+  !badWeightKey.success && badWeightKey.errors === "caseWeights.bad key: ID содержит недопустимые символы",
+  "Record key errors must keep the message of the key schema",
+);
+const wrongType = safeParse(staffElevationBodySchema, { password: [] });
+assertCondition(
+  !wrongType.success && !wrongType.errors.includes("Пароль"),
+  "A wrong value type must not also report length errors",
 );
 
 await runAdminStorageAcceptanceChecks();
