@@ -54,6 +54,10 @@ npm run build
 npm start
 ```
 
+## Медиа кейсов
+
+Добавить записи и ролики в уже работающую базу: `npm run media:bind` (только показывает), `npm run media:bind -- --apply` (записывает). Подробности и запуск в Docker — `docs/DEPLOY_PLAN.md`, раздел «Медиа кейсов».
+
 ## Docker deployment
 
 Для серверного развертывания теперь есть готовый Docker-режим:

@@ -9,7 +9,7 @@
     "start": "cross-env NODE_ENV=production node --env-file-if-exists=.env dist/index.cjs",
     "check": "tsc",
     "lint": "npm run check",
-    "test": "tsx script/ci-smoke.ts && tsx script/score-authority-check.ts && tsx script/decide-check.ts",
+    "test": "tsx script/ci-smoke.ts && tsx script/score-authority-check.ts && tsx script/decide-check.ts && tsx script/media-check.ts",
     "test:ops": "node script/check-ops-safety.mjs",
     "test:ui": "node script/check-ui-acceptance.mjs",
     "test:browser": "node script/browser-acceptance.mjs",
@@ -26,6 +26,7 @@
     "staff:create": "tsx script/create-staff-account.ts",
     "media:import-local": "tsx script/import-local-media.ts",
     "media:import": "npm run media:import-local --",
+    "media:bind": "tsx script/bind-media.ts",
     "typecheck": "npm run check",
     "uploads:sync": "tsx script/sync-uploads.ts",
     "uploads:check": "tsx script/sync-uploads.ts --check"

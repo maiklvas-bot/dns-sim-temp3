@@ -4,7 +4,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Pause, Play } from "lucide-react";
 import { StructuredOptionsEditor } from "../cases/CaseEditors";
-import { getPreviewAudioUrl } from "../cases/case-editor-support";
 import { Field, FieldArea, SelectField, SuggestField } from "./AdminFields";
 
 /**
@@ -89,7 +88,7 @@ export function EntityEditor({
   const videoAssets = assets.filter((asset) => asset.kind === "video");
   const selectedAudioAsset = audioAssets.find((asset) => asset.id === entity.audioAssetId);
   const selectedVideoAsset = videoAssets.find((asset) => asset.id === entity.videoAssetId);
-  const previewAudioUrl = selectedAudioAsset?.publicUrl || getPreviewAudioUrl(entity.id, mode);
+  const previewAudioUrl = selectedAudioAsset?.publicUrl || entity.audioUrl || null;
   const previewKey = `${mode}:${entity.id}`;
   const isPreviewActive = activePreviewKey === previewKey;
   const competencyOptions = competencies.map((competency) => ({

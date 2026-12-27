@@ -102,8 +102,9 @@ function TalkingAvatarPlayer({
       mediaVideoRef.current.onwaiting = null;
       mediaVideoRef.current.onplaying = null;
     }
+    // Общий голос здесь не трогаем: плеер закрывается и тогда, когда участник
+    // открыл звонок, и его речь уже играет.
     setNonCriticalAudioSuppressed(false);
-    stopCurrentAudio();
     fallbackStartedRef.current = false;
     setMouthOpen(false);
   };

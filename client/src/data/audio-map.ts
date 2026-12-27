@@ -269,6 +269,27 @@ export function stopCurrentAudio(): void {
   isPlaying = false;
 }
 
+/** Обрывает речь или разовый сигнал. Повторяющийся звонок не трогает. */
+export function stopVoiceAudio(): void {
+  if (!currentAudio) return;
+  currentAudio.pause();
+  currentAudio.currentTime = 0;
+  currentAudio = null;
+  isPlaying = false;
+  if (audioQueue.length) playNext();
+}
+
+/** Выполняет действие после текущей записи, а если ничего не играет — сразу. Возвращает отмену. */
+export function afterCurrentVoice(action: () => void): () => void {
+  const voice = currentAudio;
+  if (!voice || voice.ended || voice.paused) {
+    action();
+    return () => {};
+  }
+  voice.addEventListener("ended", action, { once: true });
+  return () => voice.removeEventListener("ended", action);
+}
+
 export function isCurrentAudioSource(src: string | null | undefined): boolean {
   if (!currentAudio || !src) {
     return false;
