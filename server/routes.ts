@@ -5,7 +5,7 @@ import { createServer, type Server } from "http";
 import { z } from "zod";
 import { accumulateCompetencyTotals } from "@shared/simulation-scoring";
 import { validateCase, shouldBlockCaseSave } from "@shared/case-validation";
-import { WIKI_NOTE_REQUIRED_FIELDS } from "@shared/simulation-content";
+import { WIKI_NOTE_REQUIRED_FIELDS, type DecideRequest } from "@shared/simulation-content";
 import { canContinueDebrief } from "@shared/debrief";
 import { debriefStorage } from "./debrief-storage";
 import { buildWorkbookBuffer } from "./excel-export";
@@ -23,6 +23,7 @@ import {
   scoreDecisions,
   type ScoringSnapshot,
 } from "./session-scoring";
+import { decide } from "./decide";
 import {
   createSimulationSessionToken,
   hashSimulationSessionToken,
@@ -62,6 +63,7 @@ import {
   createLiveSessionSchema,
   createSimulationSessionSchema,
   createZrdSessionSchema,
+  decideSchema,
   zrdIntentSchema,
   createZrdMatchSchema,
   joinZrdMatchSchema,
@@ -1149,6 +1151,34 @@ export async function registerRoutes(
         "Не удалось сохранить ответ участника.",
         error,
       ));
+    }
+  });
+
+  app.post("/api/sessions/:id/decide", validateParams(sessionIdParamSchema), requireSessionAccess, validateBody(decideSchema), (req, res, next) => {
+    try {
+      const session = req.simulationSession!;
+      const result = decide(session, req.validatedBody as DecideRequest);
+      if (result.status === 200 && result.answer) {
+        const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
+        if (snapshot) refreshResultFromAnswers(session.id, snapshot);
+        recordAudit(req, {
+          area: "simulation",
+          action: "simulation_answer_recorded",
+          actor: req.session.staff || {
+            username: session.participantName || "participant",
+            displayName: session.participantName || "Участник",
+            role: "participant",
+          },
+          entityType: "session-answer",
+          entityId: result.answer.id,
+          summary: `Сохранен ответ в симуляции #${session.id}: ${result.answer.caseTitle}`,
+          after: result.answer,
+          metadata: { sessionId: session.id },
+        });
+      }
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(internalApiError("SIMULATION_ANSWER_SAVE_FAILED", "Не удалось сохранить ответ участника.", error));
     }
   });
 

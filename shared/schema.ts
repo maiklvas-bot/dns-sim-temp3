@@ -387,6 +387,8 @@ export const sessionAnswers = sqliteTable("session_answers", {
   detailsJson: text("details_json").notNull().default("{}"),
   timestamp: text("timestamp").notNull(),
   simTime: text("sim_time").notNull(),
+  /** Только у решений, принятых через /decide. */
+  decisionKey: text("decision_key"),
 }, (table) => ({
   sessionIdx: index("session_answers_session_idx").on(table.sessionId),
 }));

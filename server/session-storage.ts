@@ -72,6 +72,11 @@ export class SessionStorage {
     return db.insert(sessionAnswers).values(input).returning().get();
   }
 
+  findDecision(sessionId: number, decisionKey: string) {
+    return db.select().from(sessionAnswers)
+      .where(and(eq(sessionAnswers.sessionId, sessionId), eq(sessionAnswers.decisionKey, decisionKey))).get();
+  }
+
   countSessionAnswers(sessionId: number) {
     return db.select({ count: sql<number>`count(*)` }).from(sessionAnswers)
       .where(eq(sessionAnswers.sessionId, sessionId)).get()!.count;

@@ -409,3 +409,39 @@ export interface SimulationSettingsSnapshot {
    */
   debriefMode?: "joint" | "solo";
 }
+
+/** Что участник сообщает о принятом решении. Баллы и эффекты сервер берёт из снимка смены. */
+export interface DecideRequest {
+  sourceType: SessionSourceType;
+  contentId: string;
+  cycle: number;
+  /** Номер повторного захода в этап кейса с обратной ссылкой, с нуля. */
+  visit: number;
+  optionId: string;
+  caseTitle: string;
+  simTime: string;
+  details: {
+    channelLabel: string;
+    responsibility: string;
+    zoneLabel: string;
+    timer: TimerSnapshot | null;
+  };
+}
+
+/** Что участник узнаёт о своём решении после ответа. */
+export interface DecideResponse {
+  optionId: string;
+  optionText: string;
+  level: number;
+  baseScore: number;
+  score: number;
+  timerPenalty: number;
+  effects: MetricEffects;
+  competencyScores: Record<string, number>;
+  nextCycleIndex: number | null;
+  nextDelaySeconds: number | null;
+  timer: TimerSnapshot | null;
+  timestamp: string;
+  simTime: string;
+  replayed?: boolean;
+}

@@ -201,6 +201,23 @@ export const addSessionAnswerSchema = z.object({
   simTime: z.string().max(50).optional().default(""),
 });
 
+/** Решение участника. */
+export const decideSchema = z.object({
+  sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+  contentId: idStringSchema,
+  cycle: z.number().int().min(1).max(100),
+  visit: z.number().int().min(0).max(100),
+  optionId: z.string().min(1).max(200),
+  caseTitle: z.string().max(400).optional().default(""),
+  simTime: z.string().max(50).optional().default(""),
+  details: z.object({
+    channelLabel: z.string().max(100).optional().default(""),
+    responsibility: z.string().max(500).optional().default(""),
+    zoneLabel: z.string().max(500).optional().default(""),
+    timer: boundedAnswerRecord.nullable().optional().default(null),
+  }),
+});
+
 /**
  * Схема для добавления метрик сессии.
  */
