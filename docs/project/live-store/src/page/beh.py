@@ -251,7 +251,7 @@ r("""<button class="g sp" style="padding:0 10px;flex:1.5">${i('copy')}Скопи
 r("""<button class="t" data-go="home">Назад</button></div></div><div class="row"><small>Оценщик""","""<button class="t" style="height:56px" data-go="home">Назад</button></div></div><div class="row"><small>Оценщик""")
 r("""<span class="row" style="gap:10px"><b class="n" style="font-weight:900;font-size:28px">""","""<span class="row" style="gap:10px"><b class="n" style="font-weight:900;font-size:28px;min-width:0">""")
 # поставил игрок: отдел за сотрудником остаётся, с прогулки он возвращается
-r("const move1=(s,k)=>{free(s);s.at=k;","const move1=(s,k)=>{free(s);s.at=k;s.mine=1;")
+r("const move1=(s,k)=>{free(s);s.at=k;","const move1=(s,k)=>{free(s);s.cx=s.sl=null;s.at=k;s.mine=1;")
 r("if(s.idle||s.st){const b=s.idle;","if(s.idle||s.st){const b=1;")
 # очередь к кассе приходит в своё время, даже если открыт разговор
 r("for(const c of [...L.c]){const at=!c.p.path.length;","if(L.sg&&L.sg[0]&&L.t>=L.sg[0][0])surge(L.sg.shift()[1]);for(const c of [...L.c]){const at=!c.p.path.length;")
