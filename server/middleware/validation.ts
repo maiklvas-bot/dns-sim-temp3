@@ -172,7 +172,8 @@ export const addSessionAnswerSchema = z.object({
   caseTitle: z.string().max(200).optional(),
   cycle: z.number().int().min(1).max(100).optional().default(1),
   optionLevel: z.number().int().min(0).max(100).optional(),
-  optionText: z.string().max(1000).optional(),
+  optionId: z.string().max(200).optional(),
+  optionText: z.string().max(5_000).optional(),
   score: z.number().min(0).max(100).optional(),
   rawEffects: z.record(z.any()).optional().default({}),
   competencyScores: z.record(z.number().min(0).max(100)).optional().default({}),
@@ -193,6 +194,20 @@ export const addSessionMetricsSchema = z.object({
   deliveryStatus: z.number().optional().default(0),
 });
 
+/** Решение участника: что выбрано и с каким таймером. Баллы сервер берёт из снимка смены. */
+const resultDecisionSchema = z.object({
+  sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+  contentId: idStringSchema,
+  cycle: z.number().int().min(1).max(100),
+  optionId: z.string().max(200).optional(),
+  optionText: z.string().max(5_000).optional(),
+  timestamp: z.string().max(50).optional(),
+  timer: z.object({
+    wasOverdue: z.boolean().optional(),
+    overdueSeconds: z.number().optional(),
+  }).nullable().optional(),
+});
+
 /**
  * Схема для сохранения результата сессии.
  */
@@ -204,6 +219,8 @@ export const upsertSessionResultSchema = z.object({
   timers: z.array(z.record(z.any())).optional().default([]),
   pauses: z.array(z.record(z.any())).optional().default([]),
   exportedAt: z.string().datetime().nullable().optional().default(null),
+  /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
+  decisions: z.array(resultDecisionSchema).max(2_000).optional(),
 });
 
 /**

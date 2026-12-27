@@ -32,7 +32,7 @@ function roundToTenth(value: number) {
 /** Штраф за просрочку: 1 балл за каждые начатые 2 минуты, не больше 2. */
 export function getTimerPenalty(timer: { wasOverdue?: boolean; overdueSeconds?: number } | null | undefined) {
   if (!timer?.wasOverdue) return 0;
-  return Math.min(2, Math.max(1, Math.ceil(Number(timer.overdueSeconds || 0) / 120)));
+  return Math.min(2, Math.max(1, Math.ceil((Number(timer.overdueSeconds) || 0) / 120)));
 }
 
 /** Балл решения: балл варианта минус штраф, в пределах шкалы 0–5. Для писем таймер не передаётся. */

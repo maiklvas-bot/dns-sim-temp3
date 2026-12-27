@@ -87,6 +87,13 @@ export class SessionStorage {
     }).returning().get();
   }
 
+  updateSessionResultScores(
+    sessionId: number,
+    scores: Pick<InsertSessionResult, "totalScore" | "averageScore" | "competencyAveragesJson" | "scoreSource">,
+  ) {
+    db.update(sessionResults).set(scores).where(eq(sessionResults.sessionId, sessionId)).run();
+  }
+
   getSessionAnswers(sessionId: number) {
     return db.select().from(sessionAnswers).where(eq(sessionAnswers.sessionId, sessionId)).all();
   }
@@ -155,8 +162,10 @@ export class SessionStorage {
     const metrics = this.getSessionMetrics(sessionId);
     const result = this.getSessionResult(sessionId);
 
+    const { scoringSnapshotJson: _scoringSnapshotJson, ...publicSession } = session;
+
     return {
-      session,
+      session: publicSession,
       answers,
       metrics,
       result: result
