@@ -13,6 +13,9 @@ import { accumulateCompetencyTotals, calculateSimulationScoreSummary, type Compe
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "dns-decide-"));
 process.env.SQLITE_PATH = path.join(tempDir, "decide.db");
+/** Тот же секрет, что у тестового сервера: публичные id вариантов считаются им. */
+const SESSION_SECRET = "decide-check-session-secret-000000000000000";
+process.env.SESSION_SECRET = SESSION_SECRET;
 
 const STAFF = { username: "decide-admin", password: "DecideAdmin!12345" };
 const failures: string[] = [];
@@ -121,7 +124,7 @@ async function startServer() {
       ...process.env,
       NODE_ENV: "development",
       PORT: String(port),
-      SESSION_SECRET: "decide-check-session-secret-000000000000000",
+      SESSION_SECRET,
       ADMIN_USERNAME: STAFF.username,
       ADMIN_PASSWORD: STAFF.password,
       ADMIN_DISPLAY_NAME: "Decide Admin",
@@ -211,9 +214,12 @@ async function main() {
     };
   }
 
+  const { publicOptionId } = await import("../server/option-id");
+  const realId = (contentId: string, cycle: number, option: number, sourceType = "main_case") =>
+    sourceType === "main_case" ? `${contentId}-c${cycle}__option_${option}` : `${contentId}__option_${option}`;
   const pick = (contentId: string, cycle: number, option: number, extra: Record<string, unknown> = {}, sourceType = "main_case") => ({
     sourceType, contentId, cycle, visit: 0,
-    optionId: sourceType === "main_case" ? `${contentId}-c${cycle}__option_${option}` : `${contentId}__option_${option}`,
+    optionId: publicOptionId(sourceType as never, contentId, realId(contentId, cycle, option, sourceType)),
     caseTitle: contentId, simTime: "10:00",
     details: { channelLabel: "Звонок", responsibility: "r", zoneLabel: "z", timer: null },
     ...extra,
@@ -407,6 +413,72 @@ async function main() {
       assert.equal(shift.rows().length, 0);
     });
 
+    const resultOf = (id: number) => sqlite.prepare(
+      "SELECT total_score, average_score, final_metrics_json, timers_json, pauses_json FROM session_results WHERE session_id = ?",
+    ).get(id) as any;
+    const metricCount = (id: number) =>
+      (sqlite.prepare("SELECT COUNT(*) AS n FROM session_metrics WHERE session_id = ?").get(id) as any).n;
+    const summary = (pauses: unknown[], extra: Record<string, unknown> = {}) =>
+      ({ finalMetrics: { nps: 50 }, timers: [{ title: "a" }], pauses, ...extra });
+    const forged = summary([], { finalMetrics: { nps: 99 }, timers: [] });
+
+    await check("после завершения PUT /result и /metrics не меняют паузы, таймеры и показатели", async () => {
+      const shift = await createShift();
+      await shift.decide(pick("M1", 1, 3));
+      const put = (body: unknown) => call("PUT", `/api/sessions/${shift.id}/result`, body, shift.auth);
+      await put(summary([{ durationSeconds: 100 }]));
+      await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth);
+      assert.equal(statusOf(shift.id).status, "completed");
+      const before = resultOf(shift.id);
+      assert.equal((await put(forged)).status, 200);
+      assert.deepEqual(resultOf(shift.id), before);
+      const metrics = await call("POST", `/api/sessions/${shift.id}/metrics`, { queue: 1 }, shift.auth);
+      assert.equal(metrics.status, 409);
+      assert.equal(metricCount(shift.id), 0);
+    });
+
+    for (const [name, pauses] of [
+      ["дольше 30 минут", [{ durationSeconds: 1000 }, { durationSeconds: 801 }]],
+      ["больше пяти", Array.from({ length: 6 }, () => ({ durationSeconds: 1 }))],
+    ] as const) {
+      await check(`пауз ${name}: смена закрыта и обычной завершённой не становится`, async () => {
+        const shift = await createShift();
+        await shift.decide(pick("M1", 1, 3));
+        const put = (body: unknown) => call("PUT", `/api/sessions/${shift.id}/result`, body, shift.auth);
+        const patch = (technicalStatus: string) => call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus }, shift.auth);
+        assert.equal((await put(summary([...pauses]))).status, 200);
+        assert.equal(statusOf(shift.id).status, "interrupted");
+        const before = resultOf(shift.id);
+        for (const status of ["completed", "interrupted"]) assert.equal((await patch(status)).status, 200, status);
+        assert.equal(statusOf(shift.id).status, "interrupted");
+        for (const status of ["in_progress", "cancelled"]) assert.equal((await patch(status)).status, 409, status);
+        assert.equal((await put(forged)).status, 200);
+        assert.deepEqual(resultOf(shift.id), before);
+        assert.equal((await call("POST", `/api/sessions/${shift.id}/metrics`, { queue: 1 }, shift.auth)).status, 409);
+        assert.equal((await shift.decide(pick("M1", 2, 3))).body.code, "SESSION_COMPLETED");
+        // Решение оценщика восстановить смену остаётся в силе.
+        assert.equal((await call("POST", `/api/live-sessions/recover/${shift.id}`, {}, staff)).status, 200);
+        assert.equal((await shift.decide(pick("M1", 2, 3))).status, 200);
+      });
+    }
+
+    await check("PUT /result с другими решениями на завершённой смене v1 — 409", async () => {
+      const shift = await createShift();
+      toV1(shift.id);
+      const decision = (option: number) =>
+        ({ sourceType: "main_case", contentId: "M1", cycle: 1, optionId: realId("M1", 1, option) });
+      const put = (option: number) =>
+        call("PUT", `/api/sessions/${shift.id}/result`, summary([], { decisions: [decision(option)] }), shift.auth);
+      await put(2);
+      await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth);
+      const before = resultOf(shift.id);
+      assert.equal((await put(2)).status, 200);
+      const changed = await put(5);
+      assert.equal(changed.status, 409, JSON.stringify(changed.body));
+      assert.equal(changed.body.code, "SESSION_COMPLETED");
+      assert.deepEqual(resultOf(shift.id), before);
+    });
+
     await check("decide: на следующий этап ведёт только принятое решение", async () => {
       const shift = await createShift();
       const notReached = async (contentId: string, cycle: number) => {
@@ -544,14 +616,14 @@ async function main() {
       assert.equal((await call("GET", "/api/staff/content")).status, 401);
     });
 
-    await check("decide принимает публичный id так же, как настоящий", async () => {
-      const content = (await call("GET", "/api/simulation-content")).body;
-      const option = content.cases.find((item: any) => item.id === "M1").cycles[0].options
-        .find((item: any) => item.text === "M1-c1: вариант 4");
+    await check("decide на смене v2 не принимает настоящий id варианта", async () => {
       const shift = await createShift();
-      const first = await shift.decide(pick("M1", 1, 4, { optionId: option.id }));
-      assert.deepEqual([first.status, first.body.score, first.body.optionId], [200, 4, option.id]);
-      assert.equal((await shift.decide(pick("M1", 1, 4))).body.replayed, true);
+      for (const [contentId, sourceType] of [["M1", "main_case"], ["E1", "email"], ["G1", "messenger"], ["V1", "video"]]) {
+        const response = await shift.decide({ ...pick(contentId, 1, 5, {}, sourceType), optionId: realId(contentId, 1, 5, sourceType) });
+        assert.equal(response.status, 404, `${contentId} ${JSON.stringify(response.body)}`);
+        assert.equal(response.body.code, "OPTION_NOT_IN_SESSION");
+      }
+      assert.equal(shift.rows().length, 0);
     });
 
     await check("/answers на смене v2 — 409 SESSION_USE_DECIDE", async () => {
@@ -727,6 +799,25 @@ async function main() {
       assert.equal(shift.rows().length, 1);
     });
 
+    await check("создание и чтение смены участником не отдают настоящий id и порядок вариантов", async () => {
+      const config = await createLive();
+      const created = await open(config);
+      const auth = { "X-Simulation-Token": created.body.sessionToken as string };
+      const responses = [
+        created,
+        await call("GET", `/api/sessions/${created.body.id}`, undefined, auth),
+        await call("POST", "/api/live-sessions/join", { accessCode: config.accessCode }),
+        await call("GET", `/api/live-sessions/${config.liveSessionId}?accessCode=${config.accessCode}`),
+        await call("GET", "/api/simulation-content"),
+        await call("POST", `/api/sessions/${created.body.id}/decide`, { ...pick("M1", 1, 5), optionId: "o_unknown" }, auth),
+      ];
+      for (const response of responses) {
+        const text = JSON.stringify(response.body);
+        assert.ok(!text.includes("__option_"), text.slice(0, 300));
+        assert.ok(!text.includes("optionOrder") && !text.includes("shuffled"), text.slice(0, 300));
+      }
+    });
+
     await check("код доступа не зависит от Math.random", async () => {
       const { LiveSessionService } = await import("../server/live-session-service");
       const Database = (await import("better-sqlite3")).default;
@@ -857,6 +948,77 @@ async function main() {
     });
 
     // Последним: после него лимит исчерпан.
+    await check("клиент: потерянный ответ повторяется тем же телом и даёт одну запись", async () => {
+      const { startDecisionSending } = await import("../client/src/features/simulation-engine/persistence/decision-sender");
+      const { ApiError } = engine;
+      const shift = await createShift();
+      const sent: string[] = [];
+      const offline: number[] = [];
+      const saved = await new Promise<any>((resolve, reject) => {
+        startDecisionSending({
+          body: pick("M1", 1, 4) as never,
+          send: async (body) => {
+            sent.push(JSON.stringify(body));
+            const response = await shift.decide(body as never);
+            // Сервер ответ принял и записал, а до клиента он не дошёл.
+            if (sent.length === 1) throw new TypeError("fetch failed");
+            if (response.status !== 200) throw new ApiError(response.body.message, response.status, response.body);
+            return response.body;
+          },
+          delayMs: () => 1,
+          onOffline: () => offline.push(sent.length),
+          onSaved: resolve,
+          onRejected: (message) => reject(new Error(message)),
+          onAccessLost: () => reject(new Error("access")),
+        });
+      });
+      assert.equal(sent.length, 2);
+      assert.equal(sent[0], sent[1]);
+      assert.deepEqual(offline, [1]);
+      assert.equal(saved.replayed, true);
+      assert.deepEqual(shift.rows().map((row) => row.decision_key), ["main_case:M1:1:0"]);
+    });
+
+    await check("клиент: опрос входа останавливается после 404 и 429, при обрыве сети продолжается", async () => {
+      const { startJoinPolling } = await import("../client/src/features/simulation-engine/persistence/join-polling");
+      const run = async (error: unknown) => {
+        let calls = 0;
+        const messages: string[] = [];
+        const stop = startJoinPolling({
+          join: async () => { calls += 1; throw error; },
+          onSession: () => {}, isDone: () => false, onStop: (message) => messages.push(message), intervalMs: 5,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        stop();
+        return { calls, messages };
+      };
+      for (const status of [404, 429]) {
+        const result = await run(Object.assign(new Error("x"), { status }));
+        assert.equal(result.calls, 1, String(status));
+        assert.equal(result.messages.length, 1, String(status));
+      }
+      const network = await run(new TypeError("fetch failed"));
+      assert.ok(network.calls > 2);
+      assert.deepEqual(network.messages, []);
+    });
+
+    await check("клиент: код матча ЗРД не тратит попытку live-входа", async () => {
+      const { joinByCode } = await import("../client/src/lib/join-by-code");
+      const calls: string[] = [];
+      const notFound = Object.assign(new Error("x"), { status: 404 });
+      const zrd = await joinByCode({ joinZrd: async () => { calls.push("zrd"); return "seat"; }, joinLive: async () => { calls.push("live"); return "s"; } });
+      assert.deepEqual([zrd, calls], [{ kind: "zrd", seat: "seat" }, ["zrd"]]);
+      const live = await joinByCode({ joinZrd: async () => { throw notFound; }, joinLive: async () => "s" });
+      assert.deepEqual(live, { kind: "live", session: "s" });
+      const limited = Object.assign(new Error("x"), { status: 429 });
+      await assert.rejects(joinByCode({ joinZrd: async () => { throw notFound; }, joinLive: async () => { throw limited; } }), (error) => error === limited);
+    });
+
+    // Коды для проверки лимита заводим до того, как он исчерпан.
+    const accepted = await createLive();
+    const fresh = await createLive();
+    assert.equal((await call("POST", "/api/live-sessions/join", { accessCode: accepted.accessCode })).status, 200);
+
     await check("неудачные попытки кода ограничены отдельно для join и создания", async () => {
       const config = await createLive();
       for (const [pathname, body] of [
@@ -867,6 +1029,15 @@ async function main() {
         for (let attempt = 0; attempt < 110 && status !== 429; attempt += 1) status = (await call("POST", pathname, body)).status;
         assert.equal(status, 429, pathname);
       }
+    });
+
+    await check("опрос уже принятого кода попыткой не считается", async () => {
+      // Лимит входа уже исчерпан предыдущей проверкой.
+      const join = (accessCode: string) => call("POST", "/api/live-sessions/join", { accessCode });
+      assert.equal((await join(accepted.accessCode)).status, 200);
+      assert.equal((await join(fresh.accessCode)).status, 429);
+      await call("DELETE", `/api/live-sessions/${accepted.liveSessionId}`, undefined, staff);
+      assert.equal((await join(accepted.accessCode)).status, 404);
     });
   } finally {
     stopServer(server.child);

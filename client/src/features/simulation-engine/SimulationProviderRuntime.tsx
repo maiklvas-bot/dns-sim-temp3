@@ -27,6 +27,9 @@ import { classifyDecisionError, RETRY_DELAYS_SECONDS } from "./persistence/decis
 import { clearSimulationSessionCredential, getSimulationSessionToken } from "@/lib/simulation-session-access";
 import { ApiError } from "@/lib/queryClient";
 import { resolveNextCaseCycleIndex, toCycleMeta } from "@shared/case-flow";
+import { MAX_PAUSE_COUNT, MAX_PAUSE_TOTAL_SECONDS, violatesPauseLimits } from "@shared/pause-limits";
+import { startDecisionSending } from "./persistence/decision-sender";
+import { startJoinPolling } from "./persistence/join-polling";
 import {
   buildConfiguredDeadline,
   extractScenarioDeadline,
@@ -209,8 +212,6 @@ export interface PendingDecision {
 export type ActionPanelSource = "main_case" | "email" | "messenger" | "video";
 const IMMEDIATE_PRELOAD_CASE_LIMIT = 2;
 const IMMEDIATE_PRELOAD_CHANNEL_LIMIT = 3;
-const MAX_PAUSE_COUNT = 5;
-const MAX_PAUSE_TOTAL_SECONDS = 30 * 60;
 
 export interface SimulationState {
   // Session config
@@ -1551,16 +1552,16 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         );
 
         const resumedTotalPauseSeconds = resumedPauses.reduce((sum, pause) => sum + Math.max(0, pause.durationSeconds || 0), 0);
-        const violatesPauseLimits = resumedPauses.length > MAX_PAUSE_COUNT || resumedTotalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
+        const violatesLimits = violatesPauseLimits(resumedPauses);
 
         return {
           ...state,
-          isRunning: violatesPauseLimits ? false : state.isRunning,
+          isRunning: violatesLimits ? false : state.isRunning,
           isPaused: false,
-          isCompleted: violatesPauseLimits ? true : state.isCompleted,
+          isCompleted: violatesLimits ? true : state.isCompleted,
           pauseStartedAt: null,
           pauses: resumedPauses,
-          lastOptionText: violatesPauseLimits
+          lastOptionText: violatesLimits
             ? "Симуляция завершена из-за нарушения правил пауз: более 5 пауз или более 30 минут суммарно."
             : state.lastOptionText,
         };
@@ -2384,7 +2385,7 @@ interface SimContextType {
 }
 
 export interface LinkProblem {
-  kind: "offline" | "start" | "refused" | "outdated" | "access" | "rejected";
+  kind: "offline" | "start" | "refused" | "outdated" | "access" | "rejected" | "join";
   message: string;
 }
 
@@ -2630,54 +2631,21 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       return;
     }
 
-    let cancelled = false;
-    let inFlight = false;
-    let intervalId: number | null = null;
-
-    const hydrateStudentSession = async () => {
-      if (cancelled || inFlight || hydratedLiveSessionRef.current === liveConfig.liveSessionId) {
-        return;
-      }
-
-      inFlight = true;
-      try {
-        const session = await joinRemoteLiveSimulation(liveConfig.accessCode);
-        if (!cancelled) {
-          applyStudentLiveSession(session);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          console.error("Failed to bootstrap student live session from join payload", error);
-        }
-      } finally {
-        inFlight = false;
-      }
-    };
-
     const pendingSession = consumePendingLiveSimulationState<SimulationState>(liveConfig.liveSessionId);
     if (pendingSession) {
       applyStudentLiveSession(pendingSession);
     }
 
-    hydrateStudentSession();
-    intervalId = window.setInterval(() => {
-      if (hydratedLiveSessionRef.current === liveConfig.liveSessionId || stateRef.current.isRunning || stateRef.current.isCompleted) {
-        if (intervalId != null) {
-          window.clearInterval(intervalId);
-        }
-        return;
-      }
-
-      hydrateStudentSession();
-    }, 1200);
-
-    return () => {
-      cancelled = true;
-      if (intervalId != null) {
-        window.clearInterval(intervalId);
-      }
-    };
-  }, [applyStudentLiveSession, liveConfig, liveRole]);
+    setLinkProblem((problem) => (problem?.kind === "join" ? null : problem));
+    return startJoinPolling({
+      join: () => joinRemoteLiveSimulation(liveConfig.accessCode),
+      onSession: applyStudentLiveSession,
+      onStop: (message) => setLinkProblem({ kind: "join", message }),
+      isDone: () => hydratedLiveSessionRef.current === liveConfig.liveSessionId
+        || stateRef.current.isRunning
+        || stateRef.current.isCompleted,
+    });
+  }, [applyStudentLiveSession, liveConfig, liveRole, retryCount]);
 
   useEffect(() => {
     if (!liveConfig || liveRole !== "student") {
@@ -2940,47 +2908,27 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     }
 
     const sessionId = state.sessionId;
-    let cancelled = false;
-    let timeoutId: number | undefined;
-    let attempt = 0;
-    const isCurrent = () => !cancelled && stateRef.current.pendingDecision === pendingDecision;
-
-    const send = async () => {
-      try {
-        const response = await sendDecision(sessionId, pendingDecision.body);
+    const isCurrent = () => stateRef.current.pendingDecision === pendingDecision;
+    return startDecisionSending({
+      body: pendingDecision.body,
+      send: (body) => sendDecision(sessionId, body),
+      onSaved: (response) => {
         if (!isCurrent()) return;
         setLinkProblem(null);
         dispatch({ type: "RESOLVE_DECISION", payload: response });
-      } catch (error) {
+      },
+      onRejected: (message) => {
         if (!isCurrent()) return;
-        const kind = classifyDecisionError(error);
-        if (kind === "already") {
-          setLinkProblem(null);
-          dispatch({ type: "RESOLVE_DECISION", payload: (error as ApiError).body.decision });
-          return;
-        }
-        console.error("Failed to send decision", error);
-        if (kind === "drop") {
-          setLinkProblem({ kind: "rejected", message: `Ответ не принят. ${(error as ApiError).message}` });
-          dispatch({ type: "DROP_DECISION" });
-          return;
-        }
-        if (kind === "access") {
-          setLinkProblem({ kind: "access", message: "Смена открыта в другом окне." });
-          return;
-        }
-        setLinkProblem({ kind: "offline", message: "Нет связи. Отправим ответ ещё раз." });
-        timeoutId = window.setTimeout(send, RETRY_DELAYS_SECONDS[Math.min(attempt, RETRY_DELAYS_SECONDS.length - 1)] * 1000);
-        attempt += 1;
-      }
-    };
-
-    send();
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timeoutId);
-    };
+        setLinkProblem({ kind: "rejected", message: `Ответ не принят. ${message}` });
+        dispatch({ type: "DROP_DECISION" });
+      },
+      onAccessLost: () => {
+        if (isCurrent()) setLinkProblem({ kind: "access", message: "Смена открыта в другом окне." });
+      },
+      onOffline: () => {
+        if (isCurrent()) setLinkProblem({ kind: "offline", message: "Нет связи. Отправим ответ ещё раз." });
+      },
+    });
   }, [credentialVersion, dispatch, pendingDecision, retryCount, state.sessionId]);
 
   useEffect(() => {
@@ -3090,14 +3038,13 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
     resultSyncInFlightRef.current = true;
     const resultPayload = buildSessionResultPayload(state);
-    const totalPauseSeconds = state.pauses.reduce((sum, pause) => sum + Math.max(0, pause.durationSeconds || 0), 0);
-    const violatesPauseLimits = state.pauses.length > MAX_PAUSE_COUNT || totalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
+    const closedForPauses = violatesPauseLimits(state.pauses);
 
     (async () => {
       try {
         await savePersistedResult(sessionId, resultPayload);
         await updatePersistedSession(sessionId, {
-          technicalStatus: violatesPauseLimits ? "interrupted" : "completed",
+          technicalStatus: closedForPauses ? "interrupted" : "completed",
           completedAt: new Date().toISOString(),
         });
         completedSessionKeyRef.current = completionKey;

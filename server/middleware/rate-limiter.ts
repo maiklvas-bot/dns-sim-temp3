@@ -285,17 +285,33 @@ export const adminRateLimiter = rateLimit({
  * Подбор кода доступа. Считаются только неудачные запросы: участники за одним
  * адресом друг другу не мешают. У входа и создания смены счётчики раздельные.
  */
-function createAccessCodeLimiter() {
+function createAccessCodeLimiter(skip?: (req: Request) => boolean) {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 100,
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: true,
+    ...(skip ? { skip } : {}),
     keyGenerator: (req: Request) => ipKeyGenerator(req.ip || req.socket.remoteAddress || "0.0.0.0"),
     handler: rateLimitHandler,
   });
 }
 
-export const liveJoinRateLimiter = createAccessCodeLimiter();
+/**
+ * Коды, по которым с этого адреса уже входили. Их опрос вкладкой ожидания попыткой
+ * не считается, в том числе после закрытия сессии: подбору это ничего не даёт.
+ */
+const acceptedCodes = new Set<string>();
+const acceptedKey = (req: Request, code: string) =>
+  `${ipKeyGenerator(req.ip || req.socket.remoteAddress || "0.0.0.0")}|${code.trim().toUpperCase()}`;
+
+export function rememberAcceptedCode(req: Request, code: string) {
+  if (acceptedCodes.size >= 10_000) acceptedCodes.clear();
+  acceptedCodes.add(acceptedKey(req, code));
+}
+
+export const liveJoinRateLimiter = createAccessCodeLimiter(
+  (req) => acceptedCodes.has(acceptedKey(req, String(req.body?.accessCode || ""))),
+);
 export const sessionCreateRateLimiter = createAccessCodeLimiter();
