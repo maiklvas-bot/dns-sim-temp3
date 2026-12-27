@@ -71,7 +71,6 @@ import {
   getCaseScheduledDelaySeconds,
   getFirstMainCaseDelaySeconds,
   getMainSignalEndBufferSeconds,
-  shuffleOptions,
 } from "./scheduling/case-scheduler";
 import type { DecisionSubmit, SimulationAction as Action } from "./simulation-actions";
 import { getSignalTypeEmoji, getSignalTypeLabel, type RealisticMetrics } from "./simulation-types";
@@ -1714,7 +1713,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         source: cycle.source || caseData.trigger.source,
         preview: cycle.signal.content.slice(0, 100) + (cycle.signal.content.length > 100 ? "..." : ""),
         fullSituation: cycle.situation,
-        options: shuffleOptions(getVisibleCaseOptions(cycle.options)), // randomize order so answer isn't predictable
+        options: getVisibleCaseOptions(cycle.options), // порядок на экране задаёт orderOptionsForShift
         arrivedAt: state.elapsedSeconds,
         isExpired: false,
         isActive: false,
@@ -2385,7 +2384,7 @@ interface SimContextType {
 }
 
 export interface LinkProblem {
-  kind: "offline" | "start" | "refused" | "access" | "rejected";
+  kind: "offline" | "start" | "refused" | "outdated" | "access" | "rejected";
   message: string;
 }
 
@@ -2873,6 +2872,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         sessionCreationRef.current = {
           key,
           promise: createPersistedSession({
+            protocol: 2,
             participantName: current.participantName || "Участник",
             participantEmail: current.participantEmail || undefined,
             assessorName: current.assessorName || "",
@@ -2907,7 +2907,8 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         }
         console.error("Failed to create simulation session", error);
         if (classifyDecisionError(error) !== "retry") {
-          setLinkProblem({ kind: "refused", message: (error as ApiError).message });
+          const { status, message } = error as ApiError;
+          setLinkProblem({ kind: status === 426 ? "outdated" : "refused", message });
           return;
         }
         setLinkProblem({ kind: "start", message: "Нет связи. Смена ещё не открыта." });

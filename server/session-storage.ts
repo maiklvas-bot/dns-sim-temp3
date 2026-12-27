@@ -172,7 +172,12 @@ export class SessionStorage {
     const metrics = this.getSessionMetrics(sessionId);
     const result = this.getSessionResult(sessionId);
 
-    const { scoringSnapshotJson: _scoringSnapshotJson, ...publicSession } = session;
+    const { scoringSnapshotJson, ...rest } = session;
+    const publicSession = {
+      ...rest,
+      /** Пусто у смен, начатых до перемешивания вариантов. */
+      optionOrder: (parseJsonObject(scoringSnapshotJson, {}) as { optionOrder?: string }).optionOrder ?? null,
+    };
 
     return {
       session: publicSession,

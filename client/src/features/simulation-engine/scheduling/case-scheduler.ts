@@ -9,13 +9,28 @@ function midpointBetween(min: number, max: number) {
   return Math.round((Math.min(min, max) + Math.max(min, max)) / 2);
 }
 
-export function shuffleOptions<T>(options: T[]): T[] {
-  const result = [...options];
-  for (let index = result.length - 1; index > 0; index--) {
-    const targetIndex = Math.floor(Math.random() * (index + 1));
-    [result[index], result[targetIndex]] = [result[targetIndex], result[index]];
+function hashText(value: string) {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(index), 0x01000193);
   }
-  return result;
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return (hash ^ (hash >>> 16)) >>> 0;
+}
+
+/**
+ * Порядок вариантов на экране: один и тот же в пределах смены (перезагрузка его
+ * не меняет) и разный между сменами.
+ */
+export function orderOptionsForShift<T extends { id: string }>(
+  options: T[],
+  sessionId: number | null,
+  contentId: string,
+  cycle: number,
+): T[] {
+  const rank = (option: T) => hashText(`${sessionId}:${contentId}:${cycle}:${option.id}`);
+  return [...options].sort((left, right) => rank(left) - rank(right) || left.id.localeCompare(right.id));
 }
 
 export function getNextSignalIntervalSeconds(_speedMultiplier: number): number {

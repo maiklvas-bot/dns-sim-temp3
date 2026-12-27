@@ -5,6 +5,7 @@ import { EMAIL_CASES } from "../data/email-cases";
 import { CHATS, MESSENGER_CASES } from "../data/messenger-cases";
 import { VIDEO_CASES } from "../data/video-cases";
 import DeadlineChip from "./deadline-chip";
+import { orderOptionsForShift } from "../features/simulation-engine/scheduling/case-scheduler";
 import type { ActionPanelSource } from "../context/SimulationContext";
 
 export function OptionCard({
@@ -130,6 +131,9 @@ export default function ResponseBar() {
       ? VIDEO_CASES.find((video) => video.id === state.actionPanelContentId) || null
       : null;
 
+  const ordered = (options: RuntimeOption[], contentId: string, cycle = 1) =>
+    orderOptionsForShift(options, state.sessionId, contentId, cycle);
+
   const choose = (sourceType: ActionPanelSource, contentId: string, option: RuntimeOption) => {
     submitDecision({
       sourceType,
@@ -160,9 +164,9 @@ export default function ResponseBar() {
         />
         <div className="custom-scroll flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 gap-2">
-            {currentSignal.options.map((option, idx) => (
+            {ordered(currentSignal.options, currentSignal.caseId, currentSignal.cycle).map((option, idx) => (
               <OptionCard
-                key={idx}
+                key={option.id}
                 option={option}
                 idx={idx}
                 fitToContent
@@ -193,9 +197,9 @@ export default function ResponseBar() {
         />
         <div className="custom-scroll flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 gap-2">
-            {currentEmail.options.map((option, idx) => (
+            {ordered(currentEmail.options, currentEmail.id).map((option, idx) => (
               <OptionCard
-                key={idx}
+                key={option.id}
                 option={option}
                 idx={idx}
                 fitToContent
@@ -228,9 +232,9 @@ export default function ResponseBar() {
         />
         <div className="custom-scroll flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 gap-2">
-            {currentMessenger.options.map((option, idx) => (
+            {ordered(currentMessenger.options, currentMessenger.id).map((option, idx) => (
               <OptionCard
-                key={idx}
+                key={option.id}
                 option={option}
                 idx={idx}
                 fitToContent
@@ -261,9 +265,9 @@ export default function ResponseBar() {
         />
         <div className="custom-scroll flex-1 min-h-0 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 gap-2">
-            {currentVideo.options.map((option, idx) => (
+            {ordered(currentVideo.options, currentVideo.id).map((option, idx) => (
               <OptionCard
-                key={idx}
+                key={option.id}
                 option={option}
                 idx={idx}
                 fitToContent

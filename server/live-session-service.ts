@@ -58,6 +58,24 @@ function normalizeAccessCode(value: string) {
   return value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+/** Снимки, сохранённые прежним клиентом, несут баллы вариантов: наружу только id и текст. */
+function withoutScores(snapshot: LiveSimulationSnapshot | null): LiveSimulationSnapshot | null {
+  const state = snapshot?.state as { activeSignals?: Array<{ options?: Array<Record<string, unknown>> }> } | undefined;
+  if (!snapshot || !Array.isArray(state?.activeSignals)) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    state: {
+      ...state,
+      activeSignals: state.activeSignals.map((signal) => ({
+        ...signal,
+        options: signal.options?.map(({ id, text, status }) => ({ id, text, status })),
+      })),
+    } as never,
+  };
+}
+
 function safeSend(socket: WebSocket, message: LiveSimulationSocketMessage) {
   if (socket.readyState !== 1) {
     return;
@@ -243,7 +261,7 @@ export class LiveSessionService {
 
     if (input.snapshot !== undefined) {
       session.snapshot = input.snapshot;
-      this.broadcast(liveSessionId, { type: "snapshot", payload: session.snapshot });
+      this.broadcast(liveSessionId, { type: "snapshot", payload: withoutScores(session.snapshot) });
     }
 
     if (input.snapshot?.state) {
@@ -362,7 +380,7 @@ export class LiveSessionService {
         type: "hello",
         payload: {
           config: session.config,
-          snapshot: session.snapshot,
+          snapshot: withoutScores(session.snapshot),
           presence: session.presence,
           status: session.status,
         },
@@ -425,7 +443,7 @@ export class LiveSessionService {
           this.setStatus(session, this.deriveStatusFromSnapshot(message.payload));
         }
         session.updatedAt = Date.now();
-        this.broadcast(context.liveSessionId, { type: "snapshot", payload: session.snapshot });
+        this.broadcast(context.liveSessionId, { type: "snapshot", payload: withoutScores(session.snapshot) });
         if (session.status !== "waiting") {
           this.broadcast(context.liveSessionId, { type: "status", payload: session.status });
         }
@@ -673,7 +691,7 @@ export class LiveSessionService {
     this.refreshPresence(session);
     return {
       config: session.config,
-      snapshot: session.snapshot,
+      snapshot: withoutScores(session.snapshot),
       presence: session.presence,
       status: session.status,
     };

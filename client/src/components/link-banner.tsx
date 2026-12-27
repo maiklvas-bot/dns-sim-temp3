@@ -15,6 +15,7 @@ export default function LinkBanner({ className = "" }: { className?: string }) {
     start: { label: "Повторить", run: retryLink },
     access: { label: "Продолжить здесь", run: retryLink },
     refused: { label: "Ввести код", run: () => navigate("/student") },
+    outdated: { label: "Обновить", run: () => window.location.reload() },
     rejected: null,
   }[linkProblem.kind];
 

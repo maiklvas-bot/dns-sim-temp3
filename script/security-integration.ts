@@ -238,7 +238,7 @@ async function run() {
     const first = await requestJson(server.baseUrl, "/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ participantName: "Participant A" }),
+      body: JSON.stringify({ protocol: 2, participantName: "Participant A" }),
     });
     console.log(`Created first session with status ${first.response.status}`);
     assert.equal(first.response.status, 200);
@@ -248,7 +248,7 @@ async function run() {
     const second = await requestJson(server.baseUrl, "/api/sessions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ participantName: "Participant B" }),
+      body: JSON.stringify({ protocol: 2, participantName: "Participant B" }),
     });
     assert.equal(second.response.status, 200);
     assert.match(second.body.sessionToken, /^[0-9a-f]{64}$/);

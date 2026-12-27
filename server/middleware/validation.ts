@@ -128,6 +128,8 @@ export const scheduleTrainingMailSchema = z.object({
  * Валидация всех полей с ограничениями диапазонов.
  */
 export const createSimulationSessionSchema = z.object({
+  /** 2 — клиент отправляет решения через /decide */
+  protocol: z.number().int().optional(),
   participantName: nameSchema.optional().default("Участник"),
   participantExternalId: z.string().max(100).nullable().optional().default(null),
   /** участник вводит сам при входе по коду (не оценщик) — для обратной связи и дальнейшей коммуникации */

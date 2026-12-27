@@ -171,8 +171,6 @@ async function call(method: string, pathname: string, body?: unknown, headers: R
 
 async function main() {
   const { sqlite, contentStorage } = await seed();
-  // Тест пишет в базу рядом с сервером: ждать блокировку, а не падать.
-  sqlite.pragma("busy_timeout = 5000");
   const server = await startServer();
   baseUrl = server.baseUrl;
 
@@ -219,9 +217,24 @@ async function main() {
     details: { channelLabel: "Звонок", responsibility: "r", zoneLabel: "z", timer: null },
     ...extra,
   });
+  /**
+   * Правка контента из теста, пока сервер пишет в ту же базу: транзакция «прочитал,
+   * затем пишу» может получить SQLITE_BUSY сразу, без ожидания — повторяем.
+   */
+  async function saveCase(item: unknown) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        contentStorage.saveCase(item as never);
+        return;
+      } catch (error) {
+        if (attempt >= 20 || !/database is locked/.test(String(error))) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  }
   const overdue = (seconds: number) => ({ details: { timer: { wasOverdue: true, overdueSeconds: seconds } } });
-  const resetContent = () => {
-    contentStorage.saveCase(mainCase("M1") as never);
+  const resetContent = async () => {
+    await saveCase(mainCase("M1"));
     contentStorage.updateSettings({ caseWeights: {}, timeInfluenceEnabled: false });
   };
 
@@ -328,12 +341,12 @@ async function main() {
     await check("decide: правка контента и настроек после старта не меняет ответ", async () => {
       const shift = await createShift();
       const edited = mainCase("M1", [{ extra: { 2: { score: 5, effects: effectsFor(9), nextCycleId: "__complete" } } }, {}]);
-      contentStorage.saveCase(edited as never);
+      await saveCase(edited);
       try {
         const body = (await shift.decide(pick("M1", 1, 3))).body;
         assert.deepEqual([body.score, body.effects, body.nextCycleIndex], [3, effectsFor(3), 1]);
       } finally {
-        resetContent();
+        await resetContent();
       }
     });
 
@@ -373,12 +386,12 @@ async function main() {
         }
       }
       sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = ? WHERE id = ?").run(JSON.stringify(snapshot), shift.id);
-      contentStorage.saveCase(mainCase("M1", [{ extra: { 2: { score: 5, effects: effectsFor(9) } } }, {}]) as never);
+      await saveCase(mainCase("M1", [{ extra: { 2: { score: 5, effects: effectsFor(9) } } }, {}]));
       try {
         const body = (await shift.decide(pick("M1", 1, 3))).body;
         assert.deepEqual([body.score, body.effects, body.nextCycleIndex], [3, effectsFor(9), 1]);
       } finally {
-        resetContent();
+        await resetContent();
       }
     });
 
@@ -398,14 +411,140 @@ async function main() {
           decisions.push({ caseId: body.contentId, sourceType: body.sourceType as never, score: answer.score, competencyScores: answer.competencyScores });
         }
         const expected = calculateSimulationScoreSummary({ decisions, difficulty: "hard", settings, competencyTotals: totals });
-        const saved = await call("PUT", `/api/sessions/${shift.id}/result`, {}, shift.auth);
+        const saved = await call("PUT", `/api/sessions/${shift.id}/result`, {
+          totalScore: 100, averageScore: 5, competencyAverages: { planning: 5 },
+          decisions: [{ sourceType: "main_case", contentId: "M1", cycle: 2, optionId: "M1-c2__option_5", optionText: "M1-c2: вариант 5" }],
+        }, shift.auth);
+        // Присланный список решений сервер v2 игнорирует.
         assert.equal(saved.status, 200);
         assert.equal(saved.body.totalScore, expected.totalScore);
         assert.equal(saved.body.averageScore, expected.averageScore);
         assert.deepEqual(JSON.parse(saved.body.competencyAveragesJson), expected.competencyAverages);
         assert.equal(saved.body.scoreSource, "server");
       } finally {
-        resetContent();
+        await resetContent();
+      }
+    });
+
+    // ── Что видит участник ─────────────────────────────────────────────
+    const allOptions = (content: any): any[] => [
+      ...content.cases.flatMap((item: any) => item.cycles.flatMap((cycle: any) => cycle.options)),
+      ...[...content.emailCases, ...content.messengerCases, ...content.videoCases].flatMap((item: any) => item.options),
+    ];
+
+    for (const [who, headers] of [["без входа", {}], ["со входом сотрудника", staff]] as const) {
+      await check(`публичный контент ${who}: у варианта только id, text, status`, async () => {
+        const content = (await call("GET", "/api/simulation-content", undefined, headers)).body;
+        assert.ok(!JSON.stringify(content).includes("СЕКРЕТ"));
+        const list = allOptions(content);
+        assert.ok(list.length > 0);
+        for (const option of list) {
+          assert.deepEqual(Object.keys(option).sort(), ["id", "status", "text"]);
+          assert.match(option.id, /^o_[A-Za-z0-9_-]{22}$/);
+        }
+        assert.ok(!JSON.stringify(content).includes("option_"), "настоящий id");
+        for (const item of content.cases) {
+          assert.deepEqual([item.primaryCompetencies, item.secondaryCompetencies], [[], []]);
+          for (const cycle of item.cycles) {
+            assert.deepEqual(cycle.options.map((o: any) => o.id), cycle.options.map((o: any) => o.id).sort(), "порядок по id");
+          }
+        }
+        for (const item of [...content.emailCases, ...content.messengerCases, ...content.videoCases]) {
+          assert.equal(item.primaryCompetency, "");
+          assert.deepEqual(item.options.map((o: any) => o.id), item.options.map((o: any) => o.id).sort());
+        }
+        // Порядок не повторяет уровни.
+        const levels = allOptions(content).map((o: any) => Number(o.text.at(-1)));
+        assert.ok(levels.some((level, index) => index % 5 && level < levels[index - 1]), "порядок по уровню");
+        const draft = content.cases.find((item: any) => item.id === "FINAL").cycles[2];
+        assert.deepEqual([draft.situation, draft.signal.content, draft.options, draft.status], ["", "", [], "draft"]);
+      });
+    }
+
+    await check("/api/staff/content отдаёт полный контент", async () => {
+      const content = (await call("GET", "/api/staff/content", undefined, staff)).body;
+      const m1 = content.cases.find((item: any) => item.id === "M1");
+      assert.equal(m1.hiddenCause, "СЕКРЕТ: причина");
+      assert.deepEqual(m1.primaryCompetencies, ["planning"]);
+      assert.deepEqual([m1.cycles[0].options[4].id, m1.cycles[0].options[4].score], ["M1-c1__option_5", 5]);
+      assert.equal(content.emailCases[0].primaryCompetency, "planning");
+      assert.equal((await call("GET", "/api/staff/content")).status, 401);
+    });
+
+    await check("decide принимает публичный id так же, как настоящий", async () => {
+      const content = (await call("GET", "/api/simulation-content")).body;
+      const option = content.cases.find((item: any) => item.id === "M1").cycles[0].options
+        .find((item: any) => item.text === "M1-c1: вариант 4");
+      const shift = await createShift();
+      const first = await shift.decide(pick("M1", 1, 4, { optionId: option.id }));
+      assert.deepEqual([first.status, first.body.score, first.body.optionId], [200, 4, option.id]);
+      assert.equal((await shift.decide(pick("M1", 1, 4))).body.replayed, true);
+    });
+
+    await check("/answers на смене v2 — 409 SESSION_USE_DECIDE", async () => {
+      const shift = await createShift();
+      for (const optionId of ["M1-c1__option_1", "M1-c1__option_5"]) {
+        const response = await call("POST", `/api/sessions/${shift.id}/answers`,
+          { sourceType: "main_case", contentId: "M1", cycle: 1, optionId }, shift.auth);
+        assert.equal(response.status, 409);
+        assert.equal(response.body.code, "SESSION_USE_DECIDE");
+        assert.ok(!("score" in response.body));
+      }
+      assert.equal(shift.rows().length, 0);
+    });
+
+    await check("PUT /result с выдуманными decisions не меняет итог", async () => {
+      const shift = await createShift();
+      await shift.decide(pick("M1", 1, 1));
+      const forged = {
+        totalScore: 100, averageScore: 5,
+        decisions: [1, 2].map((cycle) => ({ sourceType: "main_case", contentId: "M1", cycle, optionId: `M1-c${cycle}__option_5`, optionText: "x" })),
+      };
+      const saved = await call("PUT", `/api/sessions/${shift.id}/result`, forged, shift.auth);
+      assert.deepEqual([saved.body.totalScore, saved.body.averageScore], [1, 1]);
+      // Следующее решение досчитывает сохранённый итог.
+      await shift.decide(pick("M1", 2, 3));
+      const row = sqlite.prepare("SELECT total_score AS total FROM session_results WHERE session_id = ?").get(shift.id) as any;
+      assert.equal(row.total, 4);
+    });
+
+    await check("без protocol: 2 смена не создаётся — 426", async () => {
+      const config = await createLive();
+      const before = (sqlite.prepare("SELECT count(*) AS n FROM simulation_sessions").get() as any).n;
+      for (const protocol of [undefined, 1]) {
+        const response = await call("POST", "/api/sessions", {
+          protocol, participantName: "Участник",
+          live: { liveSessionId: config.liveSessionId, accessCode: config.accessCode },
+        });
+        assert.equal(response.status, 426);
+        assert.equal(response.body.message, "Обновите страницу");
+      }
+      assert.equal((sqlite.prepare("SELECT count(*) AS n FROM simulation_sessions").get() as any).n, before);
+    });
+
+    await check("сотрудник видит версию порядка вариантов, участник — нет", async () => {
+      const shift = await createShift();
+      const read = await call("GET", `/api/staff/results/${shift.id}`, undefined, staff);
+      assert.equal(read.body.session.optionOrder, "shuffled-v1");
+      sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = NULL WHERE id = ?").run(shift.id);
+      assert.equal((await call("GET", `/api/staff/results/${shift.id}`, undefined, staff)).body.session.optionOrder, null);
+    });
+
+    await check("старый live-снимок отдаётся без баллов", async () => {
+      const config = await createLive();
+      const full = (await call("GET", "/api/staff/content", undefined, staff)).body;
+      const options = full.cases.find((item: any) => item.id === "M1").cycles[0].options;
+      const state = { isRunning: true, decisions: [] as unknown[], activeSignals: [{ id: "s1", caseId: "M1", options }] };
+      await call("POST", `/api/live-sessions/${config.liveSessionId}/student-sync`, {
+        accessCode: config.accessCode, snapshot: { liveSessionId: config.liveSessionId, updatedAt: 1, state },
+      });
+      for (const response of [
+        await call("POST", "/api/live-sessions/join", { accessCode: config.accessCode }),
+        await call("GET", `/api/live-sessions/${config.liveSessionId}?accessCode=${config.accessCode}`),
+      ]) {
+        const [signal] = response.body.snapshot.state.activeSignals;
+        assert.equal(signal.options.length, 5);
+        for (const option of signal.options) assert.deepEqual(Object.keys(option).sort(), ["id", "status", "text"]);
       }
     });
 
@@ -418,6 +557,7 @@ async function main() {
         resolveDir: process.cwd(),
         contents: `
           export * from "./client/src/features/simulation-engine/SimulationProviderRuntime";
+          export * from "./client/src/features/simulation-engine/scheduling/case-scheduler";
           export { setSimulationContentSnapshot } from "./client/src/lib/runtime-content";
           ${existsSync("client/src/features/simulation-engine/persistence/decision-errors.ts")
             ? 'export { classifyDecisionError } from "./client/src/features/simulation-engine/persistence/decision-errors";' : ""}
@@ -496,6 +636,18 @@ async function main() {
       const dropped = engine.reducer(pending, { type: "DROP_DECISION" });
       assert.equal(dropped.pendingDecision, null);
       assert.equal(dropped.activeSignals.length, 1);
+    });
+
+    await check("клиент: порядок вариантов не меняется при перезагрузке и различается между сменами", () => {
+      const list = [1, 2, 3, 4, 5].map((n) => ({ id: `o_${n}abcdefgh`, text: String(n) }));
+      const order = (sessionId: number, options = list) =>
+        engine.orderOptionsForShift(options, sessionId, "M1", 1).map((o: any) => o.text).join("");
+      assert.equal(order(7), order(7, [...list].reverse()));
+      const orders = Array.from({ length: 40 }, (_, n) => order(n + 1));
+      assert.ok(new Set(orders).size > 20, `разных порядков ${new Set(orders).size}`);
+      for (let place = 0; place < 5; place += 1) {
+        assert.equal(new Set(orders.map((item) => item[place])).size, 5, `на месте ${place + 1} бывают все варианты`);
+      }
     });
 
     await check("клиент: какие ошибки отправки повторять", async () => {

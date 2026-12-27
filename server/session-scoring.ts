@@ -7,8 +7,7 @@
  * формулы — из shared, те же, что у клиента. Правка контента или настроек после
  * старта на идущую смену не влияет.
  *
- * Чего снимок не проверяет: таймер и сам перечень решений по-прежнему приходят
- * от клиента.
+ * Решения новых смен принимает /decide. Таймер по-прежнему приходит от клиента.
  */
 import {
   calculateSimulationScoreSummary,
@@ -54,7 +53,10 @@ export interface SnapshotItem {
 }
 
 export interface ScoringSnapshot {
-  version: 1;
+  /** 2 — решения принимает только /decide */
+  version: 1 | 2;
+  /** Участник видит варианты перемешанными: результаты до и после несопоставимы по порядку. */
+  optionOrder?: "shuffled-v1";
   difficulty: SimulationDifficulty;
   settings: SimulationScoringSettings;
   items: Record<string, SnapshotItem>;
@@ -127,7 +129,9 @@ export function buildScoringSnapshot(
   }
 
   return {
-    version: 1,
+    version: 2,
+    optionOrder: "shuffled-v1",
+    resultFromAnswers: true,
     difficulty,
     settings: {
       caseWeights: content.settings?.caseWeights || {},

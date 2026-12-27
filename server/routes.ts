@@ -11,7 +11,8 @@ import { debriefStorage } from "./debrief-storage";
 import { buildWorkbookBuffer } from "./excel-export";
 import { requireExportAccess } from "./export-access";
 import { generatePdfBuffer } from "./pdf-export";
-import { contentStorage, toParticipantContent } from "./content-storage";
+import { contentStorage } from "./content-storage";
+import { toParticipantContent } from "./participant-content";
 import type { EditableEmailCase, EditableMessengerCase, EditableSimCase, EditableVideoCase } from "./content-storage";
 import { liveSessionService, normalizeLiveAccessCode } from "./live-session-service";
 import { sessionStorage } from "./session-storage";
@@ -375,9 +376,9 @@ export async function registerRoutes(
   const requireSessionAccess = requireSimulationAccess(sessionStorage);
   const requireAuthorizedExport = requireExportAccess(sessionStorage);
 
-  app.get("/api/simulation-content", (req, res) => {
-    const content = contentStorage.getPublicContent(false);
-    res.json(req.session.staff ? content : toParticipantContent(content));
+  // Ответ один для всех: полный контент сотрудник берёт из /api/staff/content.
+  app.get("/api/simulation-content", (_req, res) => {
+    res.json(toParticipantContent(contentStorage.getPublicContent(false)));
   });
 
   app.get("/api/health", (_req, res) => {
@@ -616,6 +617,11 @@ export async function registerRoutes(
   app.post("/api/sessions", validateBody(createSimulationSessionSchema), (req, res, next) => {
     try {
       const body = req.validatedBody as z.infer<typeof createSimulationSessionSchema>;
+      // Старая вкладка не умеет отправлять решения через /decide.
+      if (body.protocol !== 2) {
+        res.status(426).json({ message: "Обновите страницу", code: "CLIENT_OUTDATED" });
+        return;
+      }
       const participant = sessionStorage.createOrFindParticipant(
         body.participantName || "Участник",
         body.participantExternalId || null,
@@ -1084,6 +1090,11 @@ export async function registerRoutes(
         return;
       }
       const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
+      // Ответ /answers называет балл любого варианта: в новых сменах решения идут только через /decide.
+      if (snapshot?.version === 2) {
+        res.status(409).json({ message: "Обновите страницу", code: "SESSION_USE_DECIDE" });
+        return;
+      }
       const resolved = snapshot
         ? resolveDecision(snapshot, {
             sourceType: body.sourceType,
@@ -1218,13 +1229,15 @@ export async function registerRoutes(
         scoreSource: "unverified",
       };
       if (snapshot) {
+        // В новых сменах итог считается только по решениям, принятым сервером.
+        const submitted = snapshot.version === 2 ? undefined : body.decisions;
         const score = scoreDecisions(
           snapshot,
-          body.decisions ?? decisionsFromAnswers(sessionStorage.getSessionAnswers(sessionId)),
+          submitted ?? decisionsFromAnswers(sessionStorage.getSessionAnswers(sessionId)),
         );
         scoreColumns = toResultScoreColumns(score);
         sessionStorage.updateSimulationSession(sessionId, {
-          scoringSnapshotJson: JSON.stringify({ ...snapshot, resultFromAnswers: !body.decisions }),
+          scoringSnapshotJson: JSON.stringify({ ...snapshot, resultFromAnswers: !submitted }),
         });
         const competencyDiffers = Object.keys({ ...score.competencyAverages, ...body.competencyAverages })
           .some((key) => score.competencyAverages[key] !== body.competencyAverages[key]);

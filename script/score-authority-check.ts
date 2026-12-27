@@ -284,16 +284,22 @@ async function main() {
   const server = await startServer();
   baseUrl = server.baseUrl;
 
-  const getContent = async () => (await call("GET", "/api/simulation-content")).body;
+  let staffCookie = "";
+  // Эталону нужны баллы: участнику их больше не отдают.
+  const getContent = async () => (await call("GET", "/api/staff/content", undefined, { Cookie: staffCookie })).body;
 
   async function createSession(
     difficulty: Difficulty = "medium",
     selectedCaseIds = ["M1", "M2", "LOOP"],
     extra: Record<string, unknown> = {},
   ) {
-    const created = await call("POST", "/api/sessions", { participantName: "Участник", difficulty, selectedCaseIds, ...extra });
+    const created = await call("POST", "/api/sessions", { protocol: 2, participantName: "Участник", difficulty, selectedCaseIds, ...extra });
     assert.equal(created.status, 200);
     const id = created.body.id as number;
+    // Ниже проверяются /answers и PUT с decisions — так живут смены, начатые до /decide (v1).
+    sqlite.prepare(
+      "UPDATE simulation_sessions SET scoring_snapshot_json = json_set(scoring_snapshot_json, '$.version', 1, '$.resultFromAnswers', json('false')) WHERE id = ?",
+    ).run(id);
     const auth = { "X-Simulation-Token": created.body.sessionToken as string };
     return {
       id,
@@ -341,6 +347,10 @@ async function main() {
   });
 
   try {
+    const login = await call("POST", "/api/staff/login", { role: "admin", ...STAFF });
+    assert.equal(login.status, 200);
+    const staffHeaders = { Cookie: login.response.headers.get("set-cookie")!.split(";")[0] };
+    staffCookie = staffHeaders.Cookie;
     const baseContent = await getContent();
     const basePicks: Pick[] = [
       { sourceType: "main_case", contentId: "M1", cycle: 1, pick: 0 },
@@ -613,10 +623,6 @@ async function main() {
       );
     });
 
-    const login = await call("POST", "/api/staff/login", { role: "admin", ...STAFF });
-    assert.equal(login.status, 200);
-    const staffHeaders = { Cookie: login.response.headers.get("set-cookie")!.split(";")[0] };
-
     await check("старая сессия без снимка и её результат читаются без изменений", async () => {
       const now = new Date().toISOString();
       const id = Number(sqlite.prepare(
@@ -726,25 +732,6 @@ async function main() {
       const over = await session.answer(answerBody(d));
       assert.equal(over.status, 409);
       assert.equal(over.body.code, "SESSION_ANSWER_LIMIT");
-    });
-
-    await check("публичный контент без входа не отдаёт методические поля", async () => {
-      const hidden = ["comment", "hiddenCause", "businessProblem", "falseTrails", "corrections", "acceptedIssues", "qaStatus", "dataPoints"];
-      const anonymous = await getContent();
-      assert.ok(!JSON.stringify(anonymous).includes("СЕКРЕТ"));
-      for (const item of anonymous.cases) {
-        for (const key of hidden) assert.ok(!(key in item), `cases[].${key}`);
-        for (const cycle of item.cycles) {
-          for (const option of cycle.options) {
-            assert.ok(!("comment" in option), "option.comment");
-            assert.ok("score" in option && "effects" in option && "competency_scores" in option);
-          }
-        }
-      }
-      const staff = (await call("GET", "/api/simulation-content", undefined, staffHeaders)).body;
-      const m1 = staff.cases.find((item: any) => item.id === "M1");
-      assert.equal(m1.hiddenCause, "СЕКРЕТ: скрытая причина");
-      assert.equal(m1.cycles[0].options[0].comment, "СЕКРЕТ: комментарий методиста");
     });
 
     await check("статус interrupted принимается в PATCH и в фильтре результатов", async () => {
