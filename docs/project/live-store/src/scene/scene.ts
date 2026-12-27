@@ -5,10 +5,12 @@ import * as SK from "three/examples/jsm/utils/SkeletonUtils.js";
 import { NavGrid, seeded, type Box, type Pt } from "./crowd";
 import DATA from "./scene.json";
 import { DEPT, DOOR } from "./dept";
+import { dress, type Tag } from "./badge";
 
 const W = 1920, H = 1080;
 export { DEPT, DOOR };
-const STAFF = ["Female_Adult_01s", "Male_Adult_08", "Female_Adult_15", "Male_Adult_16", "Male_Adult_08w", "Male_Adult_16"]; // s и w: та же модель, другая ткань; w: складская форма
+const STAFF = ["Female_Adult_01s", "Male_Adult_08o", "Female_Adult_15o", "Male_Adult_16o", "Male_Adult_08w", "Male_Adult_16b"]; // s и o: оранжевое поло; w: складская форма; b: чёрное поло руководителя
+const TAGS: Tag[] = [{ name: "Настя", role: "Продавец", ink: "#ffffff", back: 0.19 }, { name: "Олег", role: "Продавец", ink: "#ffffff" }, { name: "Света", role: "Кассир", ink: "#ffffff", back: 0.29 }, { name: "Артём", role: "Старший продавец", ink: "#ffffff" }, { name: "Дима", role: "Кладовщик", ink: "#1b1d24" }, { name: "Денис", role: "Заместитель управляющего", ink: "#ffffff" }];
 const GUEST = ["Male_Adult_02", "Female_Adult_05", "Male_Adult_07", "Female_Adult_07", "Male_Adult_10", "Female_Adult_14", "Male_Adult_13", "Female_Adult_09", "Male_Adult_06", "Female_Adult_01", "Male_Adult_12", "Female_Adult_04", "Male_Adult_05", "Male_Adult_14", "Female_Adult_13", "Male_Adult_11", "Male_Adult_09"];
 type Clip = "walk" | "idle" | "look" | "talk" | "listen" | "sit";
 type V3 = [number, number, number];
@@ -71,8 +73,8 @@ export function make(canvas: HTMLCanvasElement, o: { keep?: boolean; base?: stri
   const clipsOf = (sex: string) => (clips[sex] ??= glb(`clips_${sex}.glb`).then((g) => g.animations.map((a) => { a.tracks = a.tracks.filter((t) => t.name.endsWith(".quaternion")); return a; })));
   const tex = (file: (k: string) => Uint8Array, k: string, srgb: boolean) => { const u = URL.createObjectURL(new Blob([file(k)], { type: "image/webp" })), t = tl.load(u, () => URL.revokeObjectURL(u), undefined, () => errors.push(k)); t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = T.SRGBColorSpace; return t; };
   const model = (n: string) => {
-    if (!models.has(n)) models.set(n, Promise.all([pack, glb(n.replace(/[sw]$/, "") + "/m.glb")]).then(([file, g]) => {
-      const own = n + "/", com = n.replace(/[sw]$/, "") + "/"; // у перекрашенных своя только ткань
+    if (!models.has(n)) models.set(n, Promise.all([pack, glb(n.replace(/[swob]$/, "") + "/m.glb")]).then(([file, g]) => {
+      const own = n + "/", com = n.replace(/[swob]$/, "") + "/"; // у перекрашенных своя только ткань
       g.scene.traverse((e) => {
         const h = e as T.SkinnedMesh; if (!h.isSkinnedMesh) return;
         const part = (h.material as T.Material).name.split(".")[0], hair = part === "opacity";
@@ -85,14 +87,14 @@ export function make(canvas: HTMLCanvasElement, o: { keep?: boolean; base?: stri
   };
   const people = new Set<Person>(); let ns = 0, ng = 0;
   function person(staff?: number, me?: number, who?: string): Person {
-    const name = who ?? (staff ? STAFF[ns++ % STAFF.length] : GUEST[(ng++ * 7) % GUEST.length]), g = new T.Group();
+    const tag = staff && !who ? TAGS[ns % STAFF.length] : null, name = who ?? (staff ? STAFF[ns++ % STAFF.length] : GUEST[(ng++ * 7) % GUEST.length]), g = new T.Group();
     const blob = new T.Mesh(blobG, blobM); blob.position.y = 0.006; blob.renderOrder = 1; g.add(blob);
     if (me) { const r = new T.Mesh(new T.RingGeometry(0.46, 0.56, 48), new T.MeshBasicMaterial({ color: "#ff8a1e", transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false })); r.rotation.x = -Math.PI / 2; r.position.y = 0.012; r.renderOrder = 2; g.add(r); }
     const p: Person = { g, name, x: 0, z: 0, path: [], face: null, ry: 0, want: null, sp: staff ? 1.75 : 1.2 + rnd() * 0.3, talk: 0, staff: !!staff, am: 0, mood: "idle", mt: rnd() * 6, seen: true, was: false, am0: 0, sit: false, sw: 0, sdy: 0, seat: 0.46, hands: { R: { to: new T.Vector3(), on: false, w: 0 }, L: { to: new T.Vector3(), on: false, w: 0 } }, props: new Map(), shift: [0, 0], sh: [0, 0] };
     people.add(p); scene.add(g);
     if (R) Promise.all([model(name), clipsOf(name[0] === "F" ? "f" : "m")]).then(([src, an]) => {
       if (dead || !people.has(p)) return;
-      const c = SK.clone(src); g.add(c); p.mix = new T.AnimationMixer(c); p.act = {} as Person["act"];
+      const c = SK.clone(src); g.add(c); if (tag) dress(c, tag); p.mix = new T.AnimationMixer(c); p.act = {} as Person["act"];
       for (const a of an) { const x = p.mix.clipAction(a); x.play(); x.time = rnd() * a.duration; x.setEffectiveWeight(a.name === "idle" ? 1 : 0); p.act![a.name as Clip] = x; }
       const act = p.act as Record<Clip, T.AnimationAction>;
       /* сидя таз ниже: сдвиг считаем по стопам, чтобы они остались на полу */

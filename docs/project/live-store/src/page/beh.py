@@ -196,4 +196,19 @@ r("/* вводная */\n","/* вводная */\nbutton.say{}\n"+open('desk.css
 r("""<span><b class="n">${L.back.length?b+' с':'нет'}</b><small>до возврата к делу</small></span>""",'')
 i0=s.index("if(location.hash.slice(1)===h)draw()");GO=s.rfind("go=",0,i0);b0=s.index("{",s.index("=>",GO))
 s=s[:b0+1]+"if(MON)return monGo(h);"+s[b0+1:]
+# Артём теперь в форме зала: портрет берём из зала, как у остальных, а не со складского фото
+r("""s.n=='Артём'?'<img class="av" src="a/artem.jpg" alt="">':""","")
+r("прибежал с выдачи','a/artem.jpg'","прибежал с выдачи',''")
+# ===== голоса и видеообращение =====
+r("const VO={client:'angry'};","const VO={client:'angry',artem:'v-artem',artem2:'v-artem2',nastya:'v-nastya'};")
+i1=s.index('<div style="position:relative;margin-bottom:14px"><img class="ph" src="a/boss.jpg"');i2=s.index('<h2 style="margin-bottom:10px">${C.video.t}',i1)
+s=s[:i1]+'<div class="vsl" data-vsl></div>'+s[i2:]
+SB="""`<button class="g sq" data-voc="KK" aria-label="Повтор звука" data-tip="Повтор звука|Послушать ещё раз">${i('volume-2')}</button>`"""
+for a,k in ((s[s.index("`<button class=\"g sq\" aria-label=\"Повтор звука\" data-tip"):],'call'),):
+    old=a[:a.index("</button>`")+10];r(old,SB.replace('KK',k))
+r("""`<button class="g sq" aria-label="Повтор звука">${i('volume-2')}</button>`""",SB.replace('KK','peak'))
+r('<div class="say">${C.peak.s}</div>','<div class="say vq">«Денис Сергеевич, люди злятся, один уже уходит!»</div><p>${C.peak.s}</p>')
+r('<div class="say">${C.call.s}</div>','<div class="say vq">«Денис Сергеевич, Иванов заболел, звонил десять минут назад. Малышев и Горева ещё не пришли, телефоны не берут. Что делаем?»</div><p>${C.call.s}</p>')
+r("const toM=(n,d)=>",open('voc.js').read()+"const toM=(n,d)=>")
+r("/* вводная */\n","/* вводная */\n"+open('voc.css').read())
 open(sys.argv[2],'w').write(s)
