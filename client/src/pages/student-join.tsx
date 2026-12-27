@@ -66,7 +66,7 @@ export default function StudentJoinPage() {
         return;
       } catch {
         console.error("Failed to join live session", liveError);
-        setJoinError("Код не найден: ни живой сессии, ни матча ЗРД. Проверьте код у оценщика.");
+        setJoinError((liveError as { status?: number }).status === 429 ? "Слишком много попыток. Подождите и попробуйте снова." : "Код не найден: ни живой сессии, ни матча ЗРД. Проверьте код у оценщика.");
       }
     } finally {
       setIsJoining(false);

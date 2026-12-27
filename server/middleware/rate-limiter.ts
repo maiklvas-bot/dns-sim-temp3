@@ -280,3 +280,22 @@ export const adminRateLimiter = rateLimit({
   
   handler: rateLimitHandler,
 });
+
+/**
+ * Подбор кода доступа. Считаются только неудачные запросы: участники за одним
+ * адресом друг другу не мешают. У входа и создания смены счётчики раздельные.
+ */
+function createAccessCodeLimiter() {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    keyGenerator: (req: Request) => ipKeyGenerator(req.ip || req.socket.remoteAddress || "0.0.0.0"),
+    handler: rateLimitHandler,
+  });
+}
+
+export const liveJoinRateLimiter = createAccessCodeLimiter();
+export const sessionCreateRateLimiter = createAccessCodeLimiter();

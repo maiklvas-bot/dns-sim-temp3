@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
+import { getQueryFn } from "@/lib/queryClient";
 import { getChannelNotificationCounts, getSimulationProgressSummary, useSimulation } from "@/context/SimulationContext";
 import StoreMap from "@/components/store-map";
 import SignalFeed from "@/components/signal-feed";
@@ -36,6 +38,13 @@ export default function SimulationPage() {
   const { theme, themeClass, toggleTheme } = useDnsTheme();
   const isMobile = useIsMobile();
 
+  const staffQuery = useQuery({
+    queryKey: ["/api/staff/me"],
+    queryFn: getQueryFn<unknown>({ on401: "returnNull" }),
+    enabled: mode === "standalone",
+    refetchOnMount: "always",
+  });
+
   // ─── Mobile tab state ───
   const [activePanel, setActivePanel] = useState<SimulationPanelKey>('signals');
 
@@ -45,17 +54,22 @@ export default function SimulationPage() {
       return;
     }
 
-    if (mode !== "standalone") {
+    if (mode !== "standalone" || staffQuery.isFetching) {
       return;
     }
 
     if (!state.isRunning && !state.isCompleted && state.decisions.length === 0) {
+      // Без входа сотрудника смена начинается только по коду оценщика.
+      if (!staffQuery.data) {
+        navigate("/student");
+        return;
+      }
       // If no config was set, start with defaults
       if (state.selectedCaseIds.length > 0 && !state.isRunning) {
         dispatch({ type: "START_SIMULATION" });
       }
     }
-  }, [dispatch, isReadOnly, mode, state.decisions.length, state.isCompleted, state.isRunning, state.selectedCaseIds.length]);
+  }, [dispatch, isReadOnly, mode, navigate, staffQuery.data, staffQuery.isFetching, state.decisions.length, state.isCompleted, state.isRunning, state.selectedCaseIds.length]);
 
   // Navigate to results when completed
   useEffect(() => {
@@ -306,9 +320,9 @@ export default function SimulationPage() {
               <span>{isReadOnly ? "Только просмотр" : "Завершить"}</span>
             </button>
           </div>
-        <LinkBanner className="mx-3 mt-2" />
         {pauseLimitReached && !state.isPaused ? (<div className="mx-3 mt-2 rounded-xl border border-[#ff4444]/40 bg-[#ff4444]/10 px-3 py-2 text-xs text-[#ffd7d7]">Достигнут лимит пауз. Новая пауза недоступна: это нарушение безопасности проведения симуляции.</div>) : null}
         </header>
+        <LinkBanner className="relative z-[60] mx-3 mt-2 flex-shrink-0" />
 
         {/* ─── Mobile tab switcher ─── */}
         <div className={`${useTabbedPanels ? "flex" : "flex md:hidden"} relative z-[60] flex-shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#2a3a4e]/40 bg-[#141c2b]/60 px-2 py-2 backdrop-blur-sm`}>

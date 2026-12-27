@@ -45,6 +45,8 @@ import {
   apiRateLimiter,
   clearFailedAttempts,
   heavyOperationRateLimiter,
+  liveJoinRateLimiter,
+  sessionCreateRateLimiter,
   loginFailedAttemptLimiter,
   loginRateLimiter,
   recordFailedLogin,
@@ -614,7 +616,7 @@ export async function registerRoutes(
     }),
   );
 
-  app.post("/api/sessions", validateBody(createSimulationSessionSchema), (req, res, next) => {
+  app.post("/api/sessions", sessionCreateRateLimiter, validateBody(createSimulationSessionSchema), (req, res, next) => {
     try {
       const body = req.validatedBody as z.infer<typeof createSimulationSessionSchema>;
       // Старая вкладка не умеет отправлять решения через /decide.
@@ -622,37 +624,94 @@ export async function registerRoutes(
         res.status(426).json({ message: "Обновите страницу", code: "CLIENT_OUTDATED" });
         return;
       }
-      const participant = sessionStorage.createOrFindParticipant(
-        body.participantName || "Участник",
-        body.participantExternalId || null,
-      );
+      // Участник открывает смену по коду оценщика; сотрудник может и без кода.
+      const live = body.live
+        ? liveSessionService.getSessionByAccessCode(normalizeLiveAccessCode(body.live.accessCode))
+        : null;
+      if (body.live && live?.config.liveSessionId !== body.live.liveSessionId) {
+        res.status(403).json({ message: "Код не подходит. Введите код от оценщика.", code: "LIVE_CODE_INVALID" });
+        return;
+      }
       const staff = req.session.staff;
+      if (!live && !staff) {
+        res.status(403).json({ message: "Начать смену можно по коду оценщика.", code: "LIVE_CODE_REQUIRED" });
+        return;
+      }
+
       const sessionToken = createSimulationSessionToken();
+      const participantTokenHash = hashSimulationSessionToken(sessionToken);
+
+      // Один код — одна смена: повторный запрос возвращает её же с новым токеном.
+      // Между проверкой и привязкой нет await, два запроса не заведут две смены.
+      const boundId = live ? liveSessionService.getRuntimeSessionId(live.config.liveSessionId) : null;
+      const bound = boundId != null ? sessionStorage.getSimulationSession(boundId) : null;
+      if (bound) {
+        const reissued = sessionStorage.updateSimulationSession(bound.id, { participantTokenHash });
+        const publicSession = toPublicSimulationSession(reissued);
+        recordAudit(req, {
+          area: "simulation",
+          action: "simulation_session_resumed",
+          entityType: "simulation-session",
+          entityId: bound.id,
+          summary: `Выдан новый токен смены участника ${bound.participantName}`,
+          after: publicSession,
+        });
+        res.json({ ...publicSession, sessionToken });
+        return;
+      }
+
+      // По коду состав и условия смены задаёт оценщик, а не тело запроса.
+      const config = live?.config;
+      const setup = config
+        ? {
+            participantName: config.participantName,
+            participantExternalId: null,
+            participantEmail: config.participantEmail || body.participantEmail,
+            assessorName: config.assessorName,
+            difficulty: config.difficulty,
+            selectedCaseIds: config.selectedCaseIds,
+            selectedChannelItemIds: config.selectedChannelItemIds,
+            enabledChannels: config.enabledChannels,
+            manualSelection: config.manualSelection,
+            timeLimit: config.timeLimit,
+            isTestMode: config.isTestMode,
+            speedMultiplier: config.speedMultiplier,
+            technicalStatus: "in_progress",
+          }
+        : body;
+      const evaluator = config ? undefined : staff;
+      const participant = sessionStorage.createOrFindParticipant(
+        setup.participantName || "Участник",
+        setup.participantExternalId || null,
+      );
       const scoringSnapshot = buildScoringSnapshot(
         contentStorage.getPublicContent(true),
-        body.difficulty || "medium",
-        body.selectedCaseIds || [],
-        { enabledChannels: body.enabledChannels, selectedChannelItemIds: body.selectedChannelItemIds },
+        setup.difficulty || "medium",
+        setup.selectedCaseIds || [],
+        { enabledChannels: setup.enabledChannels, selectedChannelItemIds: setup.selectedChannelItemIds },
       );
       const session = sessionStorage.createSimulationSession({
         participantId: participant?.id || null,
-        participantTokenHash: hashSimulationSessionToken(sessionToken),
-        participantName: body.participantName || participant?.fullName || "Участник",
-        participantEmail: body.participantEmail || null,
-        evaluatorAccountId: staff?.role === "evaluator" ? staff.id : null,
-        evaluatorName: body.assessorName || staff?.displayName || "",
-        difficulty: body.difficulty || "medium",
-        selectedCaseIdsJson: JSON.stringify(body.selectedCaseIds || []),
-        enabledChannelsJson: JSON.stringify(body.enabledChannels || {}),
-        manualSelection: Boolean(body.manualSelection),
-        timeLimit: body.timeLimit || 240,
-        isTestMode: Boolean(body.isTestMode),
-        speedMultiplier: body.speedMultiplier || 1,
+        participantTokenHash,
+        participantName: setup.participantName || participant?.fullName || "Участник",
+        participantEmail: setup.participantEmail || null,
+        evaluatorAccountId: evaluator?.role === "evaluator" ? evaluator.id : null,
+        evaluatorName: setup.assessorName || evaluator?.displayName || "",
+        difficulty: setup.difficulty || "medium",
+        selectedCaseIdsJson: JSON.stringify(setup.selectedCaseIds || []),
+        enabledChannelsJson: JSON.stringify(setup.enabledChannels || {}),
+        manualSelection: Boolean(setup.manualSelection),
+        timeLimit: setup.timeLimit || 240,
+        isTestMode: Boolean(setup.isTestMode),
+        speedMultiplier: setup.speedMultiplier || 1,
         startedAt: body.startedAt || new Date().toISOString(),
         completedAt: null,
-        technicalStatus: body.technicalStatus || "in_progress",
+        technicalStatus: setup.technicalStatus || "in_progress",
         scoringSnapshotJson: JSON.stringify(scoringSnapshot),
       });
+      if (live) {
+        liveSessionService.bindRuntimeSession(live.config.liveSessionId, session.id);
+      }
 
       const publicSession = toPublicSimulationSession(session);
       recordAudit(req, {
@@ -1366,6 +1425,7 @@ export async function registerRoutes(
           liveSessionId: "",
         },
         status: "running",
+        runtimeSessionId: sessionId,
       });
       const recovered = liveSessionService.getSessionById(config.liveSessionId);
 
@@ -1393,7 +1453,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/live-sessions/join", validateBody(joinLiveSessionSchema), (req, res) => {
+  app.post("/api/live-sessions/join", liveJoinRateLimiter, validateBody(joinLiveSessionSchema), (req, res) => {
     const body = req.validatedBody as z.infer<typeof joinLiveSessionSchema>;
     const accessCode = normalizeLiveAccessCode(String(body.accessCode || ""));
     if (!accessCode) {

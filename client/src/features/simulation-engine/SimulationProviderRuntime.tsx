@@ -2873,6 +2873,9 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
           key,
           promise: createPersistedSession({
             protocol: 2,
+            live: liveRole === "student" && liveConfig
+              ? { liveSessionId: liveConfig.liveSessionId, accessCode: liveConfig.accessCode }
+              : undefined,
             participantName: current.participantName || "Участник",
             participantEmail: current.participantEmail || undefined,
             assessorName: current.assessorName || "",
@@ -2923,7 +2926,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [dispatch, needsSession, retryCount, state.runKey]);
+  }, [dispatch, liveConfig, liveRole, needsSession, retryCount, state.runKey]);
 
   // Отправить выбор и повторять то же тело, пока сервер не ответит по существу.
   const pendingDecision = isReadOnly ? null : state.pendingDecision;

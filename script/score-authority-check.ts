@@ -285,6 +285,8 @@ async function main() {
   baseUrl = server.baseUrl;
 
   let staffCookie = "";
+  // Без кода смену создаёт только сотрудник.
+  let staffWrite: Record<string, string> = {};
   // Эталону нужны баллы: участнику их больше не отдают.
   const getContent = async () => (await call("GET", "/api/staff/content", undefined, { Cookie: staffCookie })).body;
 
@@ -293,7 +295,7 @@ async function main() {
     selectedCaseIds = ["M1", "M2", "LOOP"],
     extra: Record<string, unknown> = {},
   ) {
-    const created = await call("POST", "/api/sessions", { protocol: 2, participantName: "Участник", difficulty, selectedCaseIds, ...extra });
+    const created = await call("POST", "/api/sessions", { protocol: 2, participantName: "Участник", difficulty, selectedCaseIds, ...extra }, staffWrite);
     assert.equal(created.status, 200);
     const id = created.body.id as number;
     // Ниже проверяются /answers и PUT с decisions — так живут смены, начатые до /decide (v1).
@@ -351,6 +353,7 @@ async function main() {
     assert.equal(login.status, 200);
     const staffHeaders = { Cookie: login.response.headers.get("set-cookie")!.split(";")[0] };
     staffCookie = staffHeaders.Cookie;
+    staffWrite = { ...staffHeaders, "X-CSRF-Token": login.body.csrfToken };
     const baseContent = await getContent();
     const basePicks: Pick[] = [
       { sourceType: "main_case", contentId: "M1", cycle: 1, pick: 0 },

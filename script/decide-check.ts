@@ -8,6 +8,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import WebSocket from "ws";
 import { accumulateCompetencyTotals, calculateSimulationScoreSummary, type CompetencyTotals } from "../shared/simulation-scoring";
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "dns-decide-"));
@@ -548,6 +549,130 @@ async function main() {
       }
     });
 
+    // ── Смена по коду оценщика ─────────────────────────────────────────
+    const open = (config: any, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+      call("POST", "/api/sessions", {
+        protocol: 2, live: { liveSessionId: config.liveSessionId, accessCode: config.accessCode }, ...extra,
+      }, headers);
+    const sessionCount = () => (sqlite.prepare("SELECT count(*) AS n FROM simulation_sessions").get() as any).n as number;
+
+    await check("без кода участник смену не создаёт, сотрудник — как раньше", async () => {
+      const before = sessionCount();
+      const response = await call("POST", "/api/sessions", { protocol: 2, participantName: "x", selectedCaseIds: ["M1"] });
+      assert.equal(response.status, 403);
+      assert.equal(response.body.code, "LIVE_CODE_REQUIRED");
+      assert.match(response.body.message, /по коду оценщика/);
+      assert.equal(sessionCount(), before);
+      assert.equal((await call("POST", "/api/sessions", { protocol: 2, selectedCaseIds: ["M1"] }, staff)).status, 200);
+    });
+
+    await check("неверный код и код чужой live-сессии — 403", async () => {
+      const [a, b] = [await createLive(), await createLive()];
+      for (const live of [
+        { liveSessionId: a.liveSessionId, accessCode: "WRONG1" },
+        { liveSessionId: a.liveSessionId, accessCode: b.accessCode },
+      ]) {
+        const response = await call("POST", "/api/sessions", { protocol: 2, live });
+        assert.equal(response.status, 403, JSON.stringify(response.body));
+        assert.equal(response.body.code, "LIVE_CODE_INVALID");
+      }
+    });
+
+    await check("состав, сложность, время и имя берутся из live-сессии, а не из тела", async () => {
+      const config = await createLive({
+        participantName: "По коду", difficulty: "hard", selectedCaseIds: ["M1"], timeLimit: 30, assessorName: "Оценщик",
+        enabledChannels: { audio: true, email: true, messenger: false, video: false },
+        selectedChannelItemIds: { email: ["E1"], messenger: [], video: [] },
+      });
+      const created = await open(config, {
+        participantName: "Подмена", difficulty: "easy", selectedCaseIds: CASE_IDS, timeLimit: 600, assessorName: "Сам себе",
+        enabledChannels: { email: true, messenger: true, video: true },
+        selectedChannelItemIds: { email: ["E2"], messenger: [], video: [] }, isTestMode: true, speedMultiplier: 10,
+      });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      const row = sqlite.prepare("SELECT * FROM simulation_sessions WHERE id = ?").get(created.body.id) as any;
+      assert.deepEqual(
+        [row.participant_name, row.difficulty, row.selected_case_ids_json, row.time_limit, row.evaluator_name, row.is_test_mode, row.speed_multiplier],
+        ["По коду", "hard", '["M1"]', 30, "Оценщик", 0, 1],
+      );
+      assert.deepEqual(Object.keys(JSON.parse(row.scoring_snapshot_json).items).sort(), ["email:E1", "main_case:M1"]);
+    });
+
+    await check("два создания с одним кодом — одна смена, старый токен не работает", async () => {
+      const first = await createShift();
+      await first.decide(pick("M1", 1, 3));
+      const before = sessionCount();
+      const again = await open(first.config);
+      assert.equal(again.status, 200);
+      assert.equal(again.body.id, first.id);
+      assert.equal(sessionCount(), before);
+      assert.equal((await first.decide(pick("M1", 2, 3))).status, 403);
+      const auth = { "X-Simulation-Token": again.body.sessionToken as string };
+      assert.equal((await first.decide(pick("M1", 1, 3), auth)).body.replayed, true);
+      assert.equal((await first.decide(pick("M1", 1, 5), auth)).body.code, "DECISION_ALREADY_MADE");
+    });
+
+    await check("привязка сохраняется на сервере и не отдаётся наружу", async () => {
+      const shift = await createShift();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const stored = sqlite.prepare("SELECT payload FROM app_live_sessions WHERE live_session_id = ?").get(shift.live.liveSessionId) as any;
+      assert.equal(JSON.parse(stored.payload).runtimeSessionId, shift.id);
+      for (const response of [
+        await call("POST", "/api/live-sessions/join", { accessCode: shift.live.accessCode }),
+        await call("GET", `/api/live-sessions/${shift.live.liveSessionId}?accessCode=${shift.live.accessCode}`),
+        await call("GET", `/api/live-sessions/${shift.live.liveSessionId}`, undefined, staff),
+      ]) {
+        assert.equal(response.status, 200);
+        assert.ok(!JSON.stringify(response.body).includes("runtimeSessionId"));
+      }
+    });
+
+    await check("reset оценщика очищает привязку", async () => {
+      const shift = await createShift();
+      const url = `${baseUrl.replace("http", "ws")}/ws/live?liveSessionId=${shift.live.liveSessionId}&role=assessor`;
+      const socket = new WebSocket(url, { headers: { Cookie: staff.Cookie } });
+      await new Promise((resolve, reject) => { socket.once("message", resolve); socket.once("error", reject); });
+      const reset = new Promise<void>((resolve) => socket.on("message", (raw) => {
+        if (JSON.parse(String(raw)).type === "reset") resolve();
+      }));
+      socket.send(JSON.stringify({ type: "reset" }));
+      await reset;
+      socket.close();
+      const next = await open(shift.config);
+      assert.equal(next.status, 200);
+      assert.notEqual(next.body.id, shift.id);
+    });
+
+    await check("восстановленная live-сессия отдаёт ту же смену", async () => {
+      const shift = await createShift();
+      await shift.decide(pick("M1", 1, 3));
+      const recovered = await call("POST", `/api/live-sessions/recover/${shift.id}`, {}, staff);
+      assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+      assert.ok(!JSON.stringify(recovered.body).includes("runtimeSessionId"));
+      assert.ok(!("runtimeSessionId" in recovered.body.config));
+      const reopened = await open(recovered.body.config);
+      assert.equal(reopened.body.id, shift.id);
+      assert.equal(shift.rows().length, 1);
+    });
+
+    await check("код доступа не зависит от Math.random", async () => {
+      const { LiveSessionService } = await import("../server/live-session-service");
+      const Database = (await import("better-sqlite3")).default;
+      const service = new LiveSessionService({ sqlite: new Database(":memory:"), storePath: path.join(tempDir, "live.json") });
+      const random = Math.random;
+      let calls = 0;
+      // Постоянное значение в пределах кода: прежний генератор дал бы коды из одной буквы.
+      Math.random = () => (Math.floor(calls++ / 6) % 30) / 32;
+      try {
+        const codes = Array.from({ length: 5 }, () => service.createSession({ participantName: "x" } as never).accessCode);
+        assert.ok(codes.every((code) => /^[A-HJ-NP-Z2-9]{6}$/.test(code)), codes.join());
+        assert.ok(codes.some((code) => new Set(code).size > 1), codes.join());
+      } finally {
+        Math.random = random;
+        service.flushPersistence();
+      }
+    });
+
     // ── Клиент ─────────────────────────────────────────────────────────
     // Движок тянет звуки и картинки, которые понимает только сборщик: собираем его esbuild.
     const bundle = path.join(tempDir, "engine.mjs");
@@ -657,6 +782,19 @@ async function main() {
       for (const status of [401, 403]) assert.equal(classifyDecisionError(new ApiError("x", status)), "access", String(status));
       assert.equal(classifyDecisionError(new ApiError("x", 409, { code: "DECISION_ALREADY_MADE" })), "already");
       for (const status of [400, 404, 409]) assert.equal(classifyDecisionError(new ApiError("x", status)), "drop", String(status));
+    });
+
+    // Последним: после него лимит исчерпан.
+    await check("неудачные попытки кода ограничены отдельно для join и создания", async () => {
+      const config = await createLive();
+      for (const [pathname, body] of [
+        ["/api/live-sessions/join", { accessCode: "WRONG1" }],
+        ["/api/sessions", { protocol: 2, live: { liveSessionId: config.liveSessionId, accessCode: "WRONG1" } }],
+      ] as const) {
+        let status = 0;
+        for (let attempt = 0; attempt < 110 && status !== 429; attempt += 1) status = (await call("POST", pathname, body)).status;
+        assert.equal(status, 429, pathname);
+      }
     });
   } finally {
     stopServer(server.child);

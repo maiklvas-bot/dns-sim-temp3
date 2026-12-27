@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { randomInt, randomUUID } from "crypto";
 import fs from "fs";
 import type { IncomingMessage, Server } from "http";
 import path from "path";
@@ -25,6 +25,8 @@ interface LiveSessionRecord {
   status: LiveSimulationStatus;
   completedAt: number | null;
   updatedAt: number;
+  /** Смена участника, открытая по этому коду. Только на сервере: наружу не отдаётся. */
+  runtimeSessionId?: number;
   lastSeenAt: {
     assessor: number | null;
     student: number | null;
@@ -51,7 +53,7 @@ function clampNumber(value: number, min: number, max: number) {
 
 function generateAccessCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+  return Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
 }
 
 function normalizeAccessCode(value: string) {
@@ -144,8 +146,10 @@ export class LiveSessionService {
       accessCode?: string;
       snapshot?: LiveSimulationSnapshot | null;
       status?: LiveSimulationStatus;
+      runtimeSessionId?: number;
     },
   ): LiveSimulationConfig {
+    const { runtimeSessionId, ...rest } = input;
     const createdAt = input.createdAt || Date.now();
     let accessCode = input.accessCode ? normalizeAccessCode(input.accessCode) : "";
     do {
@@ -153,7 +157,7 @@ export class LiveSessionService {
     } while (this.accessCodeToSessionId.has(accessCode));
 
     const config: LiveSimulationConfig = {
-      ...input,
+      ...rest,
       liveSessionId: input.liveSessionId || randomUUID(),
       accessCode,
       createdAt,
@@ -169,6 +173,7 @@ export class LiveSessionService {
     this.sessions.set(config.liveSessionId, {
       config,
       snapshot,
+      runtimeSessionId,
       presence: {
         assessorConnected: true,
         studentConnected: false,
@@ -194,6 +199,22 @@ export class LiveSessionService {
     }
 
     return this.toSessionState(session);
+  }
+
+  getRuntimeSessionId(liveSessionId: string): number | null {
+    return this.sessions.get(liveSessionId)?.runtimeSessionId ?? null;
+  }
+
+  bindRuntimeSession(liveSessionId: string, runtimeSessionId: number) {
+    const session = this.sessions.get(liveSessionId);
+    if (!session) {
+      return;
+    }
+
+    session.runtimeSessionId = runtimeSessionId;
+    session.updatedAt = Date.now();
+    // Привязка не должна пропасть при перезапуске сервера сразу после старта смены.
+    this.flushPersistence();
   }
 
   getSessionByAccessCode(accessCode: string): LiveSimulationSessionState | null {
@@ -459,6 +480,8 @@ export class LiveSessionService {
           return;
         }
         session.snapshot = null;
+        // Участник начнёт заново: следующий запрос по коду откроет новую смену.
+        session.runtimeSessionId = undefined;
         this.setStatus(session, "waiting");
         session.updatedAt = Date.now();
         this.broadcast(context.liveSessionId, { type: "reset" });

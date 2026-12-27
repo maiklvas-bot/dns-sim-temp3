@@ -130,6 +130,8 @@ export const scheduleTrainingMailSchema = z.object({
 export const createSimulationSessionSchema = z.object({
   /** 2 — клиент отправляет решения через /decide */
   protocol: z.number().int().optional(),
+  /** участник без входа открывает смену по коду оценщика */
+  live: z.object({ liveSessionId: z.string().min(1).max(100), accessCode: z.string().min(1).max(20) }).optional(),
   participantName: nameSchema.optional().default("Участник"),
   participantExternalId: z.string().max(100).nullable().optional().default(null),
   /** участник вводит сам при входе по коду (не оценщик) — для обратной связи и дальнейшей коммуникации */

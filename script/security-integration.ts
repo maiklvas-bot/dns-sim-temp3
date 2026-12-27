@@ -235,21 +235,45 @@ async function run() {
   const sockets: WebSocket[] = [];
   console.log(`Security integration server ready at ${server.baseUrl}`);
   try {
-    const first = await requestJson(server.baseUrl, "/api/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ protocol: 2, participantName: "Participant A" }),
-    });
+    const evaluator = await loginStaff(
+      server.baseUrl,
+      "evaluator",
+      "security-evaluator",
+      "SecurityEvaluator!123",
+    );
+
+    const withoutCode = await postJson(server.baseUrl, "/api/sessions", { protocol: 2, participantName: "Participant A" });
+    assert.equal(withoutCode.status, 403);
+
+    /** Участник без входа открывает смену по коду оценщика. */
+    const createByCode = async (participantName: string) => {
+      const live = await requestJson(server.baseUrl, "/api/live-sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: evaluator.cookie,
+          "X-CSRF-Token": evaluator.csrfToken,
+        },
+        body: JSON.stringify({ participantName }),
+      });
+      assert.equal(live.response.status, 200);
+      return requestJson(server.baseUrl, "/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          protocol: 2,
+          live: { liveSessionId: live.body.liveSessionId, accessCode: live.body.accessCode },
+        }),
+      });
+    };
+
+    const first = await createByCode("Participant A");
     console.log(`Created first session with status ${first.response.status}`);
     assert.equal(first.response.status, 200);
     assert.match(first.body.sessionToken, /^[0-9a-f]{64}$/);
     assert.equal("participantTokenHash" in first.body, false);
 
-    const second = await requestJson(server.baseUrl, "/api/sessions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ protocol: 2, participantName: "Participant B" }),
-    });
+    const second = await createByCode("Participant B");
     assert.equal(second.response.status, 200);
     assert.match(second.body.sessionToken, /^[0-9a-f]{64}$/);
 
@@ -271,12 +295,6 @@ async function run() {
     });
     assert.equal(crossSession.response.status, 403);
 
-    const evaluator = await loginStaff(
-      server.baseUrl,
-      "evaluator",
-      "security-evaluator",
-      "SecurityEvaluator!123",
-    );
     const evaluatorRead = await requestJson(server.baseUrl, `/api/sessions/${first.body.id}`, {
       headers: { Cookie: evaluator.cookie },
     });
