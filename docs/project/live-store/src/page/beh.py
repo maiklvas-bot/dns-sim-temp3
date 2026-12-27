@@ -153,7 +153,7 @@ r("""${i('play')}Смотреть вводную</button></div>${route()}""","""
 s=s.replace("""<button class="b" style="position:absolute;left:24px;bottom:24px">${i('play')}Смотреть вводную""","""<button class="b" data-intro="1" style="position:absolute;left:24px;bottom:24px">${i('play')}Смотреть вводную""")
 r("""<button class="t" data-go="start">${i('book-open')}Инструкция</button>""","""<button class="t" data-intro="0">${i('book-open')}Инструкция</button>""")
 r("""<button class="g" data-lv="go0" disabled>Без звука</button></div>""","""<button class="g" data-lv="go0" disabled>Без звука</button></div><button class="t" data-intro="7" style="justify-self:start">${i('play')}Как работает зал, 20 секунд</button>""")
-r("addEventListener('keydown',e=>{if(!LV||","""const IV=[['Вход','ввести код',10],['Перед сменой','роль и время',15],['Два монитора','магазин и дашборд',22],['Дашборд','задачи, решения, показатели',16],['Звонок','прочитать и решить',17],['Письма и чаты','сроки и «Отложить»',15],['Видео','сообщение директора',13],['Магазин','отделы и люди',20],['Пауза и итог','перерыв и результат',19]];let IN=null,SEEN={};
+r("addEventListener('keydown',e=>{if(!LV||","""const IV=[['Вход','ввести код',10],['Перед сменой','роль и время',15],['Два монитора','магазин и дашборд',22],['Дашборд','задачи, решения, показатели',16],['Звонок','ответить, отложить, решить',27],['Письма и чаты','сроки и «Отложить»',15],['Видео','звонок директора',17],['Магазин','отделы и люди',20],['Пауза и итог','перерыв и результат',19]];let IN=null,SEEN={};
 function intro(n){let h=$('#intro');if(!h){h=document.createElement('div');h.id='intro';h.className='lveil';h.innerHTML=`<div class="lg ibx" role="dialog" aria-modal="true" aria-label="Вводная"><div class="ils"><h2>Вводная</h2><p>Девять коротких роликов. Можно смотреть по порядку или выбрать нужный.</p><div class="ilb"></div></div><div class="iv"><video playsinline preload="auto"></video><div class="row"><button class="g" data-iv="prev">Назад</button><button class="g" data-iv="play"></button><button class="g" data-iv="again">${i('rotate-ccw')}Сначала</button><span class="sp" id="ivn"></span><button class="b" data-iv="next">Дальше</button></div></div><button class="ib ix" data-iv="close" aria-label="Закрыть вводную">${i('x')}</button></div>`;A.append(h);
 const v=h.querySelector('video');IN={h,v,n:0,back:document.activeElement,run:LV&&LV.run};if(LV&&LV.run)$('[data-lv=pause]').click();v.onended=()=>{SEEN[IN.n]=1;IN.n<IV.length-1?intro(IN.n+1):ivL()};v.onplay=v.onpause=ivL;v.onerror=()=>{$('#ivn').textContent='Ролик не загрузился. Проверь связь и нажми «Сначала»'};v.onclick=()=>v.paused?v.play():v.pause()}
 IN.n=n;const v=IN.v;v.src=`a/intro/${n+1}.mp4`;v.play().catch(()=>{});ivL();h.querySelector('[data-iv=next]').focus({preventScroll:true})}
@@ -211,4 +211,43 @@ r('<div class="say">${C.peak.s}</div>','<div class="say vq">«Денис Сер�
 r('<div class="say">${C.call.s}</div>','<div class="say vq">«Денис Сергеевич, Иванов заболел, звонил десять минут назад. Малышев и Горева ещё не пришли, телефоны не берут. Что делаем?»</div><p>${C.call.s}</p>')
 r("const toM=(n,d)=>",open('voc.js').read()+"const toM=(n,d)=>")
 r("/* вводная */\n","/* вводная */\n"+open('voc.css').read())
+r("DK.plan0=DK.plan[0][1];","DK.plan0=DK.plan[0][1];")
+# ===== 27.12, вечер: честные сигналы и свободные сотрудники =====
+# ждёт тот, кто стоит в отделе больше двух секунд. Подошедший лично в отделе не числится, идущий к кассе ещё не очередь
+r("const que=()=>LV.c.filter(c=>c.st=='q'||c.st=='pay'),need=k=>LV.c.filter(c=>(c.st=='need')&&(!k||c.d==k))","const que=()=>LV.c.filter(c=>c.st=='pay'||c.st=='q'&&c.inq),need=k=>LV.c.filter(c=>c.st=='need'&&!c.me&&(c.nw||0)>2&&(!k||c.d==k))")
+r("const at=!c.p.path.length;c.t-=dt;","const at=!c.p.path.length;c.t-=dt;if(c.st=='q'){if(at&&c.qi>=0){const m=Math.min(6,c.qi),q=S3.DEPT.cash.spots[m];if(Math.hypot(q[0]-(c.qi>6?(c.qi-6)*.7:0)-c.p.x,q[1]-c.p.z)<1.2)c.inq=1}}else if(c.st!='pay')c.inq=0;if(c.st=='need'&&at)c.nw=(c.nw||0)+dt;else c.nw=0;")
+r("L.cl.st='need';L.cl.t=40;L.cl.i=-1;","L.cl.st='need';L.cl.me=1;L.cl.t=40;L.cl.i=-1;")
+r("c.st=='need'&&!c.p.path.length&&!L.st.some(q=>q.busy==c)","c.st=='need'&&!c.me&&!c.p.path.length&&!L.st.some(q=>q.busy==c)")
+# после ответа человек возвращается в свой отдел, а не стоит посреди зала
+r("const c=LV.cl;if(c&&SELL.includes(c.d)){LV.meAt=c.d}","const c=LV.cl;if(c&&SELL.includes(c.d)&&c.st!='bye'){back(c);meGo(c.d)}")
+r("const c=LV.cl;if(c&&by('Настя').at!=c.d)move1(by('Настя'),c.d)","const c=LV.cl;if(c&&c.st!='bye'&&SELL.includes(c.d)){back(c);if(by('Настя').at!=c.d)move1(by('Настя'),c.d)}")
+r("const meGo=k=>","""const back=c=>{c.me=0;c.nw=0;c.t=30;const n=spot(c.d);c.i=n;S3.walk(c.p,...(S3.DEPT[c.d].spots[Math.max(0,n)]),S3.DEPT[c.d].look)};
+/* в письме или звонке сказано про очередь, значит у кассы она есть на самом деле */
+function surge(n){const L=LV;let k=n-L.c.filter(c=>c.st=='q'||c.st=='pay').length;for(const c of L.c.filter(c=>c.st=='look'&&!c.me)){if(k<=0)break;toCash(c);k--}while(k-->0){const c=cust('acc');S3.place(c.p,S3.DOOR[0]+Math.random()-.5,S3.DOOR[1]);toCash(c)}}
+const meGo=k=>""")
+r("P(108,()=>come('nastya'));","P(108,()=>come('nastya'));if(MON==1){P(1,()=>surge(5));P(57,()=>surge(11))}")
+# простой: сам идёт в случайный отдел, иногда присаживается. Касса и выдача возвращаются, когда к ним пришли
+i0=s.index("function idleSim(s,dt){");i1=s.index("\n",i0)
+s=s[:i0]+"""const RV={tv:'к телевизорам',pc:'к ноутбукам',big:'к бытовой технике',ph:'к смартфонам',acc:'к аксессуарам'};
+function roam(s){const L=LV,own=s.at=='cash'||s.at=='out',K=SELL.filter(k=>k!=(s.rv||s.at)&&!L.st.some(q=>q!=s&&(q.rv||q.at)==k)),k=K[Math.random()*K.length|0];if(!k)return;stand0(s);if(!own){s.at=k;s.rv=null}else s.rv=k;const D=S3.DEPT[k],q=Math.random()<.5?D.staff:D.spots[Math.random()*D.spots.length|0];S3.walk(s.p,q[0],q[1],q==D.staff?[0,1]:D.look);say(s,['Пройдусь ','Загляну ','Схожу '][Math.random()*3|0]+RV[k],2.4)}
+const stand0=s=>{s.idl=0;s.sit=0;if(s.idle||s.st){s.idle=s.st=0;S3.sit(s.p,false)}};
+function idleSim(s,dt){const L=LV,k=s.at,w=SELL.includes(k)?L.c.some(c=>c.d==k&&c.st=='need'&&!c.me):k=='cash'?L.c.some(c=>c.st=='q'||c.st=='pay'):k=='out'?L.c.some(c=>c.d=='out'&&c.st!='bye'):1;
+if(s.busy||s.pay||s.f||s.job||w){if(s.rv){s.rv=null;stand0(s);s.sl=null;if(k!='out')home(s);return}return stand(s)}
+if(s.p.path.length)return;if(s.st&&!s.idle){s.st=0;s.idle=1;s.idl=0;s.nx=6;S3.sit(s.p,true);return}s.idl=(s.idl||0)+dt;if(s.idle){if(s.idl>s.nx)roam(s);return}
+if(s.idl<(s.nx||4))return;s.nx=4+Math.random()*5;if(s.rv&&Math.random()<.45){s.rv=null;s.idl=0;if(k=='out')s.sl=null;else home(s);return}
+if(!s.rv&&Math.random()<.2&&SEAT[k]&&!L.st.some(o=>o!=s&&o.at==k&&(o.idle||o.st))){s.st=1;s.idl=0;S3.walk(s.p,...SEAT[k],k=='out'?[-1,0]:[0,1]);return}roam(s)}"""+s[i1:]
+r("function free(s){","function free(s){s.rv=null;")
+r('<small>${e[3]}${e[4]==','<small class="${e.st==\'miss\'?\'bad\':\'\'}">${e[3]}${e[4]==')
+# сотрудник рядом и свободен: это не беда, метка зелёная
+r("cr.some(s=>s.idle)?[1,idT(cr)]:[0,'Очереди нет']","[0,'Очереди нет']")
+r("cr.some(s=>s.idle)?[1,idT(cr)]:[0,'Спокойно']}\nif(k=='wh')","[0,'Спокойно']}\nif(k=='wh')")
+r("w?[1,`Ждут ${w}`]:cr.some(s=>s.idle)?[1,idT(cr)]:[0,'Спокойно']}","w?[1,`Ждут ${w}`]:[0,'Спокойно']}")
+# 27.12, ряды на одной линии
+r("""<div class="g3" style="grid-template-columns:repeat(4,1fr);gap:10px">${[['Космонавт'""","""<div class="g3 lv" style="--lv:2;grid-template-columns:repeat(4,1fr);gap:10px">${[['Космонавт'""")
+r("""<div class="g3" style="grid-template-columns:repeat(3,1fr);flex:none">${[['Недели 1–4""","""<div class="g3 lv" style="--lv:7;grid-template-columns:repeat(3,1fr);flex:none">${[['Недели 1–4""")
+r("""<div class="md" style="padding:20px;gap:10px"><b>${w[0]}</b><small>Изучить</small>${w[1].map(x=>`<span>${x}</span>`).join('')}<small>Сделать</small>${w[2].map(x=>`<span>${x}</span>`).join('')}<small>""","""<div class="md" style="padding:20px;row-gap:10px"><b>${w[0]}</b><small>Изучить</small><div class="gr">${w[1].map(x=>`<span>${x}</span>`).join('')}</div><small>Сделать</small><div class="gr">${w[2].map(x=>`<span>${x}</span>`).join('')}</div><small>""")
+r("""решений на дашборде</small>""","""решено задач</small>""")
+r("""<button class="g sp" style="padding:0 10px;flex:1.5">${i('copy')}Скопировать</button><button class="g sp" style="padding:0">""","""<button class="g" style="padding:0 12px;flex:1 1 auto;gap:8px">${i('copy')}Скопировать</button><button class="g" style="padding:0 12px;flex:1 1 auto;gap:8px">""")
+r("""<button class="t" data-go="home">Назад</button></div></div><div class="row"><small>Оценщик""","""<button class="t" style="height:56px" data-go="home">Назад</button></div></div><div class="row"><small>Оценщик""")
+r("""<span class="row" style="gap:10px"><b class="n" style="font-weight:900;font-size:28px">""","""<span class="row" style="gap:10px"><b class="n" style="font-weight:900;font-size:28px;min-width:0">""")
 open(sys.argv[2],'w').write(s)
