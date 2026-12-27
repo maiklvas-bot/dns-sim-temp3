@@ -668,6 +668,42 @@ async function main() {
       assert.deepEqual(recovered.body.config.selectedChannelItemIds, selectedChannelItemIds);
     });
 
+    /** Все ключи объекта на любой глубине, включая JSON, лежащий строкой. */
+    const deepKeys = (value: unknown, keys = new Set<string>()) => {
+      // Журнал пишет «[REDACTED]» на месте секретов — это не JSON.
+      if (typeof value === "string" && /^[[{]/.test(value) && value !== "[REDACTED]") {
+        deepKeys(JSON.parse(value), keys);
+      } else if (value && typeof value === "object") {
+        for (const [key, nested] of Object.entries(value)) {
+          keys.add(key);
+          deepKeys(nested, keys);
+        }
+      }
+      return keys;
+    };
+    const assertNoSnapshot = (value: unknown, where: string) => {
+      const keys = deepKeys(value);
+      for (const key of ["scoringSnapshotJson", "items"]) assert.ok(!keys.has(key), `${where}: ${key}`);
+    };
+
+    await check("после восстановления снимка нет ни в ответе join, ни в журнале аудита", async () => {
+      const session = await createSession("medium", ["M1"]);
+      const recovered = await call("POST", `/api/live-sessions/recover/${session.id}`, {}, {
+        ...staffHeaders, "X-CSRF-Token": login.body.csrfToken,
+      });
+      assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+      const joined = await call("POST", "/api/live-sessions/join", { accessCode: recovered.body.config.accessCode });
+      assert.equal(joined.status, 200, JSON.stringify(joined.body));
+      assert.ok(joined.body.snapshot, "join вернул восстановленное состояние");
+      assertNoSnapshot(joined.body, "join");
+
+      const rows = sqlite.prepare("SELECT action, before_json, after_json, metadata_json FROM audit_logs").all() as any[];
+      for (const action of ["simulation_session_created", "simulation_session_updated", "live_session_recovered"]) {
+        assert.ok(rows.some((row) => row.action === action), `в журнале нет ${action}`);
+      }
+      for (const row of rows) assertNoSnapshot(row, `аудит ${row.action}`);
+    });
+
     await check("details и rawEffects ответа: большой честный проходит, мусорный отклоняется", async () => {
       const [d] = playClient(baseContent, "medium", [basePicks[0]]).decisions;
       const session = await createSession();
