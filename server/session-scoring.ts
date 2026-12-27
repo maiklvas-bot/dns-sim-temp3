@@ -64,6 +64,8 @@ export interface ScoringSnapshot {
   selectedChannelItemIds?: ChannelSelection;
   /** Результат сохранён без списка решений и досчитывается по приходящим ответам. */
   resultFromAnswers?: boolean;
+  /** Смену восстанавливали: в очередь попали все неотвеченные этапы, достижимость не проверяется. */
+  openCycles?: boolean;
 }
 
 export interface DecisionRef {

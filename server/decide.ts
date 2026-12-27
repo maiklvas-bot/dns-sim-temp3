@@ -107,15 +107,19 @@ export function decide(session: SimulationSession, request: DecideRequest): Deci
     return fail(404, "OPTION_NOT_IN_SESSION", "Такого варианта нет в этой смене");
   }
 
-  if (visit > 0) {
-    // Повторный заход законен, только если в этап вели уже принятые решения.
-    const leading = item.repeatable
+  // В старых сменах ответы через /answers не сохраняли переход, проверить по ним нечего.
+  const checkOrder = snapshot?.version === 2 && !snapshot.openCycles;
+  const isFirstCycle = sourceType !== "main_case"
+    || cycle - 1 === (item.cycleMeta || []).findIndex((meta) => meta.active);
+  if (visit > 0 || (checkOrder && !isFirstCycle)) {
+    // Дальше первого этапа и на повторный заход ведут только уже принятые решения.
+    const leading = sourceType === "main_case"
       ? sessionStorage.getSessionAnswers(session.id).filter((answer) =>
           answer.sourceType === sourceType
           && answer.contentId === contentId
           && JSON.parse(answer.detailsJson || "{}").nextCycleIndex === cycle - 1).length
       : 0;
-    if (visit > leading) {
+    if (leading === 0 || visit > (item.repeatable ? leading : 0)) {
       return fail(409, "CYCLE_NOT_REACHED", "Этот этап ещё не открыт");
     }
   }

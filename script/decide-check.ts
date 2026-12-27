@@ -323,7 +323,6 @@ async function main() {
       assert.equal((await shift.decide(pick("M1", 1, 1))).body.nextCycleIndex, 1);
       assert.equal((await shift.decide(pick("DONE", 1, 1))).body.nextCycleIndex, null);
       assert.equal((await shift.decide(pick("FINAL", 1, 2))).body.nextCycleIndex, null);
-      assert.equal((await shift.decide(pick("FINAL", 2, 2))).body.nextCycleIndex, null);
     });
 
     await check("decide: петля — повторный заход только после решения, ведущего в этап", async () => {
@@ -361,6 +360,79 @@ async function main() {
       const replay = await shift.decide(pick("M1", 1, 3));
       assert.equal(replay.status, 200);
       assert.equal(replay.body.replayed, true);
+    });
+
+    const statusOf = (id: number) =>
+      sqlite.prepare("SELECT technical_status AS status, completed_at AS completedAt FROM simulation_sessions WHERE id = ?").get(id) as any;
+    const toV1 = (id: number) =>
+      sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = json_set(scoring_snapshot_json, '$.version', 1) WHERE id = ?").run(id);
+
+    await check("PATCH не возвращает завершённую смену в работу", async () => {
+      const shift = await createShift();
+      await shift.decide(pick("M1", 1, 3));
+      const patch = (body: Record<string, unknown>) => call("PATCH", `/api/sessions/${shift.id}`, body, shift.auth);
+      assert.equal((await patch({ technicalStatus: "completed", completedAt: "2026-01-01T10:00:00.000Z" })).status, 200);
+      for (const body of [{ technicalStatus: "in_progress", completedAt: null }, { status: "in_progress" }, { technicalStatus: "cancelled" }]) {
+        const response = await patch(body);
+        assert.equal(response.status, 409, JSON.stringify(body));
+        assert.equal(response.body.code, "SESSION_COMPLETED");
+      }
+      // Повторное завершение и запоздавшее прерывание ничего не меняют.
+      for (const body of [{ technicalStatus: "completed" }, {}, { technicalStatus: "interrupted" }]) {
+        assert.equal((await patch(body)).status, 200, JSON.stringify(body));
+      }
+      assert.deepEqual(statusOf(shift.id), { status: "completed", completedAt: "2026-01-01T10:00:00.000Z" });
+      assert.equal((await shift.decide(pick("M1", 2, 3))).body.code, "SESSION_COMPLETED");
+      assert.equal(shift.rows().length, 1);
+    });
+
+    await check("прерванная смена по-прежнему возвращается в работу", async () => {
+      const shift = await createShift();
+      const patch = (technicalStatus: string) => call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus }, shift.auth);
+      await patch("interrupted");
+      assert.equal((await patch("in_progress")).status, 200);
+      assert.equal(statusOf(shift.id).status, "in_progress");
+      assert.equal((await shift.decide(pick("M1", 1, 3))).status, 200);
+    });
+
+    await check("/answers не дописывает ответ в завершённую смену v1", async () => {
+      const shift = await createShift();
+      toV1(shift.id);
+      await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth);
+      const response = await call("POST", `/api/sessions/${shift.id}/answers`, {
+        sourceType: "main_case", contentId: "M1", cycle: 1, optionId: "M1-c1__option_5", optionText: "M1-c1: вариант 5",
+      }, shift.auth);
+      assert.equal(response.status, 409, JSON.stringify(response.body));
+      assert.equal(response.body.code, "SESSION_COMPLETED");
+      assert.equal(shift.rows().length, 0);
+    });
+
+    await check("decide: на следующий этап ведёт только принятое решение", async () => {
+      const shift = await createShift();
+      const notReached = async (contentId: string, cycle: number) => {
+        const response = await shift.decide(pick(contentId, cycle, 3));
+        assert.equal(response.status, 409, `${contentId}:${cycle} ${JSON.stringify(response.body)}`);
+        assert.equal(response.body.code, "CYCLE_NOT_REACHED");
+      };
+      await notReached("M1", 2);
+      await shift.decide(pick("BRANCH", 1, 5)); // сразу в третий этап
+      await notReached("BRANCH", 2);
+      assert.equal((await shift.decide(pick("BRANCH", 3, 3))).status, 200);
+      await shift.decide(pick("DONE", 1, 1)); // __complete
+      await notReached("DONE", 2);
+      await shift.decide(pick("FINAL", 1, 2)); // isFinal
+      await notReached("FINAL", 2);
+      assert.equal(shift.rows().length, 4);
+    });
+
+    await check("decide: в старой и восстановленной смене этапы не проверяются", async () => {
+      const old = await createShift();
+      toV1(old.id);
+      assert.equal((await old.decide(pick("M1", 2, 3))).status, 200);
+      // Восстановление ставит в очередь все неотвеченные этапы, и участник их увидит.
+      const shift = await createShift();
+      assert.equal((await call("POST", `/api/live-sessions/recover/${shift.id}`, {}, staff)).status, 200);
+      assert.equal((await shift.decide(pick("M1", 2, 3))).status, 200);
     });
 
     await check("decide: предел числа решений на смену", async () => {

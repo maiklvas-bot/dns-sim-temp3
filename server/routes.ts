@@ -1116,9 +1116,14 @@ export async function registerRoutes(
     const sessionId = parseInt(id, 10);
     const before = sessionStorage.getSimulationSession(sessionId);
     const technicalStatus = body.technicalStatus || body.status || "completed";
-    // Запоздавший запрос от закрывающейся вкладки не отменяет уже завершённую смену.
-    if (before?.technicalStatus === "completed" && technicalStatus === "interrupted") {
-      res.json(toPublicSimulationSession(before));
+    // Завершённая смена в работу не возвращается. Повторное завершение и запоздавшее
+    // прерывание от закрывающейся вкладки ничего не меняют.
+    if (before?.technicalStatus === "completed") {
+      if (technicalStatus === "completed" || technicalStatus === "interrupted") {
+        res.json(toPublicSimulationSession(before));
+      } else {
+        res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
+      }
       return;
     }
     const updated = sessionStorage.updateSimulationSession(sessionId, {
@@ -1152,6 +1157,10 @@ export async function registerRoutes(
       // Ответ /answers называет балл любого варианта: в новых сменах решения идут только через /decide.
       if (snapshot?.version === 2) {
         res.status(409).json({ message: "Обновите страницу", code: "SESSION_USE_DECIDE" });
+        return;
+      }
+      if (req.simulationSession!.technicalStatus === "completed") {
+        res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
         return;
       }
       const resolved = snapshot
@@ -1429,9 +1438,11 @@ export async function registerRoutes(
       });
       const recovered = liveSessionService.getSessionById(config.liveSessionId);
 
+      const scoring = parseScoringSnapshot(sessionStorage.getSimulationSession(sessionId)?.scoringSnapshotJson);
       sessionStorage.updateSimulationSession(sessionId, {
         technicalStatus: "in_progress",
         completedAt: null,
+        ...(scoring ? { scoringSnapshotJson: JSON.stringify({ ...scoring, openCycles: true }) } : {}),
       });
 
       recordAudit(req, {
