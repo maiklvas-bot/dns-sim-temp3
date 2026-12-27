@@ -1,5 +1,5 @@
 # Запуск: python3 hall.py <папка с wav речи Piper, имена v0_0.wav ...>; hall.mp3 пишется в текущую папку
-# Гул зала: 40 дорожек речи Piper (голос denis, CC0), сдвиг высоты и времени, приглушение, эхо, тихий шум вентиляции
+# Гул зала: 44 дорожки речи Piper (голос denis, CC0), сдвиг высоты и времени, приглушение, эхо, тихий шум вентиляции
 import glob,os,sys,wave,numpy as np,subprocess
 from scipy.signal import resample,butter,sosfilt,fftconvolve
 R=44100;N=R*13;rng=np.random.default_rng(7);V=[]
