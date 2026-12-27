@@ -267,6 +267,17 @@ const wireDecisions = (played: Played) => played.decisions.map((d) => ({
 
 const FORGED = { totalScore: 100, averageScore: 5, competencyAverages: { planning: 5 } };
 
+/**
+ * Схема экспорта и сам генератор. Маршрут /api/export-pdf здесь не вызывается:
+ * на dev-сервере (ESM) он падает на __dirname, рабочая сборка — cjs.
+ */
+async function buildPdf(decision: Record<string, unknown>) {
+  const { pdfExportSchema } = await import("../server/middleware/validation");
+  const { generatePdfBuffer } = await import("../server/pdf-export");
+  const payload = pdfExportSchema.parse({ participantName: "Участник", decisions: [decision] });
+  return generatePdfBuffer(payload, path.resolve("server/generate_pdf.py"));
+}
+
 async function main() {
   const { sqlite, contentStorage } = await seed();
   const server = await startServer();
@@ -745,6 +756,17 @@ async function main() {
         const report = reportWithZeroResult(source);
         assert.deepEqual([report.totalScore, report.avgScore], [4, 2], String(source));
       }
+    });
+
+    await check("название письма в 300 знаков с префиксом принимается в ответе и экспорте PDF", async () => {
+      const [d] = playClient(baseContent, "medium", [basePicks[1]]).decisions;
+      const session = await createSession();
+      const caseTitle = `Письмо: ${"т".repeat(300)}`;
+      const answer = await session.answer(answerBody(d, { caseTitle }));
+      assert.equal(answer.status, 200, JSON.stringify(answer.body));
+      const pdf = await buildPdf({ caseTitle, optionText: "вариант" });
+      assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+      assert.equal((await session.answer(answerBody(d, { caseTitle: "т".repeat(401) }))).status, 400);
     });
   } finally {
     stopServer(server.child);

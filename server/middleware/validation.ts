@@ -183,7 +183,8 @@ const boundedAnswerRecord = z.record(z.any()).refine(
 export const addSessionAnswerSchema = z.object({
   sourceType: z.enum(["main_case", "email", "messenger", "video"]),
   contentId: idStringSchema,
-  caseTitle: z.string().max(200).optional(),
+  // Название письма редактор принимает до 300 знаков, клиент добавляет к нему «Письмо: ».
+  caseTitle: z.string().max(400).optional(),
   cycle: z.number().int().min(1).max(100).optional().default(1),
   optionLevel: z.number().int().min(0).max(100).optional(),
   optionId: z.string().max(200).optional(),
@@ -578,7 +579,7 @@ function limitedPdfRecord<T extends z.ZodTypeAny>(valueSchema: T, maxKeys: numbe
 }
 
 const pdfDecisionSchema = z.object({
-  caseTitle: pdfSafeText(300).optional().default(""),
+  caseTitle: pdfSafeText(400).optional().default(""),
   cycle: z.number().int().min(0).max(1000).optional(),
   optionText: pdfSafeText(3000).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
@@ -605,7 +606,7 @@ const pdfVerdictSchema = z.object({
 }).strict();
 
 const pdfImpactfulDecisionSchema = z.object({
-  caseTitle: pdfSafeText(300).optional().default(""),
+  caseTitle: pdfSafeText(400).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
   optionText: pdfSafeText(3000).optional().default(""),
