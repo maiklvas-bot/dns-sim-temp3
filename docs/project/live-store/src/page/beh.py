@@ -225,14 +225,14 @@ r("const meGo=k=>","""const back=c=>{c.me=0;c.nw=0;c.t=30;const n=spot(c.d);c.i=
 /* в письме или звонке сказано про очередь, значит у кассы она есть на самом деле */
 function surge(n){const L=LV;let k=n-L.c.filter(c=>c.st=='q'||c.st=='pay').length;for(const c of L.c.filter(c=>c.st=='look'&&!c.me)){if(k<=0)break;toCash(c);k--}while(k-->0){const c=cust('acc');S3.place(c.p,S3.DOOR[0]+Math.random()-.5,S3.DOOR[1]);toCash(c)}}
 const meGo=k=>""")
-r("P(108,()=>come('nastya'));","P(108,()=>come('nastya'));if(MON==1){P(1,()=>surge(5));P(57,()=>surge(11))}")
+r("P(108,()=>come('nastya'));","P(108,()=>come('nastya'));if(MON==1)L.sg=[[1,5],[57,11]]")
 # простой: сам идёт в случайный отдел, иногда присаживается. Касса и выдача возвращаются, когда к ним пришли
 i0=s.index("function idleSim(s,dt){");i1=s.index("\n",i0)
 s=s[:i0]+"""const RV={tv:'к телевизорам',pc:'к ноутбукам',big:'к бытовой технике',ph:'к смартфонам',acc:'к аксессуарам'};
-function roam(s){const L=LV,own=s.at=='cash'||s.at=='out',K=SELL.filter(k=>k!=(s.rv||s.at)&&!L.st.some(q=>q!=s&&(q.rv||q.at)==k)),k=K[Math.random()*K.length|0];if(!k)return;stand0(s);if(!own){s.at=k;s.rv=null}else s.rv=k;const D=S3.DEPT[k],q=Math.random()<.5?D.staff:D.spots[Math.random()*D.spots.length|0];S3.walk(s.p,q[0],q[1],q==D.staff?[0,1]:D.look);say(s,['Пройдусь ','Загляну ','Схожу '][Math.random()*3|0]+RV[k],2.4)}
+function roam(s){const L=LV,own=s.at=='cash'||s.at=='out'||s.mine,K=SELL.filter(k=>k!=(s.rv||s.at)&&!L.st.some(q=>q!=s&&(q.rv||q.at)==k)),k=K[Math.random()*K.length|0];if(!k)return;stand0(s);if(!own){s.at=k;s.rv=null}else s.rv=k;const D=S3.DEPT[k],q=Math.random()<.5?D.staff:D.spots[Math.random()*D.spots.length|0];S3.walk(s.p,q[0],q[1],q==D.staff?[0,1]:D.look);say(s,['Пройдусь ','Загляну ','Схожу '][Math.random()*3|0]+RV[k],2.4)}
 const stand0=s=>{s.idl=0;s.sit=0;if(s.idle||s.st){s.idle=s.st=0;S3.sit(s.p,false)}};
 function idleSim(s,dt){const L=LV,k=s.at,w=SELL.includes(k)?L.c.some(c=>c.d==k&&c.st=='need'&&!c.me):k=='cash'?L.c.some(c=>c.st=='q'||c.st=='pay'):k=='out'?L.c.some(c=>c.d=='out'&&c.st!='bye'):1;
-if(s.busy||s.pay||s.f||s.job||w){if(s.rv){s.rv=null;stand0(s);s.sl=null;if(k!='out')home(s);return}return stand(s)}
+if(s.busy||s.pay||s.f||s.job||w){if(s.rv){s.rv=null;stand0(s);s.sl=null;if(k!='out'&&!(SELL.includes(k)&&(s.busy||s.f||s.job)))home(s);return}return stand(s)}
 if(s.p.path.length)return;if(s.st&&!s.idle){s.st=0;s.idle=1;s.idl=0;s.nx=6;S3.sit(s.p,true);return}s.idl=(s.idl||0)+dt;if(s.idle){if(s.idl>s.nx)roam(s);return}
 if(s.idl<(s.nx||4))return;s.nx=4+Math.random()*5;if(s.rv&&Math.random()<.45){s.rv=null;s.idl=0;if(k=='out')s.sl=null;else home(s);return}
 if(!s.rv&&Math.random()<.2&&SEAT[k]&&!L.st.some(o=>o!=s&&o.at==k&&(o.idle||o.st))){s.st=1;s.idl=0;S3.walk(s.p,...SEAT[k],k=='out'?[-1,0]:[0,1]);return}roam(s)}"""+s[i1:]
@@ -250,4 +250,9 @@ r("""решений на дашборде</small>""","""решено задач<
 r("""<button class="g sp" style="padding:0 10px;flex:1.5">${i('copy')}Скопировать</button><button class="g sp" style="padding:0">""","""<button class="g" style="padding:0 12px;flex:1 1 auto;gap:8px">${i('copy')}Скопировать</button><button class="g" style="padding:0 12px;flex:1 1 auto;gap:8px">""")
 r("""<button class="t" data-go="home">Назад</button></div></div><div class="row"><small>Оценщик""","""<button class="t" style="height:56px" data-go="home">Назад</button></div></div><div class="row"><small>Оценщик""")
 r("""<span class="row" style="gap:10px"><b class="n" style="font-weight:900;font-size:28px">""","""<span class="row" style="gap:10px"><b class="n" style="font-weight:900;font-size:28px;min-width:0">""")
+# поставил игрок: отдел за сотрудником остаётся, с прогулки он возвращается
+r("const move1=(s,k)=>{free(s);s.at=k;","const move1=(s,k)=>{free(s);s.at=k;s.mine=1;")
+r("if(s.idle||s.st){const b=s.idle;","if(s.idle||s.st){const b=1;")
+# очередь к кассе приходит в своё время, даже если открыт разговор
+r("for(const c of [...L.c]){const at=!c.p.path.length;","if(L.sg&&L.sg[0]&&L.t>=L.sg[0][0])surge(L.sg.shift()[1]);for(const c of [...L.c]){const at=!c.p.path.length;")
 open(sys.argv[2],'w').write(s)
