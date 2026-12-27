@@ -1048,9 +1048,15 @@ export async function registerRoutes(
     const body = req.validatedBody as z.infer<typeof patchSessionSchema>;
     const sessionId = parseInt(id, 10);
     const before = sessionStorage.getSimulationSession(sessionId);
+    const technicalStatus = body.technicalStatus || body.status || "completed";
+    // Запоздавший запрос от закрывающейся вкладки не отменяет уже завершённую смену.
+    if (before?.technicalStatus === "completed" && technicalStatus === "interrupted") {
+      res.json(toPublicSimulationSession(before));
+      return;
+    }
     const updated = sessionStorage.updateSimulationSession(sessionId, {
       completedAt: body.completedAt || null,
-      technicalStatus: body.technicalStatus || body.status || "completed",
+      technicalStatus,
     });
     if (!updated) {
       return res.status(404).json({ message: "Session not found" });

@@ -154,13 +154,16 @@ export const createSimulationSessionSchema = z.object({
   technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional().default("in_progress"),
 });
 
+/** interrupted — смена закрыта до конца или с превышением лимита пауз. */
+const sessionStatusSchema = z.enum(["in_progress", "completed", "interrupted", "cancelled"]);
+
 /**
  * Схема для обновления сессии (PATCH).
  */
 export const patchSessionSchema = z.object({
   completedAt: z.string().datetime().nullable().optional(),
-  technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional(),
-  status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
+  technicalStatus: sessionStatusSchema.optional(),
+  status: sessionStatusSchema.optional(),
 });
 
 /** Больше не бывает у честной смены: по одному ответу на решение, решения человек принимает руками. */
@@ -664,7 +667,7 @@ export const excelExportSchema = z.object({
  * Схема для получения списка результатов (query params).
  */
 export const listResultsQuerySchema = z.object({
-  status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
+  status: sessionStatusSchema.optional(),
   participantName: z.string().max(100).optional(),
 });
 

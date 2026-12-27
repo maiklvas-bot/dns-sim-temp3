@@ -693,6 +693,32 @@ async function main() {
       assert.equal(m1.hiddenCause, "СЕКРЕТ: скрытая причина");
       assert.equal(m1.cycles[0].options[0].comment, "СЕКРЕТ: комментарий методиста");
     });
+
+    await check("статус interrupted принимается в PATCH и в фильтре результатов", async () => {
+      for (const field of ["technicalStatus", "status"]) {
+        const session = await createSession();
+        const patched = await call("PATCH", `/api/sessions/${session.id}`, {
+          [field]: "interrupted", completedAt: new Date().toISOString(),
+        }, session.auth);
+        assert.equal(patched.status, 200, JSON.stringify(patched.body));
+        assert.equal(patched.body.technicalStatus, "interrupted");
+        const list = await call("GET", "/api/staff/results?status=interrupted", undefined, staffHeaders);
+        assert.equal(list.status, 200, JSON.stringify(list.body));
+        assert.ok(list.body.some((row: any) => row.id === session.id && row.technicalStatus === "interrupted"));
+      }
+    });
+
+    await check("завершённая смена не становится прерванной", async () => {
+      const session = await createSession();
+      const completedAt = "2026-01-01T10:00:00.000Z";
+      await call("PATCH", `/api/sessions/${session.id}`, { technicalStatus: "completed", completedAt }, session.auth);
+      const late = await call("PATCH", `/api/sessions/${session.id}`, {
+        technicalStatus: "interrupted", completedAt: new Date().toISOString(),
+      }, session.auth);
+      assert.equal(late.status, 200, JSON.stringify(late.body));
+      assert.equal(late.body.technicalStatus, "completed");
+      assert.equal(late.body.completedAt, completedAt);
+    });
   } finally {
     stopServer(server.child);
     await new Promise((resolve) => setTimeout(resolve, 300));
