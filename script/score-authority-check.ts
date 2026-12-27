@@ -16,6 +16,11 @@ import {
   calculateSimulationScoreSummary,
   type CompetencyTotals,
 } from "../shared/simulation-scoring";
+import * as React from "react";
+import { buildReportFromSessionDetails } from "@/lib/report-data";
+
+// В report-data есть разметка значков, а tsx компилирует JSX по классической схеме.
+(globalThis as any).React = React;
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "dns-score-authority-"));
 process.env.SQLITE_PATH = path.join(tempDir, "score.db");
@@ -718,6 +723,28 @@ async function main() {
       assert.equal(late.status, 200, JSON.stringify(late.body));
       assert.equal(late.body.technicalStatus, "completed");
       assert.equal(late.body.completedAt, completedAt);
+    });
+
+    /** Отчёт по записи: ответы с ненулевыми баллами, а в итоге сохранён ноль. */
+    const reportWithZeroResult = (scoreSource: string | null) => buildReportFromSessionDetails({
+      session: { id: 1, difficulty: "medium" },
+      answers: playClient(baseContent, "medium", basePicks).decisions,
+      result: { totalScore: 0, averageScore: 0, competencyAverages: {}, scoreSource },
+    }, baseContent.settings);
+
+    await check("отчёт показывает сохранённый сервером нулевой итог, а не пересчёт по ответам", async () => {
+      const report = reportWithZeroResult("server");
+      assert.equal(report.totalScore, 0);
+      assert.equal(report.avgScore, 0);
+      assert.equal(report.overallAvg, 0);
+      assert.ok(Object.values(report.compScoresMap).every((value) => value === 0));
+    });
+
+    await check("старые записи отчёт досчитывает по ответам, как раньше", async () => {
+      for (const source of [null, "unverified"]) {
+        const report = reportWithZeroResult(source);
+        assert.deepEqual([report.totalScore, report.avgScore], [4, 2], String(source));
+      }
     });
   } finally {
     stopServer(server.child);
