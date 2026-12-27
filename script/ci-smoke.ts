@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -12,16 +13,22 @@ import {
 } from "../server/middleware/rate-limiter";
 import {
   adminCaseReorderSchema,
+  addSessionAnswerSchema,
+  addSessionMetricsSchema,
   adminSettingsSchema,
   auditLogsQuerySchema,
+  createSimulationSessionSchema,
+  decideSchema,
   editableSimCaseSchema,
   excelExportSchema,
   listResultsQuerySchema,
   liveRecoverSessionParamSchema,
+  patchSessionSchema,
   pdfExportSchema,
   safeParse,
   sessionIdParamSchema,
   staffElevationBodySchema,
+  upsertSessionResultSchema,
 } from "../server/middleware/validation";
 import { createMediaNotFoundHandler } from "../server/media-static";
 import {
@@ -956,6 +963,105 @@ function runApiErrorHandlerCheck(error: unknown) {
   };
 }
 
+/** Письма принимает поддельный SMTP на 127.0.0.1: наружу ничего не уходит. */
+async function runMailAddressChecks() {
+  let envelope: string[] = [];
+  let message = "";
+  const server = net.createServer((socket) => {
+    let inData = false;
+    let buffer = "";
+    socket.write("220 fake\r\n");
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      for (let end = buffer.indexOf("\r\n"); end >= 0; end = buffer.indexOf("\r\n")) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (inData) {
+          if (line === ".") {
+            inData = false;
+            socket.write("250 ok\r\n");
+          } else message += `${line}\n`;
+        } else if (line === "DATA") {
+          inData = true;
+          socket.write("354 go\r\n");
+        } else if (line === "QUIT") {
+          socket.end("221 bye\r\n");
+        } else {
+          if (/^(MAIL FROM|RCPT TO):/.test(line)) envelope.push(line.split(" BODY=")[0]);
+          socket.write("250 ok\r\n");
+        }
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const env = {
+    FEEDBACK_SMTP_HOST: "127.0.0.1",
+    FEEDBACK_SMTP_PORT: String((server.address() as net.AddressInfo).port),
+    FEEDBACK_SMTP_SECURE: "false",
+    FEEDBACK_SMTP_USER: "",
+    FEEDBACK_SMTP_REQUIRE_TLS: "false",
+    FEEDBACK_RECIPIENTS: "team@example.invalid",
+    FEEDBACK_FROM: "",
+  };
+  const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try {
+    const mail = await import("../server/mail");
+    for (const from of [
+      "sim@example.invalid",
+      "DNS SimCenter <sim@example.invalid>",
+      '"DNS SimCenter" <sim@example.invalid>',
+      '"DNS SimCenter <sim@example.invalid>"',
+      "'DNS SimCenter <sim@example.invalid>'",
+      ' "sim@example.invalid" ',
+    ]) {
+      process.env.FEEDBACK_FROM = from;
+      envelope = [];
+      message = "";
+      await mail.sendFeedbackMail({ category: "c", message: "hello" });
+      assertCondition(
+        envelope.join(" ") === "MAIL FROM:<sim@example.invalid> RCPT TO:<team@example.invalid>",
+        `Wrong envelope for FEEDBACK_FROM=${from}: ${envelope.join(" ")}`,
+      );
+    }
+    for (const [contact, replyTo] of [
+      ["  ivan@example.invalid ", "ivan@example.invalid"],
+      ["ivan@example.invalid, petr@example.invalid", null],
+      ["Иван <ivan@example.invalid>", null],
+      ["@ivan_telegram", null],
+    ] as const) {
+      message = "";
+      await mail.sendFeedbackMail({ category: "c", message: "hello", contact });
+      const header = /^Reply-To: (.*)$/m.exec(message)?.[1] ?? null;
+      assertCondition(header === replyTo, `Wrong Reply-To for contact ${contact}: ${header}`);
+    }
+    process.env.FEEDBACK_FROM = "sim@example.invalid";
+    for (const recipients of [
+      '"a@example.invalid,b@example.invalid"',
+      "'a@example.invalid, b@example.invalid'",
+      ' "a@example.invalid, b@example.invalid" ',
+      '"a@example.invalid","b@example.invalid"',
+      '"a@example.invalid", b@example.invalid',
+    ]) {
+      process.env.FEEDBACK_RECIPIENTS = recipients;
+      envelope = [];
+      await mail.sendFeedbackMail({ category: "c", message: "hello" });
+      assertCondition(
+        envelope.join(" ") === "MAIL FROM:<sim@example.invalid> RCPT TO:<a@example.invalid> RCPT TO:<b@example.invalid>",
+        `Wrong envelope for FEEDBACK_RECIPIENTS=${recipients}: ${envelope.join(" ")}`,
+      );
+    }
+    process.env.FEEDBACK_FROM = '""';
+    assertCondition(!mail.isFeedbackMailConfigured(), "An empty quoted FEEDBACK_FROM means mail is not configured");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    server.close();
+  }
+}
+
 function assertCondition(condition: unknown, message: string) {
   if (!condition) {
     throw new Error(message);
@@ -1341,6 +1447,72 @@ assertSchemaRejects(
   "XLSX export schema must reject empty workbook payloads",
 );
 
+// Поведение, которое переход на zod 4 менял бы без явных поправок в validation.ts.
+const minimalPdf = safeParse(pdfExportSchema, {});
+assertCondition(
+  minimalPdf.success
+    && JSON.stringify((minimalPdf.data as { verdict: unknown }).verdict) === '{"level":"","description":""}',
+  "PDF export defaults must fill the nested verdict fields",
+);
+assertSchemaAccepts(
+  patchSessionSchema,
+  { completedAt: "2026-12-27T10:00Z" },
+  "UTC timestamps without seconds must stay accepted",
+);
+assertSchemaRejects(
+  patchSessionSchema,
+  { completedAt: "2026-12-27T10:00:00+05:00" },
+  "Timestamps with a timezone offset must stay rejected",
+);
+const badWeightKey = safeParse(adminSettingsSchema, { caseWeights: { "bad key": 1 } });
+assertCondition(
+  !badWeightKey.success && badWeightKey.errors === "caseWeights.bad key: ID содержит недопустимые символы",
+  "Record key errors must keep the message of the key schema",
+);
+const wrongType = safeParse(staffElevationBodySchema, { password: [] });
+assertCondition(
+  !wrongType.success && !wrongType.errors.includes("Пароль"),
+  "A wrong value type must not also report length errors",
+);
+
+// Схемы приёма решений: z.record, значения по умолчанию и числа после перехода на zod 4.
+const answer = { sourceType: "email", contentId: "c1" };
+const parsedAnswer = safeParse(addSessionAnswerSchema, answer);
+assertCondition(
+  parsedAnswer.success && JSON.stringify([parsedAnswer.data.rawEffects, parsedAnswer.data.details, parsedAnswer.data.competencyScores]) === "[{},{},{}]",
+  "Answer records must default to empty objects",
+);
+assertSchemaAccepts(addSessionAnswerSchema, { ...answer, rawEffects: { a: 1 }, details: { b: { c: [1] } } }, "Answer records must keep free-form values");
+for (const field of ["rawEffects", "details"]) {
+  assertSchemaRejects(addSessionAnswerSchema, { ...answer, [field]: { blob: "a".repeat(20_001) } }, `Oversized answer ${field} must be rejected`);
+  assertSchemaRejects(addSessionAnswerSchema, { ...answer, [field]: [] }, `Answer ${field} must stay an object`);
+}
+assertSchemaRejects(addSessionAnswerSchema, { ...answer, competencyScores: { c1: 101 } }, "Competency score above 100 must be rejected");
+const decision = { sourceType: "email", contentId: "c1", cycle: 1, visit: 0, optionId: "o1", details: {} };
+const parsedDecision = safeParse(decideSchema, decision);
+assertCondition(
+  parsedDecision.success && parsedDecision.data.caseTitle === "" && parsedDecision.data.details.channelLabel === ""
+    && parsedDecision.data.details.timer === null,
+  "Decision defaults must be applied",
+);
+assertSchemaAccepts(decideSchema, { ...decision, details: { timer: { wasOverdue: true } } }, "Decision timer must be accepted");
+assertSchemaRejects(decideSchema, { ...decision, details: { timer: { blob: "a".repeat(20_001) } } }, "Oversized decision timer must be rejected");
+assertSchemaRejects(decideSchema, { ...decision, details: undefined }, "Decision details are required");
+assertSchemaAccepts(patchSessionSchema, { status: "interrupted", technicalStatus: "interrupted" }, "Interrupted status must be accepted");
+assertSchemaAccepts(listResultsQuerySchema, { status: "interrupted" }, "Results can be filtered by interrupted status");
+const result = { decisions: [{ sourceType: "email", contentId: "c1", cycle: 1, timer: { overdueSeconds: 5 } }] };
+assertSchemaAccepts(upsertSessionResultSchema, result, "Result decisions must be accepted");
+// Отличие от zod 3, оставлено: Infinity и целые за пределами 2^53 теперь отклоняются.
+assertSchemaRejects(
+  upsertSessionResultSchema,
+  { decisions: [{ ...result.decisions[0], timer: { overdueSeconds: Infinity } }] },
+  "Infinite overdue time must be rejected",
+);
+assertSchemaRejects(addSessionMetricsSchema, { revenueImpact: -Infinity }, "Infinite metrics must be rejected");
+assertSchemaAccepts(createSimulationSessionSchema, { protocol: 2 }, "Protocol 2 must be accepted");
+assertSchemaRejects(createSimulationSessionSchema, { protocol: 1e20 }, "Unsafe integer protocol must be rejected");
+
+await runMailAddressChecks();
 await runAdminStorageAcceptanceChecks();
 
 console.log("CI smoke checks passed");
