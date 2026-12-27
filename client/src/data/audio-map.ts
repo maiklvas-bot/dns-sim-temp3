@@ -129,6 +129,22 @@ const audioQueue: Array<{ src: string; volume: number }> = [];
 let isPlaying = false;
 let audioUnlocked = false;
 let nonCriticalAudioSuppressed = false;
+/** Разовые сигналы из очереди: это не речь, открытие события их не обрывает. */
+const queuedSignals = new WeakSet<object>();
+const voiceWaiters = new Set<() => void>();
+
+/** Будит ждущих конца речи после текущего вызова: ролик на старте сначала снимает подавление, потом ставит. */
+function notifyVoiceWaiters() {
+  queueMicrotask(() => Array.from(voiceWaiters).forEach((wake) => wake()));
+}
+
+/** Запись не загрузилась или не запустилась: освобождаем место, чтобы ничего её не ждало. */
+function dropVoice(audio: HTMLAudioElement) {
+  if (currentAudio !== audio) return;
+  currentAudio = null;
+  isPlaying = false;
+  notifyVoiceWaiters();
+}
 
 function normalizeAudioSrc(src: string) {
   try {
@@ -172,17 +188,18 @@ function playNext() {
     const audio = new Audio(src);
     audio.volume = normalizeAudioVolume(volume);
     currentAudio = audio;
+    queuedSignals.add(audio);
     audio.addEventListener("ended", () => {
       currentAudio = null;
       // Small gap between sounds
       setTimeout(playNext, 300);
     });
     audio.addEventListener("error", () => {
-      currentAudio = null;
+      dropVoice(audio);
       setTimeout(playNext, 100);
     });
     audio.play().catch(() => {
-      currentAudio = null;
+      dropVoice(audio);
       setTimeout(playNext, 100);
     });
   } catch {
@@ -269,9 +286,10 @@ export function stopCurrentAudio(): void {
   isPlaying = false;
 }
 
-/** Обрывает речь или разовый сигнал. Повторяющийся звонок не трогает. */
+/** Обрывает речь. Повторяющийся звонок и короткие сигналы не трогает. */
 export function stopVoiceAudio(): void {
-  if (!currentAudio) return;
+  if (!currentAudio || queuedSignals.has(currentAudio)) return;
+  if ([audioRingtone, audioMessenger, audioNotification, audioVideocall].some(isCurrentAudioSource)) return;
   currentAudio.pause();
   currentAudio.currentTime = 0;
   currentAudio = null;
@@ -280,35 +298,37 @@ export function stopVoiceAudio(): void {
 }
 
 /**
- * Выполняет действие после текущей записи (доиграла или оборвана), а если ничего
- * не играет — сразу. Возвращает отмену.
+ * Выполняет действие после текущей записи (доиграла, оборвана или не запустилась),
+ * а если ничего не играет — сразу. Пока идёт ролик, действие ждёт и его конца.
+ * Так ждёт только отложенный звонок: новый звонит сразу, в том числе поверх ролика.
+ * Возвращает отмену.
  */
 export function afterCurrentVoice(action: () => void): () => void {
   let detach = () => {};
-  let cancelled = false;
-  const wait = (deferred: boolean) => {
+  const cancel = () => {
+    voiceWaiters.delete(wait);
     detach();
-    if (cancelled) return;
+  };
+  function wait() {
+    detach();
     const voice = currentAudio;
-    if (!voice || voice.ended || voice.paused) {
-      // Речь оборвал ролик: поверх него отложенный звонок не включаем.
-      if (!deferred || !nonCriticalAudioSuppressed) action();
+    const sounding = Boolean(voice && !voice.ended && !voice.paused && !voice.error);
+    if (!sounding && !nonCriticalAudioSuppressed) {
+      cancel();
+      action();
       return;
     }
-    const next = () => wait(true);
-    voice.addEventListener("ended", next);
-    voice.addEventListener("pause", next);
+    voiceWaiters.add(wait);
+    if (!voice || !sounding) return;
+    const events = ["ended", "pause", "error"];
+    events.forEach((type) => voice.addEventListener(type, wait));
     detach = () => {
-      voice.removeEventListener("ended", next);
-      voice.removeEventListener("pause", next);
+      events.forEach((type) => voice.removeEventListener(type, wait));
       detach = () => {};
     };
-  };
-  wait(false);
-  return () => {
-    cancelled = true;
-    detach();
-  };
+  }
+  wait();
+  return cancel;
 }
 
 export function isCurrentAudioSource(src: string | null | undefined): boolean {
@@ -331,7 +351,8 @@ export function playAudioImmediate(src: string, volume = 0.7): HTMLAudioElement 
     audio.volume = normalizeAudioVolume(volume);
     currentAudio = audio;
     audio.addEventListener("ended", () => { currentAudio = null; isPlaying = false; });
-    audio.play().catch(() => {});
+    audio.addEventListener("error", () => dropVoice(audio));
+    audio.play().catch(() => dropVoice(audio));
     isPlaying = true;
     return audio;
   } catch {
@@ -350,5 +371,7 @@ export function setNonCriticalAudioSuppressed(value: boolean): void {
   nonCriticalAudioSuppressed = value;
   if (value) {
     stopCurrentAudio();
+  } else {
+    notifyVoiceWaiters();
   }
 }

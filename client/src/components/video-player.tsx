@@ -24,12 +24,15 @@ function estimateNarrationDurationMs(text: string, fallbackLabel: string): numbe
 function TalkingAvatarPlayer({
   vc,
   isAnswered,
+  answerAccepted,
   onActivate,
   playbackEnabled,
   autoPlayKey,
 }: {
   vc: VideoCase;
   isAnswered: boolean;
+  /** Ответ выбран: принят сервером или отправляется. */
+  answerAccepted: boolean;
   onActivate: () => void;
   playbackEnabled: boolean;
   autoPlayKey: string | null;
@@ -270,7 +273,26 @@ function TalkingAvatarPlayer({
     setPhase("paused");
   };
 
+  // Ответ дан — ролик замолкает на месте. Досмотреть или пересмотреть можно кнопками.
+  const acceptedRef = useRef(answerAccepted);
+  useEffect(() => {
+    const justAccepted = answerAccepted && !acceptedRef.current;
+    acceptedRef.current = answerAccepted;
+    if (!justAccepted || phase !== "playing") return;
+    clearTimers();
+    mediaVideoRef.current?.pause();
+    mediaAudioRef.current?.pause();
+    if (startedAtRef.current) {
+      playedMsRef.current += Date.now() - startedAtRef.current;
+      startedAtRef.current = null;
+    }
+    setNonCriticalAudioSuppressed(false);
+    setMouthOpen(false);
+    setPhase("paused");
+  }, [answerAccepted]);
+
   const resumePlay = () => {
+    setNonCriticalAudioSuppressed(true);
     if (mediaAudioRef.current) {
       mediaAudioRef.current.volume = VIDEO_FALLBACK_AUDIO_VOLUME;
       mediaAudioRef.current.muted = false;
@@ -366,7 +388,7 @@ function TalkingAvatarPlayer({
               <div
                 data-testid="video-sender"
                 className={`max-w-[75%] border border-white/10 backdrop-blur-sm ${cleanFrame ? "flex items-baseline gap-2 rounded-lg px-2.5 py-1" : "rounded-2xl px-4 py-3"}`}
-                style={{ background: "rgba(13,17,23,0.78)", color: "#fff" }}
+                style={{ background: "hsl(var(--dns-navy) / 0.82)", color: "white" }}
               >
                 <div className={cleanFrame ? "text-xs font-bold" : "text-sm font-bold"}>{vc.sender}</div>
                 <div className={cleanFrame ? "text-[11px] opacity-85" : "mt-0.5 text-[13px] opacity-85"}>{vc.role}</div>
@@ -594,6 +616,10 @@ export default function VideoMessages({
             key={activeVc.id}
             vc={activeVc}
             isAnswered={answeredVideoIds.includes(activeVc.id)}
+            answerAccepted={
+              answeredVideoIds.includes(activeVc.id) ||
+              (state.pendingDecision?.body.sourceType === "video" && state.pendingDecision.body.contentId === activeVc.id)
+            }
             onActivate={() => dispatch({ type: "OPEN_VIDEO", payload: activeVc.id })}
             playbackEnabled={isVideoPlaybackEnabled}
             autoPlayKey={actionPanelVideoId === activeVc.id ? activeVc.id : null}

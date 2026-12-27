@@ -3,6 +3,7 @@
  * этап без записи не получает чужой голос, media:bind не трогает чужие привязки.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -102,6 +103,20 @@ async function main() {
     }
   });
 
+  await check("в имени файла медиа хеш его содержимого: кеш на 30 дней не отдаст старую запись", () => {
+    for (const folder of ["voice", "video"]) {
+      for (const file of readdirSync(`attached_assets/media/${folder}`)) {
+        const hash = createHash("sha256").update(readFileSync(`attached_assets/media/${folder}/${file}`)).digest("hex").slice(0, 8);
+        assert.ok(file.includes(`.${hash}.`), `${folder}/${file}: хеш ${hash}`);
+      }
+    }
+  });
+
+  await check("сведения о происхождении не раздаются по /library и не называют файлы uploads", () => {
+    assert.deepEqual(readdirSync("attached_assets/media").sort(), ["video", "voice"]);
+    assert.doesNotMatch(readFileSync("docs/MEDIA_SOURCES.md", "utf8"), /uploads\//);
+  });
+
   await check("у каждого этапа есть запись либо он в списке этапов без речи", () => {
     const wrong: string[] = [];
     for (const caseItem of bootstrap.cases) {
@@ -132,14 +147,14 @@ async function main() {
         contents: `
           export * from "./client/src/features/simulation-engine/SimulationProviderRuntime";
           export { setSimulationContentSnapshot } from "./client/src/lib/runtime-content";
-          export { setNonCriticalAudioSuppressed, stopCurrentAudio, stopVoiceAudio, playAudioImmediate } from "./client/src/data/audio-map";
+          export { setNonCriticalAudioSuppressed, stopCurrentAudio, stopVoiceAudio, playAudioImmediate, getDefaultChannelSound, afterCurrentVoice } from "./client/src/data/audio-map";
           export { preloadShiftMedia, preloadCaseMedia } from "./client/src/features/simulation-engine/media/media-preloader";
         `,
       },
       outfile: bundle, bundle: true, format: "esm", platform: "node", jsx: "automatic", logLevel: "silent",
       tsconfig: path.resolve("tsconfig.json"),
       alias: { "@assets": path.resolve("attached_assets") },
-      loader: { ".mp3": "empty", ".png": "empty", ".jpg": "empty", ".svg": "empty", ".webp": "empty", ".css": "empty" },
+      loader: { ".mp3": "dataurl", ".png": "empty", ".jpg": "empty", ".svg": "empty", ".webp": "empty", ".css": "empty" },
       banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
     });
     const dump = path.join(tempDir, "content.ts");
@@ -271,14 +286,68 @@ async function main() {
     engine.setNonCriticalAudioSuppressed(true);
     await Promise.resolve();
     assert.ok(voice.paused && !ringing(), "звонок зазвонил поверх ролика");
-    cancel();
     engine.setNonCriticalAudioSuppressed(false);
+    await Promise.resolve();
+    assert.ok(ringing(), "после ролика ждущий звонок не зазвонил");
+    cancel();
 
     voice = speak();
     engine.ringPendingCall([listening, call("b", 20)], "a")();
     voice.finish();
     assert.ok(!ringing(), "отменённый звонок зазвонил");
     assert.equal(engine.ringPendingCall([listening], "a"), null);
+    engine.stopCurrentAudio();
+  });
+
+  await check("запись не загрузилась или не запустилась: ждущий звонок не молчит", async () => {
+    for (const failure of ["rejected", "error"] as const) {
+      const made: any[] = [];
+      (globalThis as any).Audio = class {
+        currentTime = 0; volume = 1; loop = false; muted = false; paused = true; ended = false; currentSrc = ""; error: unknown = null;
+        private listeners = new Map<string, Array<() => void>>();
+        constructor(public src: string) { made.push(this); }
+        play() {
+          this.paused = false;
+          if (this.src !== "/broken.mp3" || failure === "error") return Promise.resolve();
+          // отказ приходит позже: до него элемент числится играющим
+          return Promise.resolve().then(() => { this.paused = true; throw new Error("NotAllowedError"); });
+        }
+        pause() { this.paused = true; }
+        fail() { this.error = {}; (this.listeners.get("error") || []).forEach((listener) => listener()); }
+        addEventListener(type: string, listener: () => void) { this.listeners.set(type, [...(this.listeners.get(type) || []), listener]); }
+        removeEventListener(type: string, listener: () => void) {
+          this.listeners.set(type, (this.listeners.get(type) || []).filter((item) => item !== listener));
+        }
+      };
+      engine.stopCurrentAudio();
+      engine.playAudioImmediate("/broken.mp3", 1);
+      let rang = 0;
+      const cancel = engine.afterCurrentVoice(() => { rang += 1; });
+      if (failure === "error") made[made.length - 1].fail();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(rang, 1, `${failure}: звонок не зазвонил`);
+      cancel();
+      engine.stopCurrentAudio();
+    }
+  });
+
+  await check("короткий сигнал письма и сообщения без записи доигрывает при открытии", () => {
+    const sounding = new Set<string>();
+    (globalThis as any).Audio = class {
+      currentTime = 0; volume = 1; loop = false; muted = false; paused = true; ended = false; currentSrc = "";
+      constructor(public src: string) {}
+      play() { this.paused = false; sounding.add(this.src); return Promise.resolve(); }
+      pause() { this.paused = true; sounding.delete(this.src); }
+      addEventListener() {}
+      removeEventListener() {}
+    };
+    for (const [type, channel] of [["OPEN_EMAIL", "email"], ["OPEN_MESSENGER", "messenger"]] as const) {
+      engine.stopCurrentAudio();
+      const chime = engine.getDefaultChannelSound(channel);
+      engine.playAudioImmediate(chime, 1);
+      engine.reducer(engine.getInitialState(), { type, payload: "x" });
+      assert.ok(sounding.has(chime), `${type}: сигнал оборван`);
+    }
     engine.stopCurrentAudio();
   });
 
@@ -301,8 +370,8 @@ async function main() {
       assert.deepEqual([...new Set(videos.map((item) => item.preload))], ["metadata"]);
       engine.preloadCaseMedia(content.cases[0]);
       assert.deepEqual(
-        loaded.filter((item) => item.tag === "audio").map((item) => item.src.split("/").pop()).sort(),
-        ["case-01-1.mp3", "case-01-2.mp3", "case-01-3.mp3"],
+        loaded.filter((item) => item.tag === "audio").map((item) => item.src.split("/").pop()!.split(".")[0]).sort(),
+        ["case-01-1", "case-01-2", "case-01-3"],
       );
     } finally {
       delete (globalThis as any).window;
@@ -317,7 +386,11 @@ async function main() {
       delete caseItem.audioAssetId;
       caseItem.cycles.forEach((cycle: any) => delete cycle.audioAssetId);
     }
-    for (const video of stripped.videoCases) delete video.videoAssetId;
+    const oldDurations: Record<string, string> = { "VIDEO-01": "1:34", "VIDEO-02": "0:58", "VIDEO-03": "0:47", "VIDEO-04": "2:15" };
+    for (const video of stripped.videoCases) {
+      delete video.videoAssetId;
+      video.duration = oldDurations[video.id];
+    }
     // Рабочая база установлена с прежней фразой клиента в CASE-08: запись к этапу всё равно подходит.
     const changed = stripped.cases.find((item: any) => item.id === "CASE-08").cycles[1].signal;
     assert.match(changed.content, /пойду в другой магазин —/);
@@ -332,10 +405,14 @@ async function main() {
     query(database, "update case_cycles set situation='текст переписан' where case_id='CASE-06' and cycle_number=2");
     query(database, "update channel_items set image_asset_id='asset-signal-boss' where id='VIDEO-02'");
 
+    query(database, "update case_signals set text='текст вызова переписан' where case_id='CASE-07' and signal_role='trigger'");
+    query(database, "update channel_items set audio_asset_id='own-audio' where id='VIDEO-03'");
+    query(database, "update channel_items set duration='5:00' where id='VIDEO-04'");
+
     const before = bindings(database);
     const preview = run("script/bind-media.ts", database);
     assert.deepEqual(bindings(database), before, "режим показа изменил базу");
-    assert.match(preview, /будет добавлено: 36\b/i);
+    assert.match(preview, /будет добавлено: 34\b/i);
 
     run("script/bind-media.ts", database, ["--apply"]);
     const after = new Map(bindings(database).map((row) => [row.k, row]));
@@ -346,6 +423,11 @@ async function main() {
     assert.equal(after.get("cycle:CASE-01#2").a, "asset-voice-case-01-2");
     assert.equal(after.get("case:CASE-02").a, "asset-voice-case-02-1");
     assert.equal(after.get("cycle:CASE-08#2").a, "asset-voice-case-08-2");
+    assert.equal(after.get("case:CASE-07").a, null, "текст вызова переписан: запись первого этапа не привязывается");
+    assert.equal(after.get("item:VIDEO-03").i, "asset-signal-video", "у видео своё аудио: ролик не привязывается");
+    const durations = Object.fromEntries(query(database, "select id, duration from channel_items where channel_type='video'").map((row) => [row.id, row.duration]));
+    assert.equal(durations["VIDEO-01"], "0:13");
+    assert.equal(durations["VIDEO-04"], "5:00", "своя длительность перезаписана");
     assert.equal(after.get("item:VIDEO-01").i, "asset-video-01");
     for (const row of before) {
       if (row.k.startsWith("case:") || row.k.startsWith("cycle:")) assert.equal(after.get(row.k).i, row.i, `${row.k}: картинка изменилась`);
@@ -355,6 +437,12 @@ async function main() {
     const second = run("script/bind-media.ts", database, ["--apply"]);
     assert.deepEqual(bindings(database), applied, "повтор изменил базу");
     assert.match(second, /добавлено: 0\b/i);
+
+    // файл в новой версии приложения заменён: у своей записи обновляется путь, привязки не меняются
+    const current = assets.get("asset-voice-case-01-2").storagePath;
+    query(database, "update media_assets set storage_path='library/media/voice/case-01-2.00000000.mp3' where id='asset-voice-case-01-2'");
+    run("script/bind-media.ts", database, ["--apply"]);
+    assert.equal(query(database, "select storage_path p from media_assets where id='asset-voice-case-01-2'")[0].p, current);
   });
 }
 

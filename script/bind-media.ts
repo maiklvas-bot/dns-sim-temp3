@@ -11,6 +11,9 @@ import { and, eq } from "drizzle-orm";
 import { caseCycles, caseSignals, channelItems, mediaAssets, simulationCases } from "../shared/schema";
 import bootstrap from "./bootstrap-content.json";
 
+/** Длительности, записанные у видео до появления роликов. Любую другую ввёл владелец. */
+const STOCK_DURATIONS: Record<string, string> = { "VIDEO-01": "1:34", "VIDEO-02": "0:58", "VIDEO-03": "0:47", "VIDEO-04": "2:15" };
+
 interface Asset { id: string; name: string; kind: string; mimeType: string; storagePath: string }
 
 /** Правки исходного текста, не затрагивающие произносимое: в старой базе запись всё равно подходит. */
@@ -64,7 +67,19 @@ async function main() {
     if (apply) write(asset.id);
   }
 
+  const refreshed: string[] = [];
+
   db.transaction(() => {
+    // Файл в новой версии приложения заменён (имя с хешем содержимого): старый путь своей записи ведёт в пустоту.
+    const onDisk = (storagePath: string) => fs.existsSync(path.resolve(storagePath.replace(/^library\//, "attached_assets/")));
+    for (const asset of assets.values()) {
+      const stored = db.select().from(mediaAssets).where(eq(mediaAssets.id, asset.id)).get();
+      if (!stored || stored.storagePath === asset.storagePath) continue;
+      if (!stored.storagePath.startsWith("library/media/") || onDisk(stored.storagePath) || !onDisk(asset.storagePath)) continue;
+      refreshed.push(`${asset.id}: ${stored.storagePath} -> ${asset.storagePath}`);
+      if (apply) db.update(mediaAssets).set({ storagePath: asset.storagePath }).where(eq(mediaAssets.id, asset.id)).run();
+    }
+
     for (const source of bootstrap.cases as any[]) {
       const row = db.select().from(simulationCases).where(eq(simulationCases.id, source.id)).get();
       source.cycles.forEach((cycle: any, index: number) => {
@@ -81,9 +96,15 @@ async function main() {
         const signal = db.select().from(caseSignals)
           .where(and(eq(caseSignals.cycleId, stored.id), eq(caseSignals.signalRole, "cycle"))).get();
         const bound = stored.audioAssetId || (index === 0 ? row.audioAssetId : null);
+        // Запись первого этапа произносит и текст вызова кейса.
+        const trigger = index === 0
+          ? db.select().from(caseSignals)
+            .where(and(eq(caseSignals.caseId, source.id), eq(caseSignals.signalRole, "trigger"))).get()
+          : null;
+        const triggerChanged = index === 0 && (trigger?.text || "") !== source.trigger.text;
         const blocker = bound
           ? (bound === assetId ? "уже привязано" : `своя запись (${bound})`)
-          : stored.situation !== cycle.situation || sameSpeech(signal?.content || "") !== cycle.signal.content
+          : triggerChanged || stored.situation !== cycle.situation || sameSpeech(signal?.content || "") !== cycle.signal.content
             ? "текст этапа в базе изменён, запись может не совпасть"
             : null;
         plan(assetId, target, blocker, (id) => {
@@ -106,14 +127,19 @@ async function main() {
       // Ролик и картинка делят одну колонку. Заменить можно только пустое место
       // или картинку-заглушку, которая пришла с исходным контентом.
       const bound = stored.imageAssetId;
+      const ownDuration = Boolean(stored.duration)
+        && stored.duration !== source.duration && stored.duration !== STOCK_DURATIONS[source.id];
       const blocker = bound && bound !== source.imageAssetId
         ? (bound === source.videoAssetId ? "уже привязано" : `своя привязка (${bound})`)
+        : stored.audioAssetId
+        ? `у видео своё аудио (${stored.audioAssetId}), ролик с другим звуком его заменил бы`
         : stored.body !== source.situation
           ? "текст сообщения в базе изменён, ролик может не совпасть"
           : null;
+      if (!blocker && ownDuration) skipped.push(`${source.id}: длительность ${stored.duration} оставлена своя`);
       plan(source.videoAssetId, source.id, blocker, (id) => {
         db.update(channelItems)
-          .set({ imageAssetId: id, duration: source.duration })
+          .set({ imageAssetId: id, duration: ownDuration ? stored.duration : source.duration })
           .where(eq(channelItems.id, source.id)).run();
       });
     }
@@ -121,6 +147,7 @@ async function main() {
 
   console.log(`База: ${databasePath}`);
   planned.forEach((line) => console.log(`  + ${line}`));
+  refreshed.forEach((line) => console.log(`  ~ путь к файлу ${line}`));
   skipped.forEach((line) => console.log(`  = пропущено ${line}`));
   console.log(apply
     ? `Добавлено: ${planned.length}, пропущено: ${skipped.length}.`
