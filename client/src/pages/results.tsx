@@ -23,6 +23,7 @@ import { buildPdfPayloadFromReport, buildReportFromSessionDetails, buildReportFr
 import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import storeBg from "@assets/store_bg.png";
+import LinkBanner from "@/components/link-banner";
 
 // ============================================================
 // Рекомендации по развитию для каждой компетенции
@@ -216,6 +217,19 @@ export default function ResultsPage(props: any) {
             </Button>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  // Итог не показывается, пока сервер не принял последний выбор.
+  if (persistedSessionId == null && state.pendingDecision) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center gap-4 bg-background px-4 text-foreground">
+        <div className="flex items-center gap-3" role="status">
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
+          <span className="text-sm">Отправляем…</span>
+        </div>
+        <LinkBanner />
       </div>
     );
   }

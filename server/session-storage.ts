@@ -72,6 +72,11 @@ export class SessionStorage {
     return db.insert(sessionAnswers).values(input).returning().get();
   }
 
+  findDecision(sessionId: number, decisionKey: string) {
+    return db.select().from(sessionAnswers)
+      .where(and(eq(sessionAnswers.sessionId, sessionId), eq(sessionAnswers.decisionKey, decisionKey))).get();
+  }
+
   countSessionAnswers(sessionId: number) {
     return db.select({ count: sql<number>`count(*)` }).from(sessionAnswers)
       .where(eq(sessionAnswers.sessionId, sessionId)).get()!.count;
@@ -167,7 +172,12 @@ export class SessionStorage {
     const metrics = this.getSessionMetrics(sessionId);
     const result = this.getSessionResult(sessionId);
 
-    const { scoringSnapshotJson: _scoringSnapshotJson, ...publicSession } = session;
+    const { scoringSnapshotJson, ...rest } = session;
+    const publicSession = {
+      ...rest,
+      /** Пусто у смен, начатых до перемешивания вариантов. */
+      optionOrder: (parseJsonObject(scoringSnapshotJson, {}) as { optionOrder?: string }).optionOrder ?? null,
+    };
 
     return {
       session: publicSession,

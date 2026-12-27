@@ -1,5 +1,5 @@
 import { createContext, useContext, useReducer, useCallback, useRef, useEffect, useMemo, useState } from "react";
-import { CASES_DATA, type SimCase, type CaseOption, type CycleSignal } from "@/data/cases";
+import { CASES_DATA, type SimCase, type CycleSignal } from "@/data/cases";
 import { COMPETENCIES } from "@/data/competencies";
 import { generateConsequences, type ConsequenceExplanation, type MetricDeltaEntry } from "@/data/consequences";
 import { EMAIL_CASES } from "@/data/email-cases";
@@ -17,13 +17,18 @@ import {
 } from "@/data/audio-map";
 import { getSimulationContentSnapshot, getSimulationSettingsSnapshot } from "@/lib/runtime-content";
 import {
-  appendPersistedAnswer,
   appendPersistedMetrics,
   createPersistedSession,
   savePersistedResult,
+  sendDecision,
   updatePersistedSession,
 } from "./persistence/session-sync-client";
-import { sendPendingAnswers } from "./persistence/answer-queue";
+import { classifyDecisionError, RETRY_DELAYS_SECONDS } from "./persistence/decision-errors";
+import { clearSimulationSessionCredential, getSimulationSessionToken } from "@/lib/simulation-session-access";
+import { ApiError } from "@/lib/queryClient";
+import { resolveNextCaseCycleIndex, toCycleMeta } from "@shared/case-flow";
+import { startDecisionSending } from "./persistence/decision-sender";
+import { startJoinPolling } from "./persistence/join-polling";
 import {
   buildConfiguredDeadline,
   extractScenarioDeadline,
@@ -32,8 +37,9 @@ import {
   type ScenarioDeadline,
 } from "@/lib/simulation-timing";
 import type {
-  SessionAnswerDetails,
-  SessionAnswerPayload,
+  DecideRequest,
+  DecideResponse,
+  RuntimeOption,
   SessionResultPayload,
   SessionSourceType,
   SimulationRuntimeSettings,
@@ -67,9 +73,8 @@ import {
   getCaseScheduledDelaySeconds,
   getFirstMainCaseDelaySeconds,
   getMainSignalEndBufferSeconds,
-  shuffleOptions,
 } from "./scheduling/case-scheduler";
-import type { SimulationAction as Action } from "./simulation-actions";
+import type { DecisionSubmit, SimulationAction as Action } from "./simulation-actions";
 import { getSignalTypeEmoji, getSignalTypeLabel, type RealisticMetrics } from "./simulation-types";
 import { getNotificationIntervalSeconds, getSimulationTickStep } from "./timers/timer-utils";
 import {
@@ -132,7 +137,7 @@ export interface ActiveSignal {
   source: string;
   preview: string;
   fullSituation: string;
-  options: CaseOption[];
+  options: RuntimeOption[];
   arrivedAt: number; // timestamp
   isExpired: boolean;
   isActive: boolean; // currently selected/viewing
@@ -177,6 +182,30 @@ export interface ChannelNotificationCounts {
   email: number;
   messenger: number;
   video: number;
+}
+
+/** Вариант вместе с тем, что сервер сообщил о нём после ответа. */
+export interface AnsweredOption extends RuntimeOption {
+  level: number;
+  score: number;
+  effects: DecisionRecord["rawEffects"];
+  competency_scores: Record<string, number>;
+  nextCycleIndex?: number | null;
+  nextDelaySeconds?: number | null;
+}
+
+/** Когда участник сделал выбор: ответ сервера применяется к этому моменту. */
+export interface DecisionMoment {
+  elapsedSeconds: number;
+  simTime: string;
+  timestamp: string;
+  timer?: TimerSnapshot | null;
+}
+
+export interface PendingDecision {
+  body: DecideRequest;
+  signal?: ActiveSignal;
+  at: DecisionMoment;
 }
 
 export type ActionPanelSource = "main_case" | "email" | "messenger" | "video";
@@ -253,6 +282,11 @@ export interface SimulationState {
 
   // Pause audit
   pauses: PauseRecord[];
+
+  /** Выбор отправлен, ответа сервера ещё нет. */
+  pendingDecision: PendingDecision | null;
+  /** Отличает запуски смены друг от друга. */
+  runKey: string;
 }
 
 function clamp(val: number, min: number, max: number) {
@@ -880,28 +914,7 @@ function getMainQueuePointerForCaseCycle(selectedCases: SimCase[], caseIndex: nu
   return pointer + cycleIndex;
 }
 
-function resolveNextCaseCycleIndex(caseData: SimCase, signalCycleNumber: number, option: CaseOption) {
-  if (option.nextCycleId === "__complete") {
-    return null;
-  }
-
-  if (option.nextCycleId) {
-    const linkedIndex = caseData.cycles.findIndex((cycle) => cycle.id === option.nextCycleId && isRuntimeCycleActive(cycle));
-    if (linkedIndex >= 0) {
-      return linkedIndex;
-    }
-  }
-
-  const currentCycle = caseData.cycles[signalCycleNumber - 1];
-  if (currentCycle?.isFinal) {
-    return null;
-  }
-
-  const nextLinearIndex = caseData.cycles.findIndex((cycle, index) => index >= signalCycleNumber && isRuntimeCycleActive(cycle));
-  return nextLinearIndex >= 0 ? nextLinearIndex : null;
-}
-
-function getVisibleCaseOptions(options: CaseOption[]) {
+function getVisibleCaseOptions(options: RuntimeOption[]) {
   return (options || []).filter((option) => (option.status || "active") === "active");
 }
 
@@ -986,8 +999,8 @@ function shouldReleaseDelayedFirstMainCase(state: SimulationState, elapsedSecond
   );
 }
 
-function shouldAutoCompleteSimulation(state: SimulationState) {
-  if (!state.isRunning || state.isPaused || state.isCompleted) {
+export function shouldAutoCompleteSimulation(state: SimulationState) {
+  if (!state.isRunning || state.isPaused || state.isCompleted || state.pendingDecision) {
     return false;
   }
 
@@ -1173,7 +1186,7 @@ function getQueuedCaseByPointer(queuePointer: number, selectedCases: SimCase[]) 
   return resolveMainQueuePointer(queuePointer, selectedCases).caseData || null;
 }
 
-function getInitialState(): SimulationState {
+export function getInitialState(): SimulationState {
   const sanitizedStartingMetrics = sanitizeStartingMetrics(defaultStartingMetrics);
   return {
     participantName: "",
@@ -1235,6 +1248,8 @@ function getInitialState(): SimulationState {
     messengerSignalMeta: {},
     videoSignalMeta: {},
     pauses: [],
+    pendingDecision: null,
+    runKey: "",
   };
 }
 
@@ -1329,7 +1344,70 @@ export function playChannelSound(
   }
 }
 
-function reducer(state: SimulationState, action: Action): SimulationState {
+/** Решение, как его получит сервер; названия и таймер — те же, что попадут в журнал. */
+function buildPendingDecision(state: SimulationState, submit: DecisionSubmit): PendingDecision | null {
+  const { sourceType, contentId, option, signal, timestamp } = submit;
+  const blank: AnsweredOption = { ...option, level: 0, score: 0, effects: normalizeEffects(), competency_scores: {} };
+  const preview = reducer(state, sourceType === "main_case"
+    ? { type: "SELECT_OPTION", payload: { option: blank, signal: signal! } }
+    : sourceType === "email"
+      ? { type: "ANSWER_EMAIL", payload: { emailId: contentId, option: blank } }
+      : sourceType === "messenger"
+        ? { type: "ANSWER_MESSENGER", payload: { msgId: contentId, option: blank } }
+        : { type: "ANSWER_VIDEO", payload: { videoId: contentId, option: blank } });
+  if (preview.decisions.length === state.decisions.length) return null;
+  const record = preview.decisions[preview.decisions.length - 1];
+  const cycle = record.cycle;
+
+  return {
+    signal,
+    at: { elapsedSeconds: state.elapsedSeconds, simTime: state.simDateTime, timestamp },
+    body: {
+      sourceType,
+      contentId,
+      cycle,
+      visit: state.decisions.filter((item) =>
+        item.sourceType === sourceType && item.caseId === contentId && item.cycle === cycle).length,
+      optionId: option.id,
+      caseTitle: record.caseTitle,
+      simTime: state.simDateTime,
+      details: {
+        channelLabel: record.taskType,
+        responsibility: record.responsibility,
+        zoneLabel: record.zoneLabel,
+        timer: record.timer,
+      },
+    },
+  };
+}
+
+function applyDecision(state: SimulationState, response: DecideResponse): SimulationState {
+  const pending = state.pendingDecision;
+  if (!pending) return state;
+  const { sourceType, contentId } = pending.body;
+  const option: AnsweredOption = {
+    id: response.optionId,
+    text: response.optionText,
+    level: response.level,
+    score: response.baseScore,
+    effects: response.effects,
+    competency_scores: response.competencyScores,
+    nextCycleIndex: response.nextCycleIndex,
+    nextDelaySeconds: response.nextDelaySeconds,
+  };
+  // Таймер берётся из ответа: при повторе сервер хранит тот, с которым принял решение.
+  const at = { ...pending.at, timer: response.timer };
+  const next = reducer(state, sourceType === "main_case"
+    ? { type: "SELECT_OPTION", payload: { option, signal: pending.signal!, at } }
+    : sourceType === "email"
+      ? { type: "ANSWER_EMAIL", payload: { emailId: contentId, option, at } }
+      : sourceType === "messenger"
+        ? { type: "ANSWER_MESSENGER", payload: { msgId: contentId, option, at } }
+        : { type: "ANSWER_VIDEO", payload: { videoId: contentId, option, at } });
+  return { ...next, pendingDecision: null };
+}
+
+export function reducer(state: SimulationState, action: Action): SimulationState {
   switch (action.type) {
     case "SET_CONFIG":
       return normalizeSimulationState({
@@ -1376,6 +1454,18 @@ function reducer(state: SimulationState, action: Action): SimulationState {
     case "SET_SESSION_ID":
       return { ...state, sessionId: action.payload };
 
+    case "SUBMIT_DECISION": {
+      if (state.pendingDecision) return state;
+      const pendingDecision = buildPendingDecision(state, action.payload);
+      return pendingDecision ? { ...state, pendingDecision } : state;
+    }
+
+    case "RESOLVE_DECISION":
+      return applyDecision(state, action.payload);
+
+    case "DROP_DECISION":
+      return { ...state, pendingDecision: null };
+
     case "START_SIMULATION": {
       const selectedCases = getOrderedSelectedCases(state.selectedCaseIds);
       const queue = buildMainCaseQueue(selectedCases);
@@ -1385,6 +1475,8 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         return {
           ...state,
           sessionId: null,
+        pendingDecision: null,
+        runKey: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         isRunning: true,
         isPaused: false,
         isCompleted: false,
@@ -1623,7 +1715,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         source: cycle.source || caseData.trigger.source,
         preview: cycle.signal.content.slice(0, 100) + (cycle.signal.content.length > 100 ? "..." : ""),
         fullSituation: cycle.situation,
-        options: shuffleOptions(getVisibleCaseOptions(cycle.options)), // randomize order so answer isn't predictable
+        options: getVisibleCaseOptions(cycle.options), // порядок на экране задаёт orderOptionsForShift
         arrivedAt: state.elapsedSeconds,
         isExpired: false,
         isActive: false,
@@ -1726,7 +1818,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
     }
 
       case "SELECT_OPTION": {
-        const { option, signal } = action.payload;
+        const { option, signal, at } = action.payload;
         const selectedCases = getOrderedSelectedCases(state.selectedCaseIds);
       const caseData = selectedCases.find(c => c.id === signal.caseId);
       if (!caseData) return state;
@@ -1740,7 +1832,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         responsibility: signal.source,
       });
       const consequences = generateConsequences(buildMetricDeltaEntries(beforeMetrics, newMetrics));
-      const timer = buildTimerSnapshot({
+      const timer = at?.timer !== undefined ? at.timer : buildTimerSnapshot({
         deadline: signal.deadline,
         sourceType: "main_case",
         contentId: caseData.id,
@@ -1749,9 +1841,9 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         taskType: getTaskTypeLabel("main_case"),
         zoneLabel: formatZoneLabel(caseData.zones_affected, signal.source || "Операционная зона"),
         arrivedAtElapsed: signal.arrivedAt,
-        resolvedAtElapsed: state.elapsedSeconds,
-        resolvedSimTime: state.simDateTime,
-        referenceElapsed: state.elapsedSeconds,
+        resolvedAtElapsed: at?.elapsedSeconds ?? state.elapsedSeconds,
+        resolvedSimTime: at?.simTime ?? state.simDateTime,
+        referenceElapsed: at?.elapsedSeconds ?? state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
       const resolvedScore = resolveDecisionScore(option.score, timer);
@@ -1774,8 +1866,8 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         rawEffects: { ...option.effects },
         consequences,
         competencyScores: { ...option.competency_scores },
-        timestamp: new Date().toISOString(),
-        simTime: state.simDateTime,
+        timestamp: at?.timestamp ?? new Date().toISOString(),
+        simTime: at?.simTime ?? state.simDateTime,
       };
 
       // Update competency totals
@@ -1789,7 +1881,9 @@ function reducer(state: SimulationState, action: Action): SimulationState {
 
       // Remove signal from active
       const updatedSignals = state.activeSignals.filter(s => s.id !== signal.id);
-      const nextCycleIndex = resolveNextCaseCycleIndex(caseData, signal.cycle, option);
+      const nextCycleIndex = option.nextCycleIndex !== undefined
+        ? option.nextCycleIndex
+        : resolveNextCaseCycleIndex(caseData.cycles.map(toCycleMeta), signal.cycle, null);
       const nextQueueItem =
         nextCycleIndex != null
           ? getMainQueuePointerForCaseCycle(selectedCases, signal.caseIndex, nextCycleIndex)
@@ -1809,7 +1903,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         competencyTotals: newTotals,
         caseQueue: nextQueue,
         nextSignalAt: shouldScheduleLinkedCycle
-          ? state.elapsedSeconds + linkedCycleDelaySeconds
+          ? (at?.elapsedSeconds ?? state.elapsedSeconds) + linkedCycleDelaySeconds
           : state.nextSignalAt,
         activeSignals: updatedSignals,
         currentSignalId: null,
@@ -2284,6 +2378,16 @@ interface SimContextType {
   livePresence: LiveSimulationPresence;
   liveStatus: LiveSimulationStatus | null;
   liveSocketConnected: boolean;
+  submitDecision: (decision: Omit<DecisionSubmit, "timestamp">) => void;
+  /** Можно ли выбирать вариант: смена открыта и предыдущий выбор принят. */
+  canDecide: boolean;
+  linkProblem: LinkProblem | null;
+  retryLink: () => void;
+}
+
+export interface LinkProblem {
+  kind: "offline" | "start" | "refused" | "outdated" | "access" | "rejected" | "join";
+  message: string;
 }
 
 const SimulationContext = createContext<SimContextType | null>(null);
@@ -2310,10 +2414,10 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   const tickAccumulatorRef = useRef(0);
   const liveSocketRef = useRef<ReturnType<typeof connectToLiveSimulationSession> | null>(null);
   const hydratedLiveSessionRef = useRef<string | null>(null);
-  const sessionCreationInFlightRef = useRef(false);
-  const answerSyncInFlightRef = useRef(false);
+  const sessionCreationRef = useRef<{ key: string; promise: ReturnType<typeof createPersistedSession> } | null>(null);
+  const submittedRef = useRef(false);
+  const metricSyncInFlightRef = useRef(false);
   const resultSyncInFlightRef = useRef(false);
-  const persistedAnswerCountRef = useRef(0);
   const persistedMetricCountRef = useRef(0);
   const completedSessionKeyRef = useRef<string | null>(null);
   const resumedSessionStatusRef = useRef<number | null>(null);
@@ -2328,9 +2432,13 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       }
     : state;
   const initialDraftRef = useRef(restoredDraft);
+  const [linkProblem, setLinkProblem] = useState<LinkProblem | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  // Растёт после получения токена: эффекты, которым он нужен, запускаются заново.
+  const [credentialVersion, setCredentialVersion] = useState(0);
+  const hasCredential = state.sessionId != null && Boolean(getSimulationSessionToken(state.sessionId));
 
   if (initialDraftRef.current) {
-    persistedAnswerCountRef.current = initialDraftRef.current.persistedAnswerCount;
     persistedMetricCountRef.current = initialDraftRef.current.persistedMetricCount;
     completedSessionKeyRef.current = initialDraftRef.current.completedSessionKey;
     initialDraftRef.current = null;
@@ -2367,7 +2475,6 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       const restoredDecisionCount = Array.isArray(session.snapshot.state.decisions)
         ? session.snapshot.state.decisions.length
         : 0;
-      persistedAnswerCountRef.current = Math.max(persistedAnswerCountRef.current, restoredDecisionCount);
       persistedMetricCountRef.current = Math.max(persistedMetricCountRef.current, restoredDecisionCount);
       hydratedLiveSessionRef.current = session.config.liveSessionId;
       rawDispatch({ type: "RESTORE_STATE", payload: session.snapshot.state });
@@ -2448,7 +2555,6 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     }
 
     persistSimulationState(snapshot, liveRole, liveSessionId, {
-      persistedAnswerCount: persistedAnswerCountRef.current,
       persistedMetricCount: persistedMetricCountRef.current,
       completedSessionKey: completedSessionKeyRef.current,
     });
@@ -2526,54 +2632,21 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       return;
     }
 
-    let cancelled = false;
-    let inFlight = false;
-    let intervalId: number | null = null;
-
-    const hydrateStudentSession = async () => {
-      if (cancelled || inFlight || hydratedLiveSessionRef.current === liveConfig.liveSessionId) {
-        return;
-      }
-
-      inFlight = true;
-      try {
-        const session = await joinRemoteLiveSimulation(liveConfig.accessCode);
-        if (!cancelled) {
-          applyStudentLiveSession(session);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          console.error("Failed to bootstrap student live session from join payload", error);
-        }
-      } finally {
-        inFlight = false;
-      }
-    };
-
     const pendingSession = consumePendingLiveSimulationState<SimulationState>(liveConfig.liveSessionId);
     if (pendingSession) {
       applyStudentLiveSession(pendingSession);
     }
 
-    hydrateStudentSession();
-    intervalId = window.setInterval(() => {
-      if (hydratedLiveSessionRef.current === liveConfig.liveSessionId || stateRef.current.isRunning || stateRef.current.isCompleted) {
-        if (intervalId != null) {
-          window.clearInterval(intervalId);
-        }
-        return;
-      }
-
-      hydrateStudentSession();
-    }, 1200);
-
-    return () => {
-      cancelled = true;
-      if (intervalId != null) {
-        window.clearInterval(intervalId);
-      }
-    };
-  }, [applyStudentLiveSession, liveConfig, liveRole]);
+    setLinkProblem((problem) => (problem?.kind === "join" ? null : problem));
+    return startJoinPolling({
+      join: () => joinRemoteLiveSimulation(liveConfig.accessCode),
+      onSession: applyStudentLiveSession,
+      onStop: (message) => setLinkProblem({ kind: "join", message }),
+      isDone: () => hydratedLiveSessionRef.current === liveConfig.liveSessionId
+        || stateRef.current.isRunning
+        || stateRef.current.isCompleted,
+    });
+  }, [applyStudentLiveSession, liveConfig, liveRole, retryCount]);
 
   useEffect(() => {
     if (!liveConfig || liveRole !== "student") {
@@ -2705,7 +2778,6 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     if (!state.sessionId) {
-      persistedAnswerCountRef.current = 0;
       persistedMetricCountRef.current = 0;
       completedSessionKeyRef.current = null;
       resumedSessionStatusRef.current = null;
@@ -2746,59 +2818,147 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     };
   }, [dispatch, state.isRunning, state.isCompleted, state.isPaused]);
 
+  // Открыть смену на сервере, а после восстановления без токена — получить новый.
+  const needsSession = !isReadOnly && (
+    state.sessionId == null
+      ? state.isRunning && !state.isCompleted
+      : liveRole === "student" && !hasCredential
+  );
+
   useEffect(() => {
-    if (!state.isRunning || state.isCompleted || state.sessionId || sessionCreationInFlightRef.current) {
+    if (!needsSession) {
       return;
     }
 
-    sessionCreationInFlightRef.current = true;
-    let isCancelled = false;
+    let cancelled = false;
+    let timeoutId: number | undefined;
+    let attempt = 0;
+    const key = `${stateRef.current.runKey}:${stateRef.current.sessionId ?? "new"}`;
 
-    (async () => {
+    const open = async () => {
+      const current = stateRef.current;
+      if (sessionCreationRef.current?.key !== key) {
+        sessionCreationRef.current = {
+          key,
+          promise: createPersistedSession({
+            protocol: 2,
+            live: liveRole === "student" && liveConfig
+              ? { liveSessionId: liveConfig.liveSessionId, accessCode: liveConfig.accessCode }
+              : undefined,
+            participantName: current.participantName || "Участник",
+            participantEmail: current.participantEmail || undefined,
+            assessorName: current.assessorName || "",
+            difficulty: current.difficulty,
+            selectedCaseIds: current.selectedCaseIds,
+            enabledChannels: current.enabledChannels,
+            selectedChannelItemIds: current.selectedChannelItemIds,
+            manualSelection: current.manualSelection,
+            timeLimit: current.timeLimit,
+            isTestMode: current.isTestMode,
+            speedMultiplier: current.speedMultiplier,
+            technicalStatus: "in_progress",
+            startedAt: new Date().toISOString(),
+          }),
+        };
+      }
+
       try {
-        const session = await createPersistedSession({
-          participantName: state.participantName || "Участник",
-          participantEmail: state.participantEmail || undefined,
-          assessorName: state.assessorName || "",
-          difficulty: state.difficulty,
-          selectedCaseIds: state.selectedCaseIds,
-          enabledChannels: state.enabledChannels,
-          selectedChannelItemIds: state.selectedChannelItemIds,
-          manualSelection: state.manualSelection,
-          timeLimit: state.timeLimit,
-          isTestMode: state.isTestMode,
-          speedMultiplier: state.speedMultiplier,
-          technicalStatus: "in_progress",
-          startedAt: new Date().toISOString(),
-        });
-        if (!isCancelled) {
-          dispatch({ type: "SET_SESSION_ID", payload: session.id });
+        const session = await sessionCreationRef.current.promise;
+        if (!cancelled) {
+          setLinkProblem(null);
+          if (stateRef.current.sessionId !== session.id) {
+            dispatch({ type: "SET_SESSION_ID", payload: session.id });
+          }
+          setCredentialVersion((value) => value + 1);
+          sessionCreationRef.current = null;
         }
       } catch (error) {
+        sessionCreationRef.current = null;
+        if (cancelled) {
+          return;
+        }
         console.error("Failed to create simulation session", error);
-      } finally {
-        sessionCreationInFlightRef.current = false;
+        if (classifyDecisionError(error) !== "retry") {
+          const { status, message } = error as ApiError;
+          setLinkProblem({ kind: status === 426 ? "outdated" : "refused", message });
+          return;
+        }
+        setLinkProblem({ kind: "start", message: "Нет связи. Смена ещё не открыта." });
+        timeoutId = window.setTimeout(open, RETRY_DELAYS_SECONDS[Math.min(attempt, RETRY_DELAYS_SECONDS.length - 1)] * 1000);
+        attempt += 1;
       }
-    })();
+    };
+
+    open();
 
     return () => {
-      isCancelled = true;
+      cancelled = true;
+      window.clearTimeout(timeoutId);
     };
-  }, [
-    state.assessorName,
-    state.difficulty,
-    state.enabledChannels,
-    state.isCompleted,
-    state.isRunning,
-    state.isTestMode,
-    state.manualSelection,
-    state.participantName,
-    state.selectedCaseIds,
-    state.selectedChannelItemIds,
-    state.sessionId,
-    state.speedMultiplier,
-    state.timeLimit,
-  ]);
+  }, [dispatch, liveConfig, liveRole, needsSession, retryCount, state.runKey]);
+
+  // Отправить выбор и повторять то же тело, пока сервер не ответит по существу.
+  const pendingDecision = isReadOnly ? null : state.pendingDecision;
+
+  useEffect(() => {
+    if (!pendingDecision) {
+      return;
+    }
+    if (state.sessionId == null || !getSimulationSessionToken(state.sessionId)) {
+      return;
+    }
+
+    const sessionId = state.sessionId;
+    const isCurrent = () => stateRef.current.pendingDecision === pendingDecision;
+    return startDecisionSending({
+      body: pendingDecision.body,
+      send: (body) => sendDecision(sessionId, body),
+      onSaved: (response) => {
+        if (!isCurrent()) return;
+        setLinkProblem(null);
+        dispatch({ type: "RESOLVE_DECISION", payload: response });
+      },
+      onRejected: (message) => {
+        if (!isCurrent()) return;
+        setLinkProblem({ kind: "rejected", message: `Ответ не принят. ${message}` });
+        dispatch({ type: "DROP_DECISION" });
+      },
+      onAccessLost: () => {
+        if (isCurrent()) setLinkProblem({ kind: "access", message: "Смена открыта в другом окне." });
+      },
+      onOffline: () => {
+        if (isCurrent()) setLinkProblem({ kind: "offline", message: "Нет связи. Отправим ответ ещё раз." });
+      },
+    });
+  }, [credentialVersion, dispatch, pendingDecision, retryCount, state.sessionId]);
+
+  useEffect(() => {
+    if (!state.pendingDecision) {
+      submittedRef.current = false;
+    }
+  });
+
+  const submitDecision = useCallback<SimContextType["submitDecision"]>((decision) => {
+    // Ref, а не состояние: второй клик успевает прийти до перерисовки.
+    if (isReadOnly || submittedRef.current || stateRef.current.sessionId == null) {
+      return;
+    }
+    submittedRef.current = true;
+    stopCurrentAudio();
+    setLinkProblem(null);
+    dispatch({ type: "SUBMIT_DECISION", payload: { ...decision, timestamp: new Date().toISOString() } });
+  }, [dispatch, isReadOnly]);
+
+  const retryLink = useCallback(() => {
+    const sessionId = stateRef.current.sessionId;
+    if (linkProblem?.kind === "access" && liveRole === "student" && sessionId != null) {
+      // Новый токен той же смены заберёт её у другого окна.
+      clearSimulationSessionCredential();
+      setCredentialVersion((value) => value + 1);
+    }
+    setLinkProblem(null);
+    setRetryCount((value) => value + 1);
+  }, [linkProblem, liveRole]);
 
   // Signal firing effect
   useEffect(() => {
@@ -2819,6 +2979,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     }
   }, [
     dispatch,
+    state.pendingDecision,
     state.activeSignals,
     state.arrivedEmailIds,
     state.arrivedMessengerIds,
@@ -2833,79 +2994,40 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     state.isRunning,
   ]);
 
+  // Ответы сохраняет /decide; отдельно пишутся только показатели магазина.
   useEffect(() => {
-    if (!state.sessionId || answerSyncInFlightRef.current || state.decisions.length <= persistedAnswerCountRef.current) {
+    if (
+      !state.sessionId
+      || !hasCredential
+      || metricSyncInFlightRef.current
+      || state.decisions.length <= persistedMetricCountRef.current
+    ) {
       return;
     }
 
     const sessionId = state.sessionId;
-    answerSyncInFlightRef.current = true;
-    let isCancelled = false;
+    const count = state.decisions.length;
+    metricSyncInFlightRef.current = true;
 
     (async () => {
       try {
-        const finished = await sendPendingAnswers(
-          state.decisions,
-          persistedAnswerCountRef.current,
-          (decision) => {
-            const details: SessionAnswerDetails = {
-              channelLabel: decision.taskType,
-              responsibility: decision.responsibility,
-              zoneLabel: decision.zoneLabel,
-              timer: decision.timer,
-              baseScore: decision.baseScore,
-              timerPenalty: decision.timerPenalty,
-              overdue: decision.timer?.wasOverdue || false,
-            };
-            return appendPersistedAnswer(sessionId, {
-              sourceType: decision.sourceType,
-              contentId: decision.caseId,
-              caseTitle: decision.caseTitle,
-              cycle: decision.cycle,
-              optionLevel: decision.optionLevel,
-              optionId: decision.optionId,
-              optionText: decision.optionText,
-              score: decision.score,
-              rawEffects: decision.rawEffects,
-              competencyScores: decision.competencyScores,
-              timestamp: decision.timestamp,
-              simTime: decision.simTime,
-              details,
-            } satisfies SessionAnswerPayload);
-          },
-          (nextIndex) => {
-            persistedAnswerCountRef.current = nextIndex;
-            flushPersistedDraft();
-            return !isCancelled;
-          },
+        await appendPersistedMetrics(
+          sessionId,
+          buildSessionMetricPayload(state.metrics, state.decisions[count - 1].timestamp),
         );
-        if (!finished) {
-          return;
-        }
-
-        if (persistedMetricCountRef.current < state.decisions.length && state.decisions.length > 0) {
-          const lastDecision = state.decisions[state.decisions.length - 1];
-          await appendPersistedMetrics(
-            sessionId,
-            buildSessionMetricPayload(state.metrics, lastDecision.timestamp),
-          );
-          persistedMetricCountRef.current = state.decisions.length;
-          flushPersistedDraft();
-        }
+        persistedMetricCountRef.current = count;
+        flushPersistedDraft();
       } catch (error) {
-        console.error("Failed to sync session answers", error);
+        console.error("Failed to sync session metrics", error);
       } finally {
-        answerSyncInFlightRef.current = false;
+        metricSyncInFlightRef.current = false;
       }
     })();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [state.decisions, state.metrics, state.sessionId]);
+  }, [credentialVersion, state.decisions, state.metrics, state.sessionId]);
 
   useEffect(() => {
-    if (!state.sessionId || !state.isCompleted || resultSyncInFlightRef.current) {
+    // Итог ждёт ответа по последнему выбору.
+    if (!state.sessionId || !hasCredential || !state.isCompleted || state.pendingDecision || resultSyncInFlightRef.current) {
       return;
     }
 
@@ -2936,7 +3058,9 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       }
     })();
   }, [
+    credentialVersion,
     flushPersistedDraft,
+    state.pendingDecision,
     state.competencyTotals,
     state.decisions,
     state.isCompleted,
@@ -2947,7 +3071,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   ]);
 
   useEffect(() => {
-    if (!state.sessionId || !state.isRunning || state.isCompleted || resumedSessionStatusRef.current === state.sessionId) {
+    if (!state.sessionId || !hasCredential || !state.isRunning || state.isCompleted || resumedSessionStatusRef.current === state.sessionId) {
       return;
     }
 
@@ -2959,7 +3083,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     }).catch((error) => {
       console.error("Failed to restore simulation session status", error);
     });
-  }, [state.isCompleted, state.isRunning, state.sessionId]);
+  }, [credentialVersion, state.isCompleted, state.isRunning, state.sessionId]);
 
   useEffect(() => {
     if (!state.sessionId || !state.isRunning || state.isCompleted) {
@@ -3260,6 +3384,10 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         livePresence,
         liveStatus,
         liveSocketConnected,
+        submitDecision,
+        canDecide: isReadOnly || (effectiveState.sessionId != null && !effectiveState.pendingDecision),
+        linkProblem,
+        retryLink,
       }}
     >
       {children}

@@ -7,8 +7,7 @@
  * формулы — из shared, те же, что у клиента. Правка контента или настроек после
  * старта на идущую смену не влияет.
  *
- * Чего снимок не проверяет: таймер и сам перечень решений по-прежнему приходят
- * от клиента.
+ * Решения новых смен принимает /decide. Таймер по-прежнему приходит от клиента.
  */
 import {
   calculateSimulationScoreSummary,
@@ -17,14 +16,21 @@ import {
   type SimulationDifficulty,
   type SimulationScoringSettings,
 } from "@shared/simulation-scoring";
-import type { CaseOption, PublicSimulationContent, SessionSourceType } from "@shared/simulation-content";
+import type { CaseOption, MetricEffects, PublicSimulationContent, SessionSourceType } from "@shared/simulation-content";
+import { toCycleMeta, type CycleMeta } from "@shared/case-flow";
+import { publicOptionId } from "./option-id";
 
-interface SnapshotOption {
+export interface SnapshotOption {
   id: string;
   level: number;
   text: string;
   score: number;
   competencyScores: Record<string, number>;
+  /** Ниже — то, что нужно для ответа участнику. Нет у снимков, сделанных раньше. */
+  publicId?: string;
+  effects?: MetricEffects;
+  nextCycleId?: string | null;
+  nextDelaySeconds?: number | null;
 }
 
 export interface ChannelSelection {
@@ -38,15 +44,19 @@ export interface ChannelSetup {
   selectedChannelItemIds?: ChannelSelection;
 }
 
-interface SnapshotItem {
+export interface SnapshotItem {
   /** Варианты по циклам в том же порядке, в каком их нумерует движок участника. */
   cycles: SnapshotOption[][];
   /** Есть обратная ссылка на цикл — участник может законно пройти его повторно. */
   repeatable: boolean;
+  cycleMeta?: CycleMeta[];
 }
 
 export interface ScoringSnapshot {
-  version: 1;
+  /** 2 — решения принимает только /decide */
+  version: 1 | 2;
+  /** Участник видит варианты перемешанными: результаты до и после несопоставимы по порядку. */
+  optionOrder?: "shuffled-v1";
   difficulty: SimulationDifficulty;
   settings: SimulationScoringSettings;
   items: Record<string, SnapshotItem>;
@@ -54,6 +64,8 @@ export interface ScoringSnapshot {
   selectedChannelItemIds?: ChannelSelection;
   /** Результат сохранён без списка решений и досчитывается по приходящим ответам. */
   resultFromAnswers?: boolean;
+  /** Смену восстанавливали: в очередь попали все неотвеченные этапы, достижимость не проверяется. */
+  openCycles?: boolean;
 }
 
 export interface DecisionRef {
@@ -69,8 +81,12 @@ export interface DecisionRef {
 /** Предел повторов одного цикла в кейсе с обратной ссылкой. */
 const MAX_CYCLE_VISITS = 10;
 
-const snapshotOption = (option: CaseOption): SnapshotOption => ({
+const snapshotOption = (sourceType: SessionSourceType, contentId: string) => (option: CaseOption): SnapshotOption => ({
   id: option.id,
+  publicId: publicOptionId(sourceType, contentId, option.id),
+  effects: option.effects,
+  nextCycleId: option.nextCycleId || null,
+  nextDelaySeconds: option.nextDelaySeconds ?? null,
   level: option.level,
   text: option.text,
   score: option.score,
@@ -89,7 +105,9 @@ export function buildScoringSnapshot(
     if (!selectedCaseIds.includes(caseItem.id)) continue;
     items[`main_case:${caseItem.id}`] = {
       cycles: caseItem.cycles.map((cycle) =>
-        cycle.options.filter((option) => (option.status || "active") === "active").map(snapshotOption)),
+        cycle.options.filter((option) => (option.status || "active") === "active")
+          .map(snapshotOption("main_case", caseItem.id))),
+      cycleMeta: caseItem.cycles.map(toCycleMeta),
       repeatable: caseItem.cycles.some((cycle, index) => cycle.options.some((option) => {
         const target = caseItem.cycles.findIndex((item) => item.id === option.nextCycleId);
         return target >= 0 && target <= index;
@@ -108,12 +126,14 @@ export function buildScoringSnapshot(
     const selected = selectedChannelItemIds?.[sourceType] || [];
     for (const item of list) {
       if (selected.length > 0 && !selected.includes(item.id)) continue;
-      items[`${sourceType}:${item.id}`] = { cycles: [item.options.map(snapshotOption)], repeatable: false };
+      items[`${sourceType}:${item.id}`] = { cycles: [item.options.map(snapshotOption(sourceType, item.id))], repeatable: false };
     }
   }
 
   return {
-    version: 1,
+    version: 2,
+    optionOrder: "shuffled-v1",
+    resultFromAnswers: true,
     difficulty,
     settings: {
       caseWeights: content.settings?.caseWeights || {},
@@ -206,6 +226,7 @@ export function decisionsFromAnswers(answers: Array<{
   optionText: string;
   timestamp: string;
   detailsJson: string;
+  decisionKey?: string | null;
 }>): DecisionRef[] {
   return answers.map((answer) => {
     const details = JSON.parse(answer.detailsJson || "{}");
@@ -215,7 +236,8 @@ export function decisionsFromAnswers(answers: Array<{
       cycle: answer.cycle,
       optionId: details.optionId,
       optionText: answer.optionText,
-      timestamp: answer.timestamp,
+      // У решения через /decide заход различает ключ: два захода могут попасть в одну миллисекунду.
+      timestamp: answer.decisionKey || answer.timestamp,
       timer: details.timer,
     };
   });

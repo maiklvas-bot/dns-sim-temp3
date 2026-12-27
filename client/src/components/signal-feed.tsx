@@ -18,7 +18,7 @@ import DeadlineChip from "./deadline-chip";
 type Tab = "signals" | "email" | "messenger" | "video";
 
 export default function SignalFeed() {
-  const { state, dispatch } = useSimulation();
+  const { state, dispatch, submitDecision } = useSimulation();
   const { activeSignals, currentSignalId } = state;
   const [activeTab, setActiveTab] = useState<Tab>("signals");
 
@@ -267,7 +267,7 @@ export default function SignalFeed() {
           <EmailInbox
             arrivedEmails={state.arrivedEmailIds}
             answeredEmailIds={state.answeredEmailIds}
-            onAnswer={(emailId, option) => dispatch({ type: "ANSWER_EMAIL", payload: { emailId, option } })}
+            onAnswer={(contentId, option) => submitDecision({ sourceType: "email", contentId, option })}
           />
         )}
 
@@ -276,7 +276,7 @@ export default function SignalFeed() {
           <TerKogram
             arrivedMessages={state.arrivedMessengerIds}
             answeredMessageIds={state.answeredMessengerIds}
-            onAnswer={(msgId, option) => dispatch({ type: "ANSWER_MESSENGER", payload: { msgId, option } })}
+            onAnswer={(contentId, option) => submitDecision({ sourceType: "messenger", contentId, option })}
           />
         )}
 
@@ -285,7 +285,7 @@ export default function SignalFeed() {
           <VideoMessages
             arrivedVideos={state.arrivedVideoIds}
             answeredVideoIds={state.answeredVideoIds}
-            onAnswer={(videoId, option) => dispatch({ type: "ANSWER_VIDEO", payload: { videoId, option } })}
+            onAnswer={(contentId, option) => submitDecision({ sourceType: "video", contentId, option })}
           />
         )}
       </div>

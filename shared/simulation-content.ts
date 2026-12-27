@@ -409,3 +409,61 @@ export interface SimulationSettingsSnapshot {
    */
   debriefMode?: "joint" | "solo";
 }
+
+/** Что участник сообщает о принятом решении. Баллы и эффекты сервер берёт из снимка смены. */
+export interface DecideRequest {
+  sourceType: SessionSourceType;
+  contentId: string;
+  cycle: number;
+  /** Номер повторного захода в этап кейса с обратной ссылкой, с нуля. */
+  visit: number;
+  optionId: string;
+  caseTitle: string;
+  simTime: string;
+  details: {
+    channelLabel: string;
+    responsibility: string;
+    zoneLabel: string;
+    timer: TimerSnapshot | null;
+  };
+}
+
+/** Что участник узнаёт о своём решении после ответа. */
+export interface DecideResponse {
+  optionId: string;
+  optionText: string;
+  level: number;
+  baseScore: number;
+  score: number;
+  timerPenalty: number;
+  effects: MetricEffects;
+  competencyScores: Record<string, number>;
+  nextCycleIndex: number | null;
+  nextDelaySeconds: number | null;
+  timer: TimerSnapshot | null;
+  timestamp: string;
+  simTime: string;
+  replayed?: boolean;
+}
+
+/** Вариант, как его видит участник до ответа: без баллов, эффектов и перехода. */
+export interface RuntimeOption {
+  id: string;
+  text: string;
+  status?: CaseOption["status"];
+}
+
+export type RuntimeCaseCycle = Omit<CaseCycle, "options"> & { options: RuntimeOption[] };
+export type RuntimeSimCase = Omit<SimCase, "cycles"> & { cycles: RuntimeCaseCycle[] };
+export type RuntimeEmailCase = Omit<EmailCase, "options"> & { options: RuntimeOption[] };
+export type RuntimeMessengerCase = Omit<MessengerCase, "options"> & { options: RuntimeOption[] };
+export type RuntimeVideoCase = Omit<VideoCase, "options"> & { options: RuntimeOption[] };
+
+/** Контент в движке участника. */
+export type RuntimeSimulationContent =
+  Omit<PublicSimulationContent, "cases" | "emailCases" | "messengerCases" | "videoCases"> & {
+    cases: RuntimeSimCase[];
+    emailCases: RuntimeEmailCase[];
+    messengerCases: RuntimeMessengerCase[];
+    videoCases: RuntimeVideoCase[];
+  };

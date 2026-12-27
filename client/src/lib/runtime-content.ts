@@ -1,6 +1,6 @@
-import type { PublicMediaAsset, PublicSimulationContent } from "@shared/simulation-content";
+import type { PublicMediaAsset, RuntimeSimulationContent } from "@shared/simulation-content";
 
-export const EMPTY_SIMULATION_CONTENT: PublicSimulationContent = {
+export const EMPTY_SIMULATION_CONTENT: RuntimeSimulationContent = {
   competencies: [],
   cases: [],
   emailCases: [],
@@ -10,7 +10,7 @@ export const EMPTY_SIMULATION_CONTENT: PublicSimulationContent = {
   assets: [],
 };
 
-let simulationContentSnapshot: PublicSimulationContent = EMPTY_SIMULATION_CONTENT;
+let simulationContentSnapshot: RuntimeSimulationContent = EMPTY_SIMULATION_CONTENT;
 let simulationSettingsSnapshot: Record<string, unknown> | null = null;
 
 export const SIMULATION_BRIEFING_VIDEO_PLACEHOLDER = "{{instructionVideoBlock}}";
@@ -176,12 +176,12 @@ function buildSimulationBriefingVideoBlock(videoUrl: string) {
   </div>`;
 }
 
-export function setSimulationContentSnapshot(content: PublicSimulationContent, settings?: Record<string, unknown> | null) {
+export function setSimulationContentSnapshot(content: RuntimeSimulationContent, settings?: Record<string, unknown> | null) {
   simulationContentSnapshot = content;
   simulationSettingsSnapshot = settings || null;
 }
 
-export function getSimulationContentSnapshot(): PublicSimulationContent {
+export function getSimulationContentSnapshot(): RuntimeSimulationContent {
   return simulationContentSnapshot;
 }
 
