@@ -581,7 +581,7 @@ function limitedPdfRecord<T extends z.ZodTypeAny>(valueSchema: T, maxKeys: numbe
 const pdfDecisionSchema = z.object({
   caseTitle: pdfSafeText(400).optional().default(""),
   cycle: z.number().int().min(0).max(1000).optional(),
-  optionText: pdfSafeText(3000).optional().default(""),
+  optionText: pdfSafeText(5_000).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
   competencyScores: limitedPdfRecord(pdfCompetencyScoreSchema, 60).optional().default({}),
@@ -609,7 +609,7 @@ const pdfImpactfulDecisionSchema = z.object({
   caseTitle: pdfSafeText(400).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
-  optionText: pdfSafeText(3000).optional().default(""),
+  optionText: pdfSafeText(5_000).optional().default(""),
   taskType: pdfSafeText(120).optional().default(""),
   impactMagnitude: pdfNumberSchema.optional().default(0),
 }).strict();

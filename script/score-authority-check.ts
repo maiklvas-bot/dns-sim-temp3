@@ -273,10 +273,10 @@ const FORGED = { totalScore: 100, averageScore: 5, competencyAverages: { plannin
  * Схема экспорта и сам генератор. Маршрут /api/export-pdf здесь не вызывается:
  * на dev-сервере (ESM) он падает на __dirname, рабочая сборка — cjs.
  */
-async function buildPdf(decision: Record<string, unknown>) {
+async function buildPdf(decision: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const { pdfExportSchema } = await import("../server/middleware/validation");
   const { generatePdfBuffer } = await import("../server/pdf-export");
-  const payload = pdfExportSchema.parse({ participantName: "Участник", decisions: [decision] });
+  const payload = pdfExportSchema.parse({ participantName: "Участник", decisions: [decision], ...extra });
   return generatePdfBuffer(payload, path.resolve("server/generate_pdf.py"));
 }
 
@@ -814,6 +814,17 @@ async function main() {
       for (const status of ["network", 401, 403, 408, 429, 500, 503] as const) {
         assert.deepEqual(await runQueue([200, status, 200]),
           { attempted: [0, 1], persisted: 1, failed: true, warnings: 0 }, String(status));
+      }
+    });
+
+    await check("PDF строится с вариантом в 5000 знаков", async () => {
+      for (const optionText of ["я".repeat(5_000), "слово ".repeat(834).slice(0, 5_000)]) {
+        const pdf = await buildPdf(
+          { caseTitle: "Кейс", optionText },
+          { impactfulDecisions: [{ caseTitle: "Кейс", optionText }] },
+        );
+        assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+        assert.ok(pdf.subarray(-1024).toString().includes("%%EOF"));
       }
     });
   } finally {
