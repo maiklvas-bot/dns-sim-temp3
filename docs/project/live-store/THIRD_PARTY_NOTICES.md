@@ -23,7 +23,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Источник: https://github.com/microsoft/Microsoft-Rocketbox, коммит 0943055db6ec570bcef9f2c8b41c9e5467c808f9. Изменения: сетка упрощена, текстуры уменьшены, рубашки сотрудников перекрашены.
+Источник: https://github.com/microsoft/Microsoft-Rocketbox, коммит 0943055db6ec570bcef9f2c8b41c9e5467c808f9. Изменения: сетка упрощена, текстуры уменьшены, верх сотрудников перекрашен в оранжевый и чёрный, воротник поло дорисован на двух тканях модели без воротника, «DNS» и бейджи нанесены кодом. Из тех же моделей сделан персонаж видеообращения (`proba/a/v/boss.mp4`) и его изображение в обучающих роликах: одежда перекрашена, голова взята из другой модели.
 
 ## three.js 0.169.0: MIT, https://github.com/mrdoob/three.js
 
@@ -104,6 +104,9 @@ SOFTWARE.
 ## Голоса
 - Вводная: Piper, голос ru_RU-denis-medium, набор данных CC0 (OHF-Voice/voice-datasets), высота изменена.
 - Гул зала (`proba/a/snd/hall.mp3`): синтезирован из речи Piper ru_RU-denis-medium (CC0) скриптом `src/audio/hall.py`.
+- Реплики `proba/a/snd/v-call.mp3`, `v-artem.mp3`, `v-artem2.mp3`, `v-nastya.mp3`: синтезированы Qwen3-TTS 1.7B (Qwen, Apache-2.0, https://github.com/QwenLM/Qwen3-TTS). Голос взят по записям владельца проекта. Скрипты: `src/audio/lines.py`, `go.py`.
+- `proba/a/snd/v-peak.mp3`: запись владельца проекта, не синтез.
+- Голос директора в `proba/a/v/boss.mp4`: из прежнего ролика владельца проекта, не синтез.
 - Недовольный покупатель: Chatterbox Multilingual (Resemble AI), MIT. Образец тембра синтезирован голосом ru_RU-dmitri-medium (CC0). Голос живого человека не копировался, встроенный водяной знак генератора не отключался.
 
 ## Материалы из этого же репозитория
@@ -114,14 +117,15 @@ SOFTWARE.
 |---|---|---|
 | `r4.ttf`, `r7.ttf`, `r9.ttf` | `client/public/fonts/DNS RotondaC.ttf`, `DNS RotondaC-Bold.ttf`, `DNS RotondaC-Black.ttf` | байт в байт |
 | `email.jpg`, `messenger.jpg`, `store_floor.jpg`, `warehouse.jpg` | `attached_assets/optimized/signal_*.jpg` с тем же именем после `signal_` | байт в байт |
-| `boss.jpg`, `dir.jpg` | `attached_assets/signal_boss.png` | кадры |
+| `boss.jpg`, `dir.jpg` | `attached_assets/signal_boss.png` | кадры; пиджак и рубашка перекрашены в чёрное поло |
 | `artem.jpg` | `attached_assets/signal_warehouse.png` | кадр |
 | `client.jpg` | `attached_assets/signal_client_complaint.png` | кадр |
 | `alien-*.png` | `client/src/assets/brand/heroes/dnstech_alien_*.png` | обрезаны поля, уменьшены |
 | `logo-dark.png`, `logo-light.png` | `client/src/assets/brand/logos/logo_dns_simcenter_dark.png`, `..._light.png` | обрезаны поля, уменьшены |
-| `snd/ring.mp3` | `attached_assets/audio_ringtone.mp3` | перекодирован, звук совпадает |
-| `snd/chat.mp3` | `attached_assets/audio_messenger.mp3` | перекодирован, звук совпадает |
-| `snd/note.mp3` | `attached_assets/audio_notification.mp3` | перекодирован, звук совпадает |
+
+## Сигналы: происхождение не установлено
+
+`proba/a/snd/ring.mp3`, `vcall.mp3`, `note.mp3`, `chat.mp3`. В материалах, переданных вместе с пробой, источник и лицензия этих четырёх звуков не указаны, скрипта их сборки в `src/` нет. До встраивания в продукт это нужно выяснить или заменить звуки.
 
 ## Созданы для пробы
 
