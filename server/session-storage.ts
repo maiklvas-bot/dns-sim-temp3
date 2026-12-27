@@ -72,6 +72,11 @@ export class SessionStorage {
     return db.insert(sessionAnswers).values(input).returning().get();
   }
 
+  countSessionAnswers(sessionId: number) {
+    return db.select({ count: sql<number>`count(*)` }).from(sessionAnswers)
+      .where(eq(sessionAnswers.sessionId, sessionId)).get()!.count;
+  }
+
   addSessionMetrics(input: InsertSessionMetrics) {
     return db.insert(sessionMetrics).values(input).returning().get();
   }

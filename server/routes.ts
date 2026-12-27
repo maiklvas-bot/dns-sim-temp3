@@ -104,6 +104,7 @@ import {
   studentSyncSchema,
   upsertSessionResultSchema,
   validateBody,
+  MAX_SESSION_DECISIONS,
   validateParams,
   validateQuery,
 } from "./middleware/validation";
@@ -296,6 +297,9 @@ function buildRecoveredLiveSnapshot(sessionDetails: NonNullable<ReturnType<typeo
       sessionId: session.id,
       difficulty: session.difficulty,
       selectedCaseIds,
+      // В деталях сессии снимка нет — он не уходит наружу, читаем строку сессии.
+      selectedChannelItemIds: parseScoringSnapshot(sessionStorage.getSimulationSession(session.id)?.scoringSnapshotJson)
+        ?.selectedChannelItemIds,
       manualSelection: Boolean(session.manualSelection),
       repeatCases: false,
       timeLimit: Number(session.timeLimit || 60),
@@ -620,6 +624,7 @@ export async function registerRoutes(
         contentStorage.getPublicContent(true),
         body.difficulty || "medium",
         body.selectedCaseIds || [],
+        { enabledChannels: body.enabledChannels, selectedChannelItemIds: body.selectedChannelItemIds },
       );
       const session = sessionStorage.createSimulationSession({
         participantId: participant?.id || null,
@@ -1066,6 +1071,10 @@ export async function registerRoutes(
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof addSessionAnswerSchema>;
+      if (sessionStorage.countSessionAnswers(parseInt(id, 10)) >= MAX_SESSION_DECISIONS) {
+        res.status(409).json({ message: "Достигнут предел ответов на смену", code: "SESSION_ANSWER_LIMIT" });
+        return;
+      }
       const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
       const resolved = snapshot
         ? resolveDecision(snapshot, {
@@ -1289,6 +1298,7 @@ export async function registerRoutes(
         participantRole: "",
         difficulty: details.session.difficulty as any,
         selectedCaseIds: parseStoredJson<string[]>(details.session.selectedCaseIdsJson, []),
+        selectedChannelItemIds: snapshot.state.selectedChannelItemIds,
         manualSelection: Boolean(details.session.manualSelection),
         repeatCases: false,
         timeLimit: Number(details.session.timeLimit || 60),

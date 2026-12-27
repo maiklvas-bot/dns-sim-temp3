@@ -27,6 +27,17 @@ interface SnapshotOption {
   competencyScores: Record<string, number>;
 }
 
+export interface ChannelSelection {
+  email: string[];
+  messenger: string[];
+  video: string[];
+}
+
+export interface ChannelSetup {
+  enabledChannels?: { email?: boolean; messenger?: boolean; video?: boolean };
+  selectedChannelItemIds?: ChannelSelection;
+}
+
 interface SnapshotItem {
   /** Варианты по циклам в том же порядке, в каком их нумерует движок участника. */
   cycles: SnapshotOption[][];
@@ -39,6 +50,8 @@ export interface ScoringSnapshot {
   difficulty: SimulationDifficulty;
   settings: SimulationScoringSettings;
   items: Record<string, SnapshotItem>;
+  /** Нужен восстановлению live-смены: в самой сессии выбор элементов каналов не хранится. */
+  selectedChannelItemIds?: ChannelSelection;
   /** Результат сохранён без списка решений и досчитывается по приходящим ответам. */
   resultFromAnswers?: boolean;
 }
@@ -68,6 +81,7 @@ export function buildScoringSnapshot(
   content: PublicSimulationContent & { settings?: SimulationScoringSettings },
   difficulty: SimulationDifficulty,
   selectedCaseIds: string[],
+  { enabledChannels, selectedChannelItemIds }: ChannelSetup = {},
 ): ScoringSnapshot {
   const items: Record<string, SnapshotItem> = {};
 
@@ -89,7 +103,11 @@ export function buildScoringSnapshot(
     ["video", content.videoCases],
   ] as const;
   for (const [sourceType, list] of channels) {
+    // Как у движка участника: канал выключен только явным false, пустой список — все элементы.
+    if (enabledChannels?.[sourceType] === false) continue;
+    const selected = selectedChannelItemIds?.[sourceType] || [];
     for (const item of list) {
+      if (selected.length > 0 && !selected.includes(item.id)) continue;
       items[`${sourceType}:${item.id}`] = { cycles: [item.options.map(snapshotOption)], repeatable: false };
     }
   }
@@ -102,6 +120,7 @@ export function buildScoringSnapshot(
       timeInfluenceEnabled: Boolean(content.settings?.timeInfluenceEnabled),
     },
     items,
+    selectedChannelItemIds,
   };
 }
 

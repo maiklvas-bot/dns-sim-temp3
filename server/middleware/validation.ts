@@ -163,6 +163,17 @@ export const patchSessionSchema = z.object({
   status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
 });
 
+/** Больше не бывает у честной смены: по одному ответу на решение, решения человек принимает руками. */
+export const MAX_SESSION_DECISIONS = 2_000;
+
+/** Честные details — тексты кейса и таймер, единицы килобайт. */
+const MAX_ANSWER_JSON_LENGTH = 20_000;
+
+const boundedAnswerRecord = z.record(z.any()).refine(
+  (value) => JSON.stringify(value).length <= MAX_ANSWER_JSON_LENGTH,
+  "Слишком большой объект в ответе",
+);
+
 /**
  * Схема для добавления ответа в сессию.
  */
@@ -175,9 +186,9 @@ export const addSessionAnswerSchema = z.object({
   optionId: z.string().max(200).optional(),
   optionText: z.string().max(5_000).optional(),
   score: z.number().min(0).max(100).optional(),
-  rawEffects: z.record(z.any()).optional().default({}),
+  rawEffects: boundedAnswerRecord.optional().default({}),
   competencyScores: z.record(z.number().min(0).max(100)).optional().default({}),
-  details: z.record(z.any()).optional().default({}),
+  details: boundedAnswerRecord.optional().default({}),
   timestamp: z.string().datetime().optional(),
   simTime: z.string().max(50).optional().default(""),
 });
@@ -212,7 +223,8 @@ const resultDecisionSchema = z.object({
  * Схема для сохранения результата сессии.
  */
 export const upsertSessionResultSchema = z.object({
-  totalScore: z.number().min(0).max(100).optional().default(0),
+  // Сумма баллов решений, а не процент: у длинной смены больше 100. Предел — только от мусора.
+  totalScore: z.number().min(0).max(100_000).optional().default(0),
   averageScore: z.number().min(0).max(100).optional().default(0),
   competencyAverages: z.record(z.number().min(0).max(100)).optional().default({}),
   finalMetrics: z.record(z.any()).optional().default({}),
@@ -220,7 +232,7 @@ export const upsertSessionResultSchema = z.object({
   pauses: z.array(z.record(z.any())).optional().default([]),
   exportedAt: z.string().datetime().nullable().optional().default(null),
   /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
-  decisions: z.array(resultDecisionSchema).max(2_000).optional(),
+  decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
 });
 
 /**

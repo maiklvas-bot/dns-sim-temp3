@@ -103,7 +103,7 @@ async function seed() {
   contentStorage.saveCase(mainCase("M2") as never);
   // Кейс с обратной ссылкой: участник законно проходит цикл 1 дважды.
   contentStorage.saveCase(mainCase("LOOP", [{}, { 0: { nextCycleId: "LOOP-c1" } }]) as never);
-  for (let n = 1; n <= 4; n += 1) {
+  for (let n = 1; n <= 12; n += 1) {
     contentStorage.saveEmailCase({
       ...channelBase, id: `E${n}`, subject: "s", from: "f", department: "d", departmentColor: "#000000",
       preview: "p", body: "b", options: options(`E${n}`),
@@ -269,8 +269,12 @@ async function main() {
 
   const getContent = async () => (await call("GET", "/api/simulation-content")).body;
 
-  async function createSession(difficulty: Difficulty = "medium", selectedCaseIds = ["M1", "M2", "LOOP"]) {
-    const created = await call("POST", "/api/sessions", { participantName: "Участник", difficulty, selectedCaseIds });
+  async function createSession(
+    difficulty: Difficulty = "medium",
+    selectedCaseIds = ["M1", "M2", "LOOP"],
+    extra: Record<string, unknown> = {},
+  ) {
+    const created = await call("POST", "/api/sessions", { participantName: "Участник", difficulty, selectedCaseIds, ...extra });
     assert.equal(created.status, 200);
     const id = created.body.id as number;
     const auth = { "X-Simulation-Token": created.body.sessionToken as string };
@@ -492,6 +496,106 @@ async function main() {
       assertStored(session.id, played.expected);
     });
 
+    /** Тело результата с теми же полями и значениями, что шлёт клиент, — без подмен. */
+    const clientResult = (played: Played) => ({
+      ...played.expected,
+      finalMetrics: { customersInStore: 10, conversion: 40, nps: 4.1, teamMorale: 7, dailyRevenue: 100 },
+      timers: [],
+      pauses: [],
+      decisions: wireDecisions(played),
+    });
+
+    const longShift: Pick[] = [
+      ...["M1", "M2", "LOOP"].flatMap((contentId) => [1, 2].map((cycle) => (
+        { sourceType: "main_case" as const, contentId, cycle, pick: 2 }))),
+      ...Array.from({ length: 12 }, (_, n) => [
+        { sourceType: "email" as const, contentId: `E${n + 1}`, cycle: 1, pick: 2 },
+        { sourceType: "messenger" as const, contentId: `G${n + 1}`, cycle: 1, pick: 2 },
+        { sourceType: "video" as const, contentId: `V${n + 1}`, cycle: 1, pick: 2 },
+      ]).flat(),
+    ];
+
+    await check("честная длинная смена: итог больше 100 сохраняется, смена завершается", async () => {
+      const played = playClient(await getContent(), "medium", longShift);
+      assert.ok(played.expected.totalScore > 100, `итог клиента ${played.expected.totalScore}`);
+      const session = await createSession();
+      for (const d of played.decisions) assert.equal((await session.answer(answerBody(d))).status, 200);
+      const response = await session.putResult(clientResult(played));
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assertStored(session.id, played.expected);
+      const patched = await call("PATCH", `/api/sessions/${session.id}`, {
+        technicalStatus: "completed", completedAt: new Date().toISOString(),
+      }, session.auth);
+      assert.equal(patched.status, 200);
+      assert.equal(patched.body.technicalStatus, "completed");
+    });
+
+    await check("итог больше 100 принимается и у смены без снимка", async () => {
+      const session = await createSession();
+      sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = NULL WHERE id = ?").run(session.id);
+      const response = await session.putResult({ totalScore: 108, averageScore: 3.2 });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      assert.equal(stored(session.id).totalScore, 108);
+    });
+
+    await check("мусорный итог (миллиард) отклоняется", async () => {
+      const session = await createSession();
+      assert.equal((await session.putResult({ totalScore: 1_000_000_000, decisions: [] })).status, 400);
+    });
+
+    await check("экспорт XLSX принимает итог больше 100", async () => {
+      const session = await createSession();
+      const response = await fetch(`${baseUrl}/api/export-xlsx`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...session.auth },
+        body: JSON.stringify({ sessionId: session.id, sheets: [{ name: "Итог", rows: [["Итоговый балл", 210]] }] }),
+      });
+      assert.equal(response.status, 200);
+    });
+
+    const onePerChannel: Pick[] = [
+      { sourceType: "main_case", contentId: "M1", cycle: 1, pick: 2 },
+      { sourceType: "email", contentId: "E1", cycle: 1, pick: 2 },
+      { sourceType: "messenger", contentId: "G1", cycle: 1, pick: 2 },
+      { sourceType: "video", contentId: "V1", cycle: 1, pick: 2 },
+    ];
+
+    /** Смена с настройкой каналов: ответ по всем каналам, в балл идут только перечисленные в `counted`. */
+    async function assertChannels(extra: Record<string, unknown>, picks: Pick[], counted: Pick[]) {
+      const content = await getContent();
+      const session = await createSession("medium", ["M1"], extra);
+      const response = await session.putResult({ ...FORGED, decisions: wireDecisions(playClient(content, "medium", picks)) });
+      assert.equal(response.status, 200);
+      assertStored(
+        session.id,
+        playClient(content, "medium", counted).expected,
+        counted.length === picks.length ? "server" : "unverified",
+      );
+    }
+
+    await check("выключенный канал не попадает в снимок", async () => {
+      await assertChannels(
+        { enabledChannels: { audio: true, email: false, messenger: true, video: false } },
+        onePerChannel,
+        [onePerChannel[0], onePerChannel[2]],
+      );
+    });
+
+    await check("пустой enabledChannels и отсутствующий ключ — канал включён", async () => {
+      await assertChannels({}, onePerChannel, onePerChannel);
+      await assertChannels({ enabledChannels: {} }, onePerChannel, onePerChannel);
+      await assertChannels({ enabledChannels: { email: true } }, onePerChannel, onePerChannel);
+    });
+
+    await check("невыбранный элемент канала не попадает в снимок, пустой список — все", async () => {
+      const second: Pick = { sourceType: "email", contentId: "E2", cycle: 1, pick: 2 };
+      await assertChannels(
+        { selectedChannelItemIds: { email: ["E1"], messenger: [], video: [] } },
+        [...onePerChannel, second],
+        onePerChannel,
+      );
+    });
+
     const login = await call("POST", "/api/staff/login", { role: "admin", ...STAFF });
     assert.equal(login.status, 200);
     const staffHeaders = { Cookie: login.response.headers.get("set-cookie")!.split(";")[0] };
@@ -532,6 +636,43 @@ async function main() {
       assert.ok(!("scoringSnapshotJson" in patched.body));
       const staffRead = await call("GET", `/api/staff/results/${session.id}`, undefined, staffHeaders);
       assert.ok(!("scoringSnapshotJson" in staffRead.body.session));
+    });
+
+    await check("восстановленная live-смена получает тот же набор элементов каналов", async () => {
+      const selectedChannelItemIds = { email: ["E1"], messenger: ["G2"], video: [] };
+      const session = await createSession("medium", ["M1"], { selectedChannelItemIds });
+      const recovered = await call("POST", `/api/live-sessions/recover/${session.id}`, {}, {
+        ...staffHeaders, "X-CSRF-Token": login.body.csrfToken,
+      });
+      assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+      assert.deepEqual(recovered.body.snapshot.state.selectedChannelItemIds, selectedChannelItemIds);
+      assert.deepEqual(recovered.body.config.selectedChannelItemIds, selectedChannelItemIds);
+    });
+
+    await check("details и rawEffects ответа: большой честный проходит, мусорный отклоняется", async () => {
+      const [d] = playClient(baseContent, "medium", [basePicks[0]]).decisions;
+      const session = await createSession();
+      const long = "я".repeat(300);
+      const honest = { timer: d.timer, channelLabel: long, responsibility: long, zoneLabel: long, title: long };
+      assert.equal((await session.answer(answerBody(d, { details: honest }))).status, 200);
+      for (const extra of [{ details: { junk: "x".repeat(25_000) } }, { rawEffects: { junk: "x".repeat(25_000) } }]) {
+        assert.equal((await session.answer(answerBody(d, extra))).status, 400, Object.keys(extra)[0]);
+      }
+    });
+
+    await check("число ответов на смену ограничено: 2000-й проходит, 2001-й отклоняется", async () => {
+      const [d] = playClient(baseContent, "medium", [basePicks[0]]).decisions;
+      const session = await createSession();
+      sqlite.prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
+         INSERT INTO session_answers
+           (session_id, source_type, content_id, case_title, option_level, option_text, score, timestamp, sim_time)
+         SELECT ?, 'main_case', 'M1', 'M1', 1, 't', 1, '2026-01-01T00:00:00.000Z', '10:00' FROM n`,
+      ).run(session.id);
+      assert.equal((await session.answer(answerBody(d))).status, 200);
+      const over = await session.answer(answerBody(d));
+      assert.equal(over.status, 409);
+      assert.equal(over.body.code, "SESSION_ANSWER_LIMIT");
     });
 
     await check("публичный контент без входа не отдаёт методические поля", async () => {
