@@ -223,6 +223,9 @@ export function buildReportFromSessionDetails(
     zoneLabel: answer.details?.zoneLabel || "",
   }));
   const persistedCompetencySource = detail?.result?.competencyAverages || {};
+  // Итог, посчитанный сервером, показывается как сохранён, в том числе нулевой.
+  // У старых записей (null / unverified) ноль означает «не считали», и отчёт досчитывает по ответам.
+  const isServerScore = detail?.result?.scoreSource === "server";
   const hasPersistedCompetencies = Object.values(persistedCompetencySource).some((value: any) => Number(value) > 0);
   const scoringDifficulty = ["easy", "medium", "hard"].includes(session.difficulty)
     ? session.difficulty as "easy" | "medium" | "hard"
@@ -232,7 +235,7 @@ export function buildReportFromSessionDetails(
     difficulty: scoringDifficulty,
     settings: runtimeSettings,
   });
-  const competencySource = hasPersistedCompetencies
+  const competencySource = isServerScore || hasPersistedCompetencies
     ? persistedCompetencySource
     : fallbackSummary.competencyAverages;
   const competencyRows = buildCompetencyRows(competencySource);
@@ -242,7 +245,9 @@ export function buildReportFromSessionDetails(
   const totalMinutes = startedAtMs && completedAtMs ? Math.max(0, Math.round((completedAtMs - startedAtMs) / 60000)) : Number(session.timeLimit || 0);
   const pauseEntries = (detail?.result?.pauses || []).filter((pause: any) => Number(pause.durationSeconds || 0) > 0);
   const totalPauseSeconds = pauseEntries.reduce((sum: number, pause: any) => sum + Number(pause.durationSeconds || 0), 0);
-  const averageScore = Number(detail?.result?.averageScore || 0) || fallbackSummary.averageScore;
+  const resolveScore = (stored: unknown, fallback: number) =>
+    isServerScore ? Number(stored || 0) : Number(stored || 0) || fallback;
+  const averageScore = resolveScore(detail?.result?.averageScore, fallbackSummary.averageScore);
 
   return {
     participantName: session.participantName || "Участник",
@@ -251,7 +256,7 @@ export function buildReportFromSessionDetails(
     isTestMode: Boolean(session.isTestMode),
     decisions,
     totalDecisions: decisions.length,
-    totalScore: Number(detail?.result?.totalScore || 0) || fallbackSummary.totalScore,
+    totalScore: resolveScore(detail?.result?.totalScore, fallbackSummary.totalScore),
     avgScore: averageScore,
     totalMinutes,
     pauseEntries,

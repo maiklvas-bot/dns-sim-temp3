@@ -23,6 +23,7 @@ import {
   savePersistedResult,
   updatePersistedSession,
 } from "./persistence/session-sync-client";
+import { sendPendingAnswers } from "./persistence/answer-queue";
 import {
   buildConfiguredDeadline,
   extractScenarioDeadline,
@@ -2843,38 +2844,43 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
     (async () => {
       try {
-        for (let index = persistedAnswerCountRef.current; index < state.decisions.length; index += 1) {
-          const decision = state.decisions[index];
-          const details: SessionAnswerDetails = {
-            channelLabel: decision.taskType,
-            responsibility: decision.responsibility,
-            zoneLabel: decision.zoneLabel,
-            timer: decision.timer,
-            baseScore: decision.baseScore,
-            timerPenalty: decision.timerPenalty,
-            overdue: decision.timer?.wasOverdue || false,
-          };
-          await appendPersistedAnswer(sessionId, {
-            sourceType: decision.sourceType,
-            contentId: decision.caseId,
-            caseTitle: decision.caseTitle,
-            cycle: decision.cycle,
-            optionLevel: decision.optionLevel,
-            optionId: decision.optionId,
-            optionText: decision.optionText,
-            score: decision.score,
-            rawEffects: decision.rawEffects,
-            competencyScores: decision.competencyScores,
-            timestamp: decision.timestamp,
-            simTime: decision.simTime,
-            details,
-          } satisfies SessionAnswerPayload);
-
-          persistedAnswerCountRef.current = index + 1;
-          flushPersistedDraft();
-          if (isCancelled) {
-            return;
-          }
+        const finished = await sendPendingAnswers(
+          state.decisions,
+          persistedAnswerCountRef.current,
+          (decision) => {
+            const details: SessionAnswerDetails = {
+              channelLabel: decision.taskType,
+              responsibility: decision.responsibility,
+              zoneLabel: decision.zoneLabel,
+              timer: decision.timer,
+              baseScore: decision.baseScore,
+              timerPenalty: decision.timerPenalty,
+              overdue: decision.timer?.wasOverdue || false,
+            };
+            return appendPersistedAnswer(sessionId, {
+              sourceType: decision.sourceType,
+              contentId: decision.caseId,
+              caseTitle: decision.caseTitle,
+              cycle: decision.cycle,
+              optionLevel: decision.optionLevel,
+              optionId: decision.optionId,
+              optionText: decision.optionText,
+              score: decision.score,
+              rawEffects: decision.rawEffects,
+              competencyScores: decision.competencyScores,
+              timestamp: decision.timestamp,
+              simTime: decision.simTime,
+              details,
+            } satisfies SessionAnswerPayload);
+          },
+          (nextIndex) => {
+            persistedAnswerCountRef.current = nextIndex;
+            flushPersistedDraft();
+            return !isCancelled;
+          },
+        );
+        if (!finished) {
+          return;
         }
 
         if (persistedMetricCountRef.current < state.decisions.length && state.decisions.length > 0) {

@@ -16,6 +16,14 @@ import {
   calculateSimulationScoreSummary,
   type CompetencyTotals,
 } from "../shared/simulation-scoring";
+import nodemailer from "nodemailer";
+import * as React from "react";
+import { sendPendingAnswers } from "../client/src/features/simulation-engine/persistence/answer-queue";
+import { apiRequest } from "@/lib/queryClient";
+import { buildReportFromSessionDetails } from "@/lib/report-data";
+
+// В report-data есть разметка значков, а tsx компилирует JSX по классической схеме.
+(globalThis as any).React = React;
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "dns-score-authority-"));
 process.env.SQLITE_PATH = path.join(tempDir, "score.db");
@@ -261,6 +269,17 @@ const wireDecisions = (played: Played) => played.decisions.map((d) => ({
 }));
 
 const FORGED = { totalScore: 100, averageScore: 5, competencyAverages: { planning: 5 } };
+
+/**
+ * Схема экспорта и сам генератор. Маршрут /api/export-pdf здесь не вызывается:
+ * на dev-сервере (ESM) он падает на __dirname, рабочая сборка — cjs.
+ */
+async function buildPdf(decision: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const { pdfExportSchema } = await import("../server/middleware/validation");
+  const { generatePdfBuffer } = await import("../server/pdf-export");
+  const payload = pdfExportSchema.parse({ participantName: "Участник", decisions: [decision], ...extra });
+  return generatePdfBuffer(payload, path.resolve("server/generate_pdf.py"));
+}
 
 async function main() {
   const { sqlite, contentStorage } = await seed();
@@ -649,6 +668,42 @@ async function main() {
       assert.deepEqual(recovered.body.config.selectedChannelItemIds, selectedChannelItemIds);
     });
 
+    /** Все ключи объекта на любой глубине, включая JSON, лежащий строкой. */
+    const deepKeys = (value: unknown, keys = new Set<string>()) => {
+      // Журнал пишет «[REDACTED]» на месте секретов — это не JSON.
+      if (typeof value === "string" && /^[[{]/.test(value) && value !== "[REDACTED]") {
+        deepKeys(JSON.parse(value), keys);
+      } else if (value && typeof value === "object") {
+        for (const [key, nested] of Object.entries(value)) {
+          keys.add(key);
+          deepKeys(nested, keys);
+        }
+      }
+      return keys;
+    };
+    const assertNoSnapshot = (value: unknown, where: string) => {
+      const keys = deepKeys(value);
+      for (const key of ["scoringSnapshotJson", "items"]) assert.ok(!keys.has(key), `${where}: ${key}`);
+    };
+
+    await check("после восстановления снимка нет ни в ответе join, ни в журнале аудита", async () => {
+      const session = await createSession("medium", ["M1"]);
+      const recovered = await call("POST", `/api/live-sessions/recover/${session.id}`, {}, {
+        ...staffHeaders, "X-CSRF-Token": login.body.csrfToken,
+      });
+      assert.equal(recovered.status, 200, JSON.stringify(recovered.body));
+      const joined = await call("POST", "/api/live-sessions/join", { accessCode: recovered.body.config.accessCode });
+      assert.equal(joined.status, 200, JSON.stringify(joined.body));
+      assert.ok(joined.body.snapshot, "join вернул восстановленное состояние");
+      assertNoSnapshot(joined.body, "join");
+
+      const rows = sqlite.prepare("SELECT action, before_json, after_json, metadata_json FROM audit_logs").all() as any[];
+      for (const action of ["simulation_session_created", "simulation_session_updated", "live_session_recovered"]) {
+        assert.ok(rows.some((row) => row.action === action), `в журнале нет ${action}`);
+      }
+      for (const row of rows) assertNoSnapshot(row, `аудит ${row.action}`);
+    });
+
     await check("details и rawEffects ответа: большой честный проходит, мусорный отклоняется", async () => {
       const [d] = playClient(baseContent, "medium", [basePicks[0]]).decisions;
       const session = await createSession();
@@ -692,6 +747,157 @@ async function main() {
       const m1 = staff.cases.find((item: any) => item.id === "M1");
       assert.equal(m1.hiddenCause, "СЕКРЕТ: скрытая причина");
       assert.equal(m1.cycles[0].options[0].comment, "СЕКРЕТ: комментарий методиста");
+    });
+
+    await check("статус interrupted принимается в PATCH и в фильтре результатов", async () => {
+      for (const field of ["technicalStatus", "status"]) {
+        const session = await createSession();
+        const patched = await call("PATCH", `/api/sessions/${session.id}`, {
+          [field]: "interrupted", completedAt: new Date().toISOString(),
+        }, session.auth);
+        assert.equal(patched.status, 200, JSON.stringify(patched.body));
+        assert.equal(patched.body.technicalStatus, "interrupted");
+        const list = await call("GET", "/api/staff/results?status=interrupted", undefined, staffHeaders);
+        assert.equal(list.status, 200, JSON.stringify(list.body));
+        assert.ok(list.body.some((row: any) => row.id === session.id && row.technicalStatus === "interrupted"));
+      }
+    });
+
+    await check("завершённая смена не становится прерванной", async () => {
+      const session = await createSession();
+      const completedAt = "2026-01-01T10:00:00.000Z";
+      await call("PATCH", `/api/sessions/${session.id}`, { technicalStatus: "completed", completedAt }, session.auth);
+      const late = await call("PATCH", `/api/sessions/${session.id}`, {
+        technicalStatus: "interrupted", completedAt: new Date().toISOString(),
+      }, session.auth);
+      assert.equal(late.status, 200, JSON.stringify(late.body));
+      assert.equal(late.body.technicalStatus, "completed");
+      assert.equal(late.body.completedAt, completedAt);
+    });
+
+    /** Отчёт по записи: ответы с ненулевыми баллами, а в итоге сохранён ноль. */
+    const reportWithZeroResult = (scoreSource: string | null) => buildReportFromSessionDetails({
+      session: { id: 1, difficulty: "medium" },
+      answers: playClient(baseContent, "medium", basePicks).decisions,
+      result: { totalScore: 0, averageScore: 0, competencyAverages: {}, scoreSource },
+    }, baseContent.settings);
+
+    await check("отчёт показывает сохранённый сервером нулевой итог, а не пересчёт по ответам", async () => {
+      const report = reportWithZeroResult("server");
+      assert.equal(report.totalScore, 0);
+      assert.equal(report.avgScore, 0);
+      assert.equal(report.overallAvg, 0);
+      assert.ok(Object.values(report.compScoresMap).every((value) => value === 0));
+    });
+
+    await check("старые записи отчёт досчитывает по ответам, как раньше", async () => {
+      for (const source of [null, "unverified"]) {
+        const report = reportWithZeroResult(source);
+        assert.deepEqual([report.totalScore, report.avgScore], [4, 2], String(source));
+      }
+    });
+
+    await check("название письма в 300 знаков с префиксом принимается в ответе и экспорте PDF", async () => {
+      const [d] = playClient(baseContent, "medium", [basePicks[1]]).decisions;
+      const session = await createSession();
+      const caseTitle = `Письмо: ${"т".repeat(300)}`;
+      const answer = await session.answer(answerBody(d, { caseTitle }));
+      assert.equal(answer.status, 200, JSON.stringify(answer.body));
+      const pdf = await buildPdf({ caseTitle, optionText: "вариант" });
+      assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+      assert.equal((await session.answer(answerBody(d, { caseTitle: "т".repeat(401) }))).status, 400);
+    });
+
+    /** Очередь клиента с настоящим apiRequest; сервер на каждый ответ отдаёт заданный статус. */
+    async function runQueue(statuses: Array<number | "network">) {
+      const realFetch = globalThis.fetch;
+      const attempted: number[] = [];
+      let persisted = 0;
+      globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+        const index = JSON.parse(String(init?.body)).index as number;
+        attempted.push(index);
+        const status = statuses[index];
+        if (status === "network") throw new TypeError("fetch failed");
+        return new Response(JSON.stringify({ message: "x" }), { status });
+      }) as typeof fetch;
+      const warn = console.warn;
+      let warnings = 0;
+      console.warn = () => { warnings += 1; };
+      let failed = false;
+      try {
+        await sendPendingAnswers(
+          statuses.map((_, index) => ({ index })),
+          0,
+          (answer) => apiRequest("POST", "/api/sessions/1/answers", answer),
+          (nextIndex) => { persisted = nextIndex; return true; },
+        );
+      } catch {
+        failed = true;
+      } finally {
+        globalThis.fetch = realFetch;
+        console.warn = warn;
+      }
+      return { attempted, persisted, failed, warnings };
+    }
+
+    await check("отклонённый сервером ответ не останавливает отправку следующих", async () => {
+      for (const status of [400, 404, 409]) {
+        assert.deepEqual(await runQueue([200, status, 200]),
+          { attempted: [0, 1, 2], persisted: 3, failed: false, warnings: 1 }, String(status));
+      }
+    });
+
+    await check("при сетевой ошибке и временном отказе ответ остаётся в очереди", async () => {
+      for (const status of ["network", 401, 403, 408, 429, 500, 503] as const) {
+        assert.deepEqual(await runQueue([200, status, 200]),
+          { attempted: [0, 1], persisted: 1, failed: true, warnings: 0 }, String(status));
+      }
+    });
+
+    await check("PDF строится с вариантом в 5000 знаков", async () => {
+      for (const optionText of ["я".repeat(5_000), "слово ".repeat(834).slice(0, 5_000)]) {
+        const pdf = await buildPdf(
+          { caseTitle: "Кейс", optionText },
+          { impactfulDecisions: [{ caseTitle: "Кейс", optionText }] },
+        );
+        assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+        assert.ok(pdf.subarray(-1024).toString().includes("%%EOF"));
+      }
+    });
+
+    await check("replyTo ставится только для одиночного корректного адреса, письмо не отправляется", async () => {
+      const sent: any[] = [];
+      const realCreate = nodemailer.createTransport;
+      const saved = { host: process.env.FEEDBACK_SMTP_HOST, from: process.env.FEEDBACK_FROM };
+      (nodemailer as any).createTransport = () => ({ sendMail: async (mail: unknown) => { sent.push(mail); } });
+      process.env.FEEDBACK_SMTP_HOST = "smtp.invalid";
+      process.env.FEEDBACK_FROM = "sim@example.invalid";
+      try {
+        const { sendFeedbackMail } = await import("../server/mail");
+        const deliver = async (contact: string) => {
+          await sendFeedbackMail({ category: "c", message: "сообщение", contact });
+          return sent[sent.length - 1];
+        };
+        assert.equal((await deliver("  Ivan.Petrov+sim@dns-shop.ru ")).replyTo, "Ivan.Petrov+sim@dns-shop.ru");
+        for (const contact of [
+          "a@example.com, b@example.com",
+          "a@example.com;b@example.com",
+          "Имя <a@example.com>",
+          "группа: a@example.com, b@example.com;",
+          "a@example.com\r\nBcc: b@example.com",
+          "a@example.com b@example.com",
+          "звоните, почта a@example.com",
+          "@login",
+        ]) {
+          const mail = await deliver(contact);
+          assert.equal(mail.replyTo, undefined, contact);
+          assert.ok(mail.text.includes(`Контакт для ответа: ${contact}`), contact);
+        }
+      } finally {
+        (nodemailer as any).createTransport = realCreate;
+        if (saved.host === undefined) delete process.env.FEEDBACK_SMTP_HOST; else process.env.FEEDBACK_SMTP_HOST = saved.host;
+        if (saved.from === undefined) delete process.env.FEEDBACK_FROM; else process.env.FEEDBACK_FROM = saved.from;
+      }
     });
   } finally {
     stopServer(server.child);

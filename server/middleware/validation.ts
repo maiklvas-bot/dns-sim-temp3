@@ -154,16 +154,23 @@ export const createSimulationSessionSchema = z.object({
   technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional().default("in_progress"),
 });
 
+/** interrupted — смена закрыта до конца или с превышением лимита пауз. */
+const sessionStatusSchema = z.enum(["in_progress", "completed", "interrupted", "cancelled"]);
+
 /**
  * Схема для обновления сессии (PATCH).
  */
 export const patchSessionSchema = z.object({
   completedAt: z.string().datetime().nullable().optional(),
-  technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional(),
-  status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
+  technicalStatus: sessionStatusSchema.optional(),
+  status: sessionStatusSchema.optional(),
 });
 
-/** Больше не бывает у честной смены: по одному ответу на решение, решения человек принимает руками. */
+/**
+ * Защита от мусорной нагрузки. Решения человек принимает руками, поэтому честной смене
+ * столько не нужно, хотя на одно решение ответов бывает несколько: по обратной ссылке
+ * кейса цикл проходят повторно.
+ */
 export const MAX_SESSION_DECISIONS = 2_000;
 
 /** Честные details — тексты кейса и таймер, единицы килобайт. */
@@ -180,7 +187,8 @@ const boundedAnswerRecord = z.record(z.any()).refine(
 export const addSessionAnswerSchema = z.object({
   sourceType: z.enum(["main_case", "email", "messenger", "video"]),
   contentId: idStringSchema,
-  caseTitle: z.string().max(200).optional(),
+  // Название письма редактор принимает до 300 знаков, клиент добавляет к нему «Письмо: ».
+  caseTitle: z.string().max(400).optional(),
   cycle: z.number().int().min(1).max(100).optional().default(1),
   optionLevel: z.number().int().min(0).max(100).optional(),
   optionId: z.string().max(200).optional(),
@@ -575,9 +583,9 @@ function limitedPdfRecord<T extends z.ZodTypeAny>(valueSchema: T, maxKeys: numbe
 }
 
 const pdfDecisionSchema = z.object({
-  caseTitle: pdfSafeText(300).optional().default(""),
+  caseTitle: pdfSafeText(400).optional().default(""),
   cycle: z.number().int().min(0).max(1000).optional(),
-  optionText: pdfSafeText(3000).optional().default(""),
+  optionText: pdfSafeText(5_000).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
   competencyScores: limitedPdfRecord(pdfCompetencyScoreSchema, 60).optional().default({}),
@@ -602,10 +610,10 @@ const pdfVerdictSchema = z.object({
 }).strict();
 
 const pdfImpactfulDecisionSchema = z.object({
-  caseTitle: pdfSafeText(300).optional().default(""),
+  caseTitle: pdfSafeText(400).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
-  optionText: pdfSafeText(3000).optional().default(""),
+  optionText: pdfSafeText(5_000).optional().default(""),
   taskType: pdfSafeText(120).optional().default(""),
   impactMagnitude: pdfNumberSchema.optional().default(0),
 }).strict();
@@ -664,7 +672,7 @@ export const excelExportSchema = z.object({
  * Схема для получения списка результатов (query params).
  */
 export const listResultsQuerySchema = z.object({
-  status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
+  status: sessionStatusSchema.optional(),
   participantName: z.string().max(100).optional(),
 });
 

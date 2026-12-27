@@ -38,6 +38,14 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # server/generate_pdf.py нужен reportlab и шрифт с кириллицей. Берём, как Dockerfile,
+      # пакеты дистрибутива (там py3-reportlab и font-noto); версия не закреплена и там.
+      - name: Install PDF dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-reportlab fonts-noto-core
+          python3 -c "import reportlab; print(reportlab.Version)"
+
       - name: Test
         run: npm run test
 
