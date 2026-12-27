@@ -118,7 +118,6 @@ SOFTWARE.
 | `r4.ttf`, `r7.ttf`, `r9.ttf` | `client/public/fonts/DNS RotondaC.ttf`, `DNS RotondaC-Bold.ttf`, `DNS RotondaC-Black.ttf` | байт в байт |
 | `email.jpg`, `messenger.jpg`, `store_floor.jpg`, `warehouse.jpg` | `attached_assets/optimized/signal_*.jpg` с тем же именем после `signal_` | байт в байт |
 | `boss.jpg`, `dir.jpg` | `attached_assets/signal_boss.png` | кадры; пиджак и рубашка перекрашены в чёрное поло |
-| `artem.jpg` | `attached_assets/signal_warehouse.png` | кадр |
 | `client.jpg` | `attached_assets/signal_client_complaint.png` | кадр |
 | `alien-*.png` | `client/src/assets/brand/heroes/dnstech_alien_*.png` | обрезаны поля, уменьшены |
 | `logo-dark.png`, `logo-light.png` | `client/src/assets/brand/logos/logo_dns_simcenter_dark.png`, `..._light.png` | обрезаны поля, уменьшены |

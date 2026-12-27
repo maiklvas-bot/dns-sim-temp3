@@ -211,5 +211,4 @@ r('<div class="say">${C.peak.s}</div>','<div class="say vq">«Денис Сер�
 r('<div class="say">${C.call.s}</div>','<div class="say vq">«Денис Сергеевич, Иванов заболел, звонил десять минут назад. Малышев и Горева ещё не пришли, телефоны не берут. Что делаем?»</div><p>${C.call.s}</p>')
 r("const toM=(n,d)=>",open('voc.js').read()+"const toM=(n,d)=>")
 r("/* вводная */\n","/* вводная */\n"+open('voc.css').read())
-r("DK.plan0=DK.plan[0][1];","DK.plan0=DK.plan[0][1];")
 open(sys.argv[2],'w').write(s)

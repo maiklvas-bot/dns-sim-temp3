@@ -51,10 +51,11 @@
 python3 beh.py base.html ../../proba/proto.html
 ```
 
-Движок сцены, из папки `live-store`, с esbuild 0.27.5 (в корне репозитория стоит 0.25.12, вложенная копия 0.27.5 есть у `vite`):
+Движок сцены, из папки `live-store`, с esbuild 0.27.5 (в корне репозитория стоит 0.25.12; по `package-lock.json` 0.27.5 есть у `tsx`). Сначала сверить версию:
 
 ```sh
-../../../node_modules/vite/node_modules/esbuild/bin/esbuild src/scene/scene.ts --bundle --minify --format=iife --global-name=S3D --tsconfig-raw='{}' --outfile=proba/a/store3d.js
+../../../node_modules/tsx/node_modules/esbuild/bin/esbuild --version   # должно быть 0.27.5
+../../../node_modules/tsx/node_modules/esbuild/bin/esbuild src/scene/scene.ts --bundle --minify --format=iife --global-name=S3D --tsconfig-raw='{}' --outfile=proba/a/store3d.js
 ```
 
 Проверено 27.12.2026, вывод писался во временные файлы:
@@ -96,7 +97,7 @@ python3 src/audio/signals.py <временная папка>
 | `video/dye.py` | выгруженные ткани модели |
 | `video/of.py`, `video/plates.py` | внешняя сцена Blender; шаги, дающие `of2.png`, `pf0.png`, `pf1.png`, не переданы |
 | `video/v01.py`, `video/v04.py` | модель и свет, `i2.ts` в собранном виде, звук и тайминги слов |
-| `audio/lines.py`, `audio/go.py`, `audio/chk.py` | записи-образцы (`VOICE_REFS`), веса Qwen3-TTS и faster-whisper |
+| `audio/lines.py`, `audio/go.py`, `audio/chk.py` | веса Qwen3-TTS и faster-whisper. Девять записей-образцов лежат в `uploads/` этого репозитория, путь к папке задаётся в `VOICE_REFS` |
 
 `v04.py` и `sot.py` относятся к ролику «Новые стандарты выкладки»; в пробу он не входит. `lines.py` содержит реплики шире, чем звучит в пробе.
 
