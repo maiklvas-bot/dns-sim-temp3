@@ -19,19 +19,35 @@ function withFooter(bodyText: string): string {
   return `${bodyText}\n\n---\n${MANDATORY_FOOTER}`;
 }
 
+/** Снимает кавычки вокруг всего значения; "a","b" и "Имя" <a@b> не трогаются. */
+function unquote(value: string): string {
+  return value.trim().replace(/^(["'])((?:(?!\1).)*)\1$/, "$2").trim();
+}
+
 function getRecipients(): string[] {
-  const raw = process.env.FEEDBACK_RECIPIENTS;
-  if (raw && raw.trim()) {
+  // Кавычки из .env бывают вокруг всего списка или вокруг отдельных адресов.
+  const raw = unquote(process.env.FEEDBACK_RECIPIENTS ?? "");
+  if (raw) {
     return raw
       .split(",")
-      .map((value) => value.trim())
+      .map(unquote)
       .filter(Boolean);
   }
   return DEFAULT_RECIPIENTS;
 }
 
+/**
+ * Адрес отправителя из FEEDBACK_FROM. Кавычки вокруг всего значения снимаются: часть загрузчиков
+ * .env оставляет их в самом значении, парсер адресов считает такую строку именем без адреса,
+ * и отправка падает с EENVELOPE. Кавычки только вокруг имени ("Имя" <a@b>) не трогаются.
+ */
+function getSender(): string {
+  const raw = (process.env.FEEDBACK_FROM ?? "").trim();
+  return raw.replace(/^(["'])(.*)\1$/, "$2").trim();
+}
+
 export function isFeedbackMailConfigured(): boolean {
-  return Boolean(process.env.FEEDBACK_SMTP_HOST && process.env.FEEDBACK_FROM);
+  return Boolean(process.env.FEEDBACK_SMTP_HOST && getSender());
 }
 
 let cachedTransport: Transporter | null = null;
@@ -41,8 +57,7 @@ function getTransport(): Transporter | null {
     return cachedTransport;
   }
   const host = process.env.FEEDBACK_SMTP_HOST;
-  const from = process.env.FEEDBACK_FROM;
-  if (!host || !from) {
+  if (!host || !getSender()) {
     return null;
   }
   const port = Number(process.env.FEEDBACK_SMTP_PORT || 587);
@@ -111,7 +126,7 @@ export interface FeedbackPayload {
 export async function sendFeedbackMail(payload: FeedbackPayload): Promise<{ recipients: string[] }> {
   const transport = requireTransport();
   const recipients = getRecipients();
-  const from = process.env.FEEDBACK_FROM as string;
+  const from = getSender();
 
   const lines = [
     `Категория: ${payload.category}`,
@@ -154,7 +169,7 @@ export async function sendContactParticipantMail(input: {
   message: string;
 }): Promise<void> {
   const transport = requireTransport();
-  const from = process.env.FEEDBACK_FROM as string;
+  const from = getSender();
   const text = [
     `Здравствуйте, ${input.participantName}!`,
     "",
@@ -180,7 +195,7 @@ export async function sendResultsMail(input: {
   attachments?: MailAttachment[];
 }): Promise<void> {
   const transport = requireTransport();
-  const from = process.env.FEEDBACK_FROM as string;
+  const from = getSender();
   const text = [
     `Здравствуйте, ${input.participantName}!`,
     "",
@@ -209,7 +224,7 @@ export async function sendTrainingScheduleMail(input: {
   note?: string;
 }): Promise<void> {
   const transport = requireTransport();
-  const from = process.env.FEEDBACK_FROM as string;
+  const from = getSender();
   const text = [
     `Здравствуйте, ${input.participantName}!`,
     "",

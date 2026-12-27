@@ -81,6 +81,17 @@ export const passwordSchema = z.string()
   .min(8, "Пароль должен быть не менее 8 символов")
   .max(128, "Пароль не должен превышать 128 символов");
 
+/**
+ * Дата и время в UTC (суффикс Z). Секунды необязательны: такие значения принимались
+ * до перехода на zod 4, а z.iso.datetime() без параметров их отклоняет.
+ */
+const isoWithSeconds = z.iso.datetime();
+const isoWithoutSeconds = z.iso.datetime({ precision: -1 });
+export const utcDateTimeSchema = z.string().refine(
+  (value) => isoWithSeconds.safeParse(value).success || isoWithoutSeconds.safeParse(value).success,
+  "Invalid datetime",
+);
+
 // =============================================================================
 // Схемы валидации для API endpoints
 // =============================================================================
@@ -154,7 +165,7 @@ export const createSimulationSessionSchema = z.object({
   timeLimit: z.number().int().min(1).max(600).optional().default(240),
   isTestMode: z.boolean().optional().default(false),
   speedMultiplier: z.number().min(0.1).max(10).optional().default(1),
-  startedAt: z.string().datetime().optional(),
+  startedAt: utcDateTimeSchema.optional(),
   technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional().default("in_progress"),
 });
 
@@ -165,7 +176,7 @@ const sessionStatusSchema = z.enum(["in_progress", "completed", "interrupted", "
  * Схема для обновления сессии (PATCH).
  */
 export const patchSessionSchema = z.object({
-  completedAt: z.string().datetime().nullable().optional(),
+  completedAt: utcDateTimeSchema.nullable().optional(),
   technicalStatus: sessionStatusSchema.optional(),
   status: sessionStatusSchema.optional(),
 });
@@ -180,7 +191,7 @@ export const MAX_SESSION_DECISIONS = 2_000;
 /** Честные details — тексты кейса и таймер, единицы килобайт. */
 const MAX_ANSWER_JSON_LENGTH = 20_000;
 
-const boundedAnswerRecord = z.record(z.any()).refine(
+const boundedAnswerRecord = z.record(z.string(), z.any()).refine(
   (value) => JSON.stringify(value).length <= MAX_ANSWER_JSON_LENGTH,
   "Слишком большой объект в ответе",
 );
@@ -199,9 +210,9 @@ export const addSessionAnswerSchema = z.object({
   optionText: z.string().max(5_000).optional(),
   score: z.number().min(0).max(100).optional(),
   rawEffects: boundedAnswerRecord.optional().default({}),
-  competencyScores: z.record(z.number().min(0).max(100)).optional().default({}),
+  competencyScores: z.record(z.string(), z.number().min(0).max(100)).optional().default({}),
   details: boundedAnswerRecord.optional().default({}),
-  timestamp: z.string().datetime().optional(),
+  timestamp: utcDateTimeSchema.optional(),
   simTime: z.string().max(50).optional().default(""),
 });
 
@@ -226,7 +237,7 @@ export const decideSchema = z.object({
  * Схема для добавления метрик сессии.
  */
 export const addSessionMetricsSchema = z.object({
-  timestamp: z.string().datetime().optional(),
+  timestamp: utcDateTimeSchema.optional(),
   queue: z.number().min(0).max(1000).optional().default(20),
   conversion: z.number().min(-100).max(100).optional().default(50),
   morale: z.number().min(0).max(100).optional().default(60),
@@ -255,11 +266,11 @@ export const upsertSessionResultSchema = z.object({
   // Сумма баллов решений, а не процент: у длинной смены больше 100. Предел — только от мусора.
   totalScore: z.number().min(0).max(100_000).optional().default(0),
   averageScore: z.number().min(0).max(100).optional().default(0),
-  competencyAverages: z.record(z.number().min(0).max(100)).optional().default({}),
-  finalMetrics: z.record(z.any()).optional().default({}),
-  timers: z.array(z.record(z.any())).optional().default([]),
-  pauses: z.array(z.record(z.any())).optional().default([]),
-  exportedAt: z.string().datetime().nullable().optional().default(null),
+  competencyAverages: z.record(z.string(), z.number().min(0).max(100)).optional().default({}),
+  finalMetrics: z.record(z.string(), z.any()).optional().default({}),
+  timers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  pauses: z.array(z.record(z.string(), z.any())).optional().default([]),
+  exportedAt: utcDateTimeSchema.nullable().optional().default(null),
   /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
   decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
 });
@@ -289,7 +300,7 @@ export const createLiveSessionSchema = z.object({
     messenger: z.boolean().optional(),
     video: z.boolean().optional(),
   }).optional().default({ audio: true, email: true, messenger: true, video: false }),
-  initialMetrics: z.record(z.any()).optional().default({}),
+  initialMetrics: z.record(z.string(), z.any()).optional().default({}),
 });
 
 /**
@@ -309,7 +320,7 @@ export const joinLiveSessionSchema = z.object({
  */
 export const studentSyncSchema = z.object({
   accessCode: z.string().min(1).max(20),
-  snapshot: z.record(z.any()).nullable().optional(),
+  snapshot: z.record(z.string(), z.any()).nullable().optional(),
   status: z.string().max(50).optional(),
 });
 
@@ -657,7 +668,8 @@ export const pdfExportSchema = z.object({
   avgScore: pdfScoreSchema.optional().default(0),
   totalTimeMinutes: z.number().int().min(0).max(10_000).optional().default(0),
   pauses: z.array(pdfPauseSchema).max(50).optional().default([]),
-  verdict: pdfVerdictSchema.optional().default({}),
+  // prefault, а не default: значение по умолчанию тоже должно пройти схему и получить вложенные поля
+  verdict: pdfVerdictSchema.prefault({}),
   retestDate: pdfSafeText(120).optional().default(""),
   impactfulDecisions: z.array(pdfImpactfulDecisionSchema).max(100).optional().default([]),
   redFlags: z.array(pdfRedFlagSchema).max(20).optional().default([]),
@@ -703,8 +715,8 @@ export const auditLogsQuerySchema = z.object({
   action: z.string().trim().min(1).max(100).optional(),
   outcome: z.enum(["success", "failure"]).optional(),
   search: z.string().trim().max(200).optional(),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
+  from: utcDateTimeSchema.optional(),
+  to: utcDateTimeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).optional().default(50),
   offset: z.coerce.number().int().min(0).max(100_000).optional().default(0),
 });
@@ -846,6 +858,24 @@ export const zrdManualNoteBodySchema = z.object({
 type ParseResult<T> = { success: true; data: T } | { success: false; errors: string };
 
 /**
+ * Приводит список ошибок zod 4 к тому, что клиент получал раньше:
+ * — ошибка ключа записи (z.record) достаётся из общей "Invalid key in record",
+ *   чтобы сохранить текст проверки самого ключа;
+ * — при неверном типе не добавляются сообщения о длине того же поля
+ *   (zod 4 проверяет длину и у массива, присланного вместо строки).
+ */
+function normalizeIssues(issues: z.core.$ZodIssue[]): z.core.$ZodIssue[] {
+  const wrongType = new Set<string>();
+  return issues.flatMap((issue) => {
+    const field = JSON.stringify(issue.path);
+    if (issue.code === "invalid_type") wrongType.add(field);
+    if ((issue.code === "too_small" || issue.code === "too_big") && wrongType.has(field)) return [];
+    if (issue.code === "invalid_key") return issue.issues.map((inner) => ({ ...inner, path: issue.path }));
+    return [issue];
+  });
+}
+
+/**
  * Безопасно парсит данные через Zod схему.
  * Возвращает результат вместо throw — предотвращает утечку информации.
  */
@@ -855,7 +885,9 @@ export function safeParse<T>(schema: z.ZodSchema<T>, data: unknown): ParseResult
     return { success: true, data: result.data };
   }
   // Форматируем ошибки, не раскрывая внутреннюю структуру
-  const errorMessages = result.error.errors.map(e => `${e.path.join(".")}: ${e.message}`).join("; ");
+  const errorMessages = normalizeIssues(result.error.issues)
+    .map(e => `${e.path.join(".")}: ${e.message}`)
+    .join("; ");
   return { success: false, errors: errorMessages };
 }
 
