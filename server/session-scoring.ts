@@ -66,8 +66,6 @@ export interface ScoringSnapshot {
   resultFromAnswers?: boolean;
   /** Смену восстанавливали: в очередь попали все неотвеченные этапы, достижимость не проверяется. */
   openCycles?: boolean;
-  /** Закрыта за превышение лимита пауз. false — оценщик восстановил смену. */
-  closedForPauses?: boolean;
 }
 
 export interface DecisionRef {

@@ -426,8 +426,8 @@ async function main() {
       const shift = await createShift();
       await shift.decide(pick("M1", 1, 3));
       const put = (body: unknown) => call("PUT", `/api/sessions/${shift.id}/result`, body, shift.auth);
-      await put(summary([{ durationSeconds: 100 }]));
-      await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth);
+      assert.equal((await put(summary([{ durationSeconds: 100 }]))).status, 200);
+      assert.equal((await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth)).status, 200);
       assert.equal(statusOf(shift.id).status, "completed");
       const before = resultOf(shift.id);
       assert.equal((await put(forged)).status, 200);
@@ -437,30 +437,31 @@ async function main() {
       assert.equal(metricCount(shift.id), 0);
     });
 
-    for (const [name, pauses] of [
-      ["дольше 30 минут", [{ durationSeconds: 1000 }, { durationSeconds: 801 }]],
-      ["больше пяти", Array.from({ length: 6 }, () => ({ durationSeconds: 1 }))],
-    ] as const) {
-      await check(`пауз ${name}: смена закрыта и обычной завершённой не становится`, async () => {
-        const shift = await createShift();
-        await shift.decide(pick("M1", 1, 3));
-        const put = (body: unknown) => call("PUT", `/api/sessions/${shift.id}/result`, body, shift.auth);
-        const patch = (technicalStatus: string) => call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus }, shift.auth);
-        assert.equal((await put(summary([...pauses]))).status, 200);
-        assert.equal(statusOf(shift.id).status, "interrupted");
-        const before = resultOf(shift.id);
-        for (const status of ["completed", "interrupted"]) assert.equal((await patch(status)).status, 200, status);
-        assert.equal(statusOf(shift.id).status, "interrupted");
-        for (const status of ["in_progress", "cancelled"]) assert.equal((await patch(status)).status, 409, status);
-        assert.equal((await put(forged)).status, 200);
-        assert.deepEqual(resultOf(shift.id), before);
-        assert.equal((await call("POST", `/api/sessions/${shift.id}/metrics`, { queue: 1 }, shift.auth)).status, 409);
-        assert.equal((await shift.decide(pick("M1", 2, 3))).body.code, "SESSION_COMPLETED");
-        // Решение оценщика восстановить смену остаётся в силе.
-        assert.equal((await call("POST", `/api/live-sessions/recover/${shift.id}`, {}, staff)).status, 200);
-        assert.equal((await shift.decide(pick("M1", 2, 3))).status, 200);
-      });
-    }
+    const sixPauses = Array.from({ length: 6 }, () => ({ durationSeconds: 1 }));
+    const completedAt = "2026-01-01T10:00:00.000Z";
+
+    await check("паузы на сервере работают как в main", async () => {
+      const shift = await createShift();
+      await shift.decide(pick("M1", 1, 3));
+      const patch = (body: Record<string, unknown>) => call("PATCH", `/api/sessions/${shift.id}`, body, shift.auth);
+      assert.equal((await call("PUT", `/api/sessions/${shift.id}/result`, summary(sixPauses), shift.auth)).status, 200);
+      assert.equal(statusOf(shift.id).status, "in_progress");
+      assert.equal((await patch({ technicalStatus: "interrupted", completedAt })).status, 200);
+      assert.deepEqual(statusOf(shift.id), { status: "interrupted", completedAt });
+      assert.equal((await patch({ technicalStatus: "in_progress", completedAt: null })).status, 200);
+      assert.equal((await shift.decide(pick("M1", 2, 3))).status, 200);
+    });
+
+    await check("смена без снимка с шестью паузами продолжается после восстановления", async () => {
+      const shift = await createShift();
+      sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = NULL WHERE id = ?").run(shift.id);
+      const patch = (technicalStatus: string) => call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus }, shift.auth);
+      assert.equal((await call("PUT", `/api/sessions/${shift.id}/result`, summary(sixPauses), shift.auth)).status, 200);
+      assert.equal((await patch("interrupted")).status, 200);
+      assert.equal((await call("POST", `/api/live-sessions/recover/${shift.id}`, {}, staff)).status, 200);
+      assert.equal((await patch("interrupted")).status, 200);
+      assert.equal((await patch("in_progress")).status, 200);
+    });
 
     await check("PUT /result с другими решениями на завершённой смене v1 — 409", async () => {
       const shift = await createShift();
@@ -469,8 +470,8 @@ async function main() {
         ({ sourceType: "main_case", contentId: "M1", cycle: 1, optionId: realId("M1", 1, option) });
       const put = (option: number) =>
         call("PUT", `/api/sessions/${shift.id}/result`, summary([], { decisions: [decision(option)] }), shift.auth);
-      await put(2);
-      await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth);
+      assert.equal((await put(2)).status, 200);
+      assert.equal((await call("PATCH", `/api/sessions/${shift.id}`, { technicalStatus: "completed" }, shift.auth)).status, 200);
       const before = resultOf(shift.id);
       assert.equal((await put(2)).status, 200);
       const changed = await put(5);
@@ -803,19 +804,25 @@ async function main() {
       const config = await createLive();
       const created = await open(config);
       const auth = { "X-Simulation-Token": created.body.sessionToken as string };
+      const read = await call("GET", `/api/sessions/${created.body.id}`, undefined, auth);
+      const content = await call("GET", "/api/simulation-content");
       const responses = [
-        created,
-        await call("GET", `/api/sessions/${created.body.id}`, undefined, auth),
-        await call("POST", "/api/live-sessions/join", { accessCode: config.accessCode }),
-        await call("GET", `/api/live-sessions/${config.liveSessionId}?accessCode=${config.accessCode}`),
-        await call("GET", "/api/simulation-content"),
-        await call("POST", `/api/sessions/${created.body.id}/decide`, { ...pick("M1", 1, 5), optionId: "o_unknown" }, auth),
-      ];
-      for (const response of responses) {
+        [created, 200],
+        [read, 200],
+        [await call("POST", "/api/live-sessions/join", { accessCode: config.accessCode }), 200],
+        [await call("GET", `/api/live-sessions/${config.liveSessionId}?accessCode=${config.accessCode}`), 200],
+        [content, 200],
+        [await call("POST", `/api/sessions/${created.body.id}/decide`, { ...pick("M1", 1, 5), optionId: "o_unknown" }, auth), 404],
+      ] as const;
+      for (const [response, status] of responses) {
         const text = JSON.stringify(response.body);
+        assert.equal(response.status, status, text.slice(0, 300));
         assert.ok(!text.includes("__option_"), text.slice(0, 300));
         assert.ok(!text.includes("optionOrder") && !text.includes("shuffled"), text.slice(0, 300));
       }
+      assert.equal(responses[5][0].body.code, "OPTION_NOT_IN_SESSION");
+      assert.equal(read.body.id, created.body.id);
+      assert.ok(content.body.cases.length > 0);
     });
 
     await check("код доступа не зависит от Math.random", async () => {
@@ -947,7 +954,6 @@ async function main() {
       for (const status of [400, 404, 409]) assert.equal(classifyDecisionError(new ApiError("x", status)), "drop", String(status));
     });
 
-    // Последним: после него лимит исчерпан.
     await check("клиент: потерянный ответ повторяется тем же телом и даёт одну запись", async () => {
       const { startDecisionSending } = await import("../client/src/features/simulation-engine/persistence/decision-sender");
       const { ApiError } = engine;
@@ -1019,6 +1025,7 @@ async function main() {
     const fresh = await createLive();
     assert.equal((await call("POST", "/api/live-sessions/join", { accessCode: accepted.accessCode })).status, 200);
 
+    // Последним: после него лимит исчерпан.
     await check("неудачные попытки кода ограничены отдельно для join и создания", async () => {
       const config = await createLive();
       for (const [pathname, body] of [

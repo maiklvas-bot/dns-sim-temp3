@@ -9,7 +9,6 @@ import type { DecideRequest, DecideResponse, MetricEffects, SessionSourceType } 
 import type { SessionAnswer, SimulationSession } from "@shared/schema";
 import { contentStorage } from "./content-storage";
 import { publicOptionId } from "./option-id";
-import { isShiftFinished } from "./session-finished";
 import { sessionStorage } from "./session-storage";
 import {
   buildScoringSnapshot,
@@ -100,7 +99,7 @@ export function decide(session: SimulationSession, request: DecideRequest): Deci
 
   // Смену могли завершить после того, как её прочитала проверка доступа.
   const current = sessionStorage.getSimulationSession(session.id);
-  if (current && isShiftFinished(current)) {
+  if (current?.technicalStatus === "completed") {
     return fail(409, "SESSION_COMPLETED", "Смена уже завершена");
   }
   if (sessionStorage.countSessionAnswers(session.id) >= MAX_SESSION_DECISIONS) {

@@ -15,8 +15,6 @@ import { contentStorage } from "./content-storage";
 import { toParticipantContent } from "./participant-content";
 import type { EditableEmailCase, EditableMessengerCase, EditableSimCase, EditableVideoCase } from "./content-storage";
 import { liveSessionService, normalizeLiveAccessCode } from "./live-session-service";
-import { isShiftFinished } from "./session-finished";
-import { violatesPauseLimits } from "@shared/pause-limits";
 import { sessionStorage } from "./session-storage";
 import {
   buildScoringSnapshot,
@@ -1119,9 +1117,9 @@ export async function registerRoutes(
     const sessionId = parseInt(id, 10);
     const before = sessionStorage.getSimulationSession(sessionId);
     const technicalStatus = body.technicalStatus || body.status || "completed";
-    // Оконченная смена в работу не возвращается. Повторное завершение и запоздавшее
-    // прерывание ничего не меняют: закрытая за паузы остаётся прерванной.
-    if (before && isShiftFinished(before)) {
+    // Завершённая смена в работу не возвращается. Повторное завершение и запоздавшее
+    // прерывание от закрывающейся вкладки ничего не меняют.
+    if (before?.technicalStatus === "completed") {
       if (technicalStatus === "completed" || technicalStatus === "interrupted") {
         res.json(toPublicSimulationSession(before));
       } else {
@@ -1162,7 +1160,7 @@ export async function registerRoutes(
         res.status(409).json({ message: "Обновите страницу", code: "SESSION_USE_DECIDE" });
         return;
       }
-      if (isShiftFinished(req.simulationSession!)) {
+      if (req.simulationSession!.technicalStatus === "completed") {
         res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
         return;
       }
@@ -1268,7 +1266,7 @@ export async function registerRoutes(
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof addSessionMetricsSchema>;
-      if (isShiftFinished(req.simulationSession!)) {
+      if (req.simulationSession!.technicalStatus === "completed") {
         res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
         return;
       }
@@ -1297,9 +1295,10 @@ export async function registerRoutes(
       const body = req.validatedBody as z.infer<typeof upsertSessionResultSchema>;
       const sessionId = parseInt(id, 10);
       const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
-      // После окончания смены паузы, таймеры и показатели не переписываются.
-      const stored = isShiftFinished(req.simulationSession!) ? sessionStorage.getSessionResult(sessionId) : null;
-      const closesForPauses = !stored && violatesPauseLimits(body.pauses);
+      // После завершения смены паузы, таймеры и показатели не переписываются.
+      const stored = req.simulationSession!.technicalStatus === "completed"
+        ? sessionStorage.getSessionResult(sessionId)
+        : null;
       let scoreColumns = {
         totalScore: body.totalScore || 0,
         averageScore: body.averageScore || 0,
@@ -1316,11 +1315,7 @@ export async function registerRoutes(
         scoreColumns = toResultScoreColumns(score);
         if (!stored) {
           sessionStorage.updateSimulationSession(sessionId, {
-            scoringSnapshotJson: JSON.stringify({
-              ...snapshot,
-              resultFromAnswers: !submitted,
-              ...(closesForPauses ? { closedForPauses: true } : {}),
-            }),
+            scoringSnapshotJson: JSON.stringify({ ...snapshot, resultFromAnswers: !submitted }),
           });
         }
         const competencyDiffers = Object.keys({ ...score.competencyAverages, ...body.competencyAverages })
@@ -1357,9 +1352,6 @@ export async function registerRoutes(
         pausesJson: JSON.stringify(body.pauses || []),
         exportedAt: body.exportedAt || null,
       });
-      if (closesForPauses && req.simulationSession!.technicalStatus !== "completed") {
-        sessionStorage.updateSimulationSession(sessionId, { technicalStatus: "interrupted" });
-      }
       recordAudit(req, {
         area: "simulation",
         action: "simulation_result_saved",
@@ -1472,7 +1464,7 @@ export async function registerRoutes(
       sessionStorage.updateSimulationSession(sessionId, {
         technicalStatus: "in_progress",
         completedAt: null,
-        ...(scoring ? { scoringSnapshotJson: JSON.stringify({ ...scoring, openCycles: true, closedForPauses: false }) } : {}),
+        ...(scoring ? { scoringSnapshotJson: JSON.stringify({ ...scoring, openCycles: true }) } : {}),
       });
 
       recordAudit(req, {

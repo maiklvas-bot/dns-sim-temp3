@@ -27,7 +27,6 @@ import { classifyDecisionError, RETRY_DELAYS_SECONDS } from "./persistence/decis
 import { clearSimulationSessionCredential, getSimulationSessionToken } from "@/lib/simulation-session-access";
 import { ApiError } from "@/lib/queryClient";
 import { resolveNextCaseCycleIndex, toCycleMeta } from "@shared/case-flow";
-import { MAX_PAUSE_COUNT, MAX_PAUSE_TOTAL_SECONDS, violatesPauseLimits } from "@shared/pause-limits";
 import { startDecisionSending } from "./persistence/decision-sender";
 import { startJoinPolling } from "./persistence/join-polling";
 import {
@@ -212,6 +211,8 @@ export interface PendingDecision {
 export type ActionPanelSource = "main_case" | "email" | "messenger" | "video";
 const IMMEDIATE_PRELOAD_CASE_LIMIT = 2;
 const IMMEDIATE_PRELOAD_CHANNEL_LIMIT = 3;
+const MAX_PAUSE_COUNT = 5;
+const MAX_PAUSE_TOTAL_SECONDS = 30 * 60;
 
 export interface SimulationState {
   // Session config
@@ -1552,16 +1553,16 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         );
 
         const resumedTotalPauseSeconds = resumedPauses.reduce((sum, pause) => sum + Math.max(0, pause.durationSeconds || 0), 0);
-        const violatesLimits = violatesPauseLimits(resumedPauses);
+        const violatesPauseLimits = resumedPauses.length > MAX_PAUSE_COUNT || resumedTotalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
 
         return {
           ...state,
-          isRunning: violatesLimits ? false : state.isRunning,
+          isRunning: violatesPauseLimits ? false : state.isRunning,
           isPaused: false,
-          isCompleted: violatesLimits ? true : state.isCompleted,
+          isCompleted: violatesPauseLimits ? true : state.isCompleted,
           pauseStartedAt: null,
           pauses: resumedPauses,
-          lastOptionText: violatesLimits
+          lastOptionText: violatesPauseLimits
             ? "Симуляция завершена из-за нарушения правил пауз: более 5 пауз или более 30 минут суммарно."
             : state.lastOptionText,
         };
@@ -3038,13 +3039,14 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
     resultSyncInFlightRef.current = true;
     const resultPayload = buildSessionResultPayload(state);
-    const closedForPauses = violatesPauseLimits(state.pauses);
+    const totalPauseSeconds = state.pauses.reduce((sum, pause) => sum + Math.max(0, pause.durationSeconds || 0), 0);
+    const violatesPauseLimits = state.pauses.length > MAX_PAUSE_COUNT || totalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
 
     (async () => {
       try {
         await savePersistedResult(sessionId, resultPayload);
         await updatePersistedSession(sessionId, {
-          technicalStatus: closedForPauses ? "interrupted" : "completed",
+          technicalStatus: violatesPauseLimits ? "interrupted" : "completed",
           completedAt: new Date().toISOString(),
         });
         completedSessionKeyRef.current = completionKey;
