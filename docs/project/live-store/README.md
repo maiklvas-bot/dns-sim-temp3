@@ -51,10 +51,10 @@
 python3 beh.py base.html ../../proba/proto.html
 ```
 
-Движок сцены, из папки `live-store`, с esbuild 0.27.5 (в корне репозитория стоит 0.25.12; по `package-lock.json` 0.27.5 есть у `tsx`). Сначала сверить версию:
+Движок сцены, из папки `live-store`, с esbuild 0.28.2 (в корне репозитория стоит 0.25.12; по `package-lock.json` 0.28.2 есть у `tsx`). Сначала сверить версию:
 
 ```sh
-../../../node_modules/tsx/node_modules/esbuild/bin/esbuild --version   # должно быть 0.27.5
+../../../node_modules/tsx/node_modules/esbuild/bin/esbuild --version   # должно быть 0.28.2
 ../../../node_modules/tsx/node_modules/esbuild/bin/esbuild src/scene/scene.ts --bundle --minify --format=iife --global-name=S3D --tsconfig-raw='{}' --outfile=proba/a/store3d.js
 ```
 
