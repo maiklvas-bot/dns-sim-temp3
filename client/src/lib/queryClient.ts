@@ -26,6 +26,12 @@ function isMutatingMethod(method: string) {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const fallbackByStatus: Record<number, string> = {
@@ -63,7 +69,10 @@ async function throwIfResNotOk(res: Response) {
       message = fallbackByStatus[500];
     }
 
-    throw new Error(message || fallbackByStatus[res.status] || res.statusText || "Не удалось выполнить запрос.");
+    throw new ApiError(
+      message || fallbackByStatus[res.status] || res.statusText || "Не удалось выполнить запрос.",
+      res.status,
+    );
   }
 }
 
