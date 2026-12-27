@@ -132,7 +132,8 @@ async function main() {
         contents: `
           export * from "./client/src/features/simulation-engine/SimulationProviderRuntime";
           export { setSimulationContentSnapshot } from "./client/src/lib/runtime-content";
-          export { setNonCriticalAudioSuppressed, stopCurrentAudio } from "./client/src/data/audio-map";
+          export { setNonCriticalAudioSuppressed, stopCurrentAudio, stopVoiceAudio, playAudioImmediate } from "./client/src/data/audio-map";
+          export { preloadShiftMedia, preloadCaseMedia } from "./client/src/features/simulation-engine/media/media-preloader";
         `,
       },
       outfile: bundle, bundle: true, format: "esm", platform: "node", jsx: "automatic", logLevel: "silent",
@@ -216,6 +217,97 @@ async function main() {
     engine.setNonCriticalAudioSuppressed(true);
     engine.reducer(state, { type: "SELECT_SIGNAL", payload: signal.id });
     assert.ok(sounding.has(voice), "поверх ролика речь звонка не заиграла");
+  });
+
+  await check("звонящий ждёт конца речи, новый перебивает", async () => {
+    const made: any[] = [];
+    (globalThis as any).Audio = class {
+      currentTime = 0; volume = 1; loop = false; muted = false; paused = true; ended = false; currentSrc = "";
+      private listeners = new Map<string, Set<() => void>>();
+      constructor(public src: string) { made.push(this); }
+      play() { this.paused = false; return Promise.resolve(); }
+      // как в браузере: событие pause приходит после возврата из вызвавшего кода
+      pause() { if (this.paused) return; this.paused = true; queueMicrotask(() => this.emit("pause")); }
+      finish() { this.paused = true; this.ended = true; this.emit("ended"); }
+      emit(type: string) { [...(this.listeners.get(type) || [])].forEach((listener) => listener()); }
+      addEventListener(type: string, listener: () => void) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)!.add(listener);
+      }
+      removeEventListener(type: string, listener: () => void) { this.listeners.get(type)?.delete(listener); }
+    };
+    const ringing = () => made.some((audio) => audio.loop && !audio.paused);
+    const call = (id: string, arrivedAt: number, acknowledgedAt: number | null = null) =>
+      ({ id, arrivedAt, acknowledgedAt, isAcknowledged: acknowledgedAt !== null, isExpired: false });
+    const listening = call("a", 10, 30);
+    const speak = () => {
+      engine.stopCurrentAudio();
+      return engine.playAudioImmediate("/voice.mp3", 1);
+    };
+
+    let voice = speak();
+    let cancel = engine.ringPendingCall([listening, call("b", 20)], "a");
+    assert.ok(!ringing() && !voice.paused, "прежний звонок перебил речь");
+    voice.finish();
+    assert.ok(ringing(), "после речи прежний звонок не зазвонил");
+    cancel();
+
+    voice = speak();
+    cancel = engine.ringPendingCall([listening, call("b", 20), call("c", 40)], "a");
+    assert.ok(ringing() && voice.paused, "новый звонок не перебил речь");
+    cancel();
+
+    // речь оборвали открытием письма — ожидающий звонок возвращается
+    voice = speak();
+    cancel = engine.ringPendingCall([listening, call("b", 20)], "a");
+    engine.stopVoiceAudio();
+    await Promise.resolve();
+    assert.ok(ringing(), "после обрыва речи звонок не вернулся");
+    cancel();
+
+    // речь оборвал ролик — поверх него не звоним
+    voice = speak();
+    cancel = engine.ringPendingCall([listening, call("b", 20)], "a");
+    engine.setNonCriticalAudioSuppressed(true);
+    await Promise.resolve();
+    assert.ok(voice.paused && !ringing(), "звонок зазвонил поверх ролика");
+    cancel();
+    engine.setNonCriticalAudioSuppressed(false);
+
+    voice = speak();
+    engine.ringPendingCall([listening, call("b", 20)], "a")();
+    voice.finish();
+    assert.ok(!ringing(), "отменённый звонок зазвонил");
+    assert.equal(engine.ringPendingCall([listening], "a"), null);
+    engine.stopCurrentAudio();
+  });
+
+  await check("предзагрузка: ролики — метаданными, голоса только ближайших кейсов", () => {
+    const loaded: Array<{ tag: string; src: string; preload: string }> = [];
+    const element = (tag: string) => {
+      const item = { tag, src: "", preload: "", load() {} };
+      loaded.push(item);
+      return item;
+    };
+    (globalThis as any).window = globalThis;
+    (globalThis as any).document = { createElement: element };
+    (globalThis as any).Image = class { constructor() { return element("img") as any; } };
+    try {
+      const content = JSON.parse(readFileSync(path.join(tempDir, "content.json"), "utf8"));
+      engine.preloadShiftMedia(content.assets, content.cases, ["no-such-sound"]);
+      assert.deepEqual(loaded.filter((item) => item.tag === "audio").map((item) => item.src), []);
+      const videos = loaded.filter((item) => item.tag === "video");
+      assert.equal(videos.length, 4);
+      assert.deepEqual([...new Set(videos.map((item) => item.preload))], ["metadata"]);
+      engine.preloadCaseMedia(content.cases[0]);
+      assert.deepEqual(
+        loaded.filter((item) => item.tag === "audio").map((item) => item.src.split("/").pop()).sort(),
+        ["case-01-1.mp3", "case-01-2.mp3", "case-01-3.mp3"],
+      );
+    } finally {
+      delete (globalThis as any).window;
+      delete (globalThis as any).document;
+    }
   });
 
   await check("media:bind: показ ничего не меняет, чужое не перезаписывается, повтор пуст", () => {

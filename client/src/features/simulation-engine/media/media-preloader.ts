@@ -43,12 +43,12 @@ export function queueMediaPreload(url: string | null | undefined, kind: "image" 
   }
 
   const video = document.createElement("video");
-  video.preload = "auto";
+  // Ролики весят мегабайты: заранее берём только метаданные, остальное — при просмотре.
+  video.preload = "metadata";
   video.src = url;
   video.muted = true;
   video.playsInline = true;
-  video.onloadeddata = () => loadedMediaUrls.add(url);
-  video.oncanplay = () => loadedMediaUrls.add(url);
+  video.onloadedmetadata = () => loadedMediaUrls.add(url);
   video.onerror = () => preloadedMediaUrls.delete(url);
   video.load();
   preloadedMediaElements.push(video);
@@ -61,6 +61,26 @@ export function preloadCaseMedia(caseItem: SimCase | null | undefined) {
   (caseItem.cycles || []).forEach((cycle) => {
     queueMediaPreload(cycle.imageUrl || null, "image");
     queueMediaPreload(cycle.audioUrl || null, "audio");
+  });
+}
+
+/**
+ * Медиа всей смены после входа: картинки, выбранные оценщиком сигналы и метаданные роликов.
+ * Голоса сюда не входят: их берёт preloadCaseMedia для текущего и ближайших кейсов.
+ */
+export function preloadShiftMedia(
+  assets: Array<{ id: string; kind: "image" | "audio" | "video"; publicUrl: string }>,
+  cases: SimCase[],
+  soundAssetIds: Array<string | null | undefined>,
+) {
+  assets.forEach((asset) => {
+    if (asset.kind !== "audio" || soundAssetIds.includes(asset.id)) {
+      queueMediaPreload(asset.publicUrl, asset.kind);
+    }
+  });
+  cases.forEach((caseItem) => {
+    queueMediaPreload(caseItem.imageUrl, "image");
+    (caseItem.cycles || []).forEach((cycle) => queueMediaPreload(cycle.imageUrl || null, "image"));
   });
 }
 

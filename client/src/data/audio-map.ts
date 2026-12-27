@@ -279,15 +279,36 @@ export function stopVoiceAudio(): void {
   if (audioQueue.length) playNext();
 }
 
-/** Выполняет действие после текущей записи, а если ничего не играет — сразу. Возвращает отмену. */
+/**
+ * Выполняет действие после текущей записи (доиграла или оборвана), а если ничего
+ * не играет — сразу. Возвращает отмену.
+ */
 export function afterCurrentVoice(action: () => void): () => void {
-  const voice = currentAudio;
-  if (!voice || voice.ended || voice.paused) {
-    action();
-    return () => {};
-  }
-  voice.addEventListener("ended", action, { once: true });
-  return () => voice.removeEventListener("ended", action);
+  let detach = () => {};
+  let cancelled = false;
+  const wait = (deferred: boolean) => {
+    detach();
+    if (cancelled) return;
+    const voice = currentAudio;
+    if (!voice || voice.ended || voice.paused) {
+      // Речь оборвал ролик: поверх него отложенный звонок не включаем.
+      if (!deferred || !nonCriticalAudioSuppressed) action();
+      return;
+    }
+    const next = () => wait(true);
+    voice.addEventListener("ended", next);
+    voice.addEventListener("pause", next);
+    detach = () => {
+      voice.removeEventListener("ended", next);
+      voice.removeEventListener("pause", next);
+      detach = () => {};
+    };
+  };
+  wait(false);
+  return () => {
+    cancelled = true;
+    detach();
+  };
 }
 
 export function isCurrentAudioSource(src: string | null | undefined): boolean {
