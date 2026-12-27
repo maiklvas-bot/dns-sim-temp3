@@ -31,7 +31,11 @@ export function verifySimulationSessionToken(
 }
 
 export function toPublicSimulationSession(session: SimulationSession) {
-  const { participantTokenHash: _participantTokenHash, ...publicSession } = session;
+  const {
+    participantTokenHash: _participantTokenHash,
+    scoringSnapshotJson: _scoringSnapshotJson,
+    ...publicSession
+  } = session;
   return publicSession;
 }
 

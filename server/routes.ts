@@ -5,16 +5,26 @@ import { createServer, type Server } from "http";
 import { z } from "zod";
 import { accumulateCompetencyTotals } from "@shared/simulation-scoring";
 import { validateCase, shouldBlockCaseSave } from "@shared/case-validation";
-import { WIKI_NOTE_REQUIRED_FIELDS } from "@shared/simulation-content";
+import { WIKI_NOTE_REQUIRED_FIELDS, type DecideRequest } from "@shared/simulation-content";
 import { canContinueDebrief } from "@shared/debrief";
 import { debriefStorage } from "./debrief-storage";
 import { buildWorkbookBuffer } from "./excel-export";
 import { requireExportAccess } from "./export-access";
 import { generatePdfBuffer } from "./pdf-export";
 import { contentStorage } from "./content-storage";
+import { toParticipantContent } from "./participant-content";
 import type { EditableEmailCase, EditableMessengerCase, EditableSimCase, EditableVideoCase } from "./content-storage";
 import { liveSessionService, normalizeLiveAccessCode } from "./live-session-service";
 import { sessionStorage } from "./session-storage";
+import {
+  buildScoringSnapshot,
+  decisionsFromAnswers,
+  parseScoringSnapshot,
+  resolveDecision,
+  scoreDecisions,
+  type ScoringSnapshot,
+} from "./session-scoring";
+import { decide } from "./decide";
 import {
   createSimulationSessionToken,
   hashSimulationSessionToken,
@@ -35,6 +45,9 @@ import {
   apiRateLimiter,
   clearFailedAttempts,
   heavyOperationRateLimiter,
+  liveJoinRateLimiter,
+  rememberAcceptedCode,
+  sessionCreateRateLimiter,
   loginFailedAttemptLimiter,
   loginRateLimiter,
   recordFailedLogin,
@@ -54,6 +67,7 @@ import {
   createLiveSessionSchema,
   createSimulationSessionSchema,
   createZrdSessionSchema,
+  decideSchema,
   zrdIntentSchema,
   createZrdMatchSchema,
   joinZrdMatchSchema,
@@ -96,6 +110,7 @@ import {
   studentSyncSchema,
   upsertSessionResultSchema,
   validateBody,
+  MAX_SESSION_DECISIONS,
   validateParams,
   validateQuery,
 } from "./middleware/validation";
@@ -288,6 +303,9 @@ function buildRecoveredLiveSnapshot(sessionDetails: NonNullable<ReturnType<typeo
       sessionId: session.id,
       difficulty: session.difficulty,
       selectedCaseIds,
+      // В деталях сессии снимка нет — он не уходит наружу, читаем строку сессии.
+      selectedChannelItemIds: parseScoringSnapshot(sessionStorage.getSimulationSession(session.id)?.scoringSnapshotJson)
+        ?.selectedChannelItemIds,
       manualSelection: Boolean(session.manualSelection),
       repeatCases: false,
       timeLimit: Number(session.timeLimit || 60),
@@ -333,6 +351,26 @@ function buildRecoveredLiveSnapshot(sessionDetails: NonNullable<ReturnType<typeo
   };
 }
 
+/** Поля итога, посчитанные сервером, в том виде, в каком они лежат в session_results. */
+function toResultScoreColumns(score: ReturnType<typeof scoreDecisions>) {
+  return {
+    totalScore: score.totalScore,
+    averageScore: score.averageScore,
+    competencyAveragesJson: JSON.stringify(score.competencyAverages),
+    scoreSource: score.unmatched > 0 ? "unverified" : "server",
+  };
+}
+
+/** Пересчитать по ответам результат, присланный без списка решений раньше последнего ответа. */
+function refreshResultFromAnswers(sessionId: number, snapshot: ScoringSnapshot) {
+  if (!snapshot.resultFromAnswers) return;
+  const answers = sessionStorage.getSessionAnswers(sessionId);
+  sessionStorage.updateSessionResultScores(
+    sessionId,
+    toResultScoreColumns(scoreDecisions(snapshot, decisionsFromAnswers(answers))),
+  );
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express,
@@ -341,8 +379,9 @@ export async function registerRoutes(
   const requireSessionAccess = requireSimulationAccess(sessionStorage);
   const requireAuthorizedExport = requireExportAccess(sessionStorage);
 
+  // Ответ один для всех: полный контент сотрудник берёт из /api/staff/content.
   app.get("/api/simulation-content", (_req, res) => {
-    res.json(contentStorage.getPublicContent(false));
+    res.json(toParticipantContent(contentStorage.getPublicContent(false)));
   });
 
   app.get("/api/health", (_req, res) => {
@@ -578,33 +617,102 @@ export async function registerRoutes(
     }),
   );
 
-  app.post("/api/sessions", validateBody(createSimulationSessionSchema), (req, res, next) => {
+  app.post("/api/sessions", sessionCreateRateLimiter, validateBody(createSimulationSessionSchema), (req, res, next) => {
     try {
       const body = req.validatedBody as z.infer<typeof createSimulationSessionSchema>;
-      const participant = sessionStorage.createOrFindParticipant(
-        body.participantName || "Участник",
-        body.participantExternalId || null,
-      );
+      // Старая вкладка не умеет отправлять решения через /decide.
+      if (body.protocol !== 2) {
+        res.status(426).json({ message: "Обновите страницу", code: "CLIENT_OUTDATED" });
+        return;
+      }
+      // Участник открывает смену по коду оценщика; сотрудник может и без кода.
+      const live = body.live
+        ? liveSessionService.getSessionByAccessCode(normalizeLiveAccessCode(body.live.accessCode))
+        : null;
+      if (body.live && live?.config.liveSessionId !== body.live.liveSessionId) {
+        res.status(403).json({ message: "Код не подходит. Введите код от оценщика.", code: "LIVE_CODE_INVALID" });
+        return;
+      }
       const staff = req.session.staff;
+      if (!live && !staff) {
+        res.status(403).json({ message: "Начать смену можно по коду оценщика.", code: "LIVE_CODE_REQUIRED" });
+        return;
+      }
+
       const sessionToken = createSimulationSessionToken();
+      const participantTokenHash = hashSimulationSessionToken(sessionToken);
+
+      // Один код — одна смена: повторный запрос возвращает её же с новым токеном.
+      // Между проверкой и привязкой нет await, два запроса не заведут две смены.
+      const boundId = live ? liveSessionService.getRuntimeSessionId(live.config.liveSessionId) : null;
+      const bound = boundId != null ? sessionStorage.getSimulationSession(boundId) : null;
+      if (bound) {
+        const reissued = sessionStorage.updateSimulationSession(bound.id, { participantTokenHash });
+        const publicSession = toPublicSimulationSession(reissued);
+        recordAudit(req, {
+          area: "simulation",
+          action: "simulation_session_resumed",
+          entityType: "simulation-session",
+          entityId: bound.id,
+          summary: `Выдан новый токен смены участника ${bound.participantName}`,
+          after: publicSession,
+        });
+        res.json({ ...publicSession, sessionToken });
+        return;
+      }
+
+      // По коду состав и условия смены задаёт оценщик, а не тело запроса.
+      const config = live?.config;
+      const setup = config
+        ? {
+            participantName: config.participantName,
+            participantExternalId: null,
+            participantEmail: config.participantEmail || body.participantEmail,
+            assessorName: config.assessorName,
+            difficulty: config.difficulty,
+            selectedCaseIds: config.selectedCaseIds,
+            selectedChannelItemIds: config.selectedChannelItemIds,
+            enabledChannels: config.enabledChannels,
+            manualSelection: config.manualSelection,
+            timeLimit: config.timeLimit,
+            isTestMode: config.isTestMode,
+            speedMultiplier: config.speedMultiplier,
+            technicalStatus: "in_progress",
+          }
+        : body;
+      const evaluator = config ? undefined : staff;
+      const participant = sessionStorage.createOrFindParticipant(
+        setup.participantName || "Участник",
+        setup.participantExternalId || null,
+      );
+      const scoringSnapshot = buildScoringSnapshot(
+        contentStorage.getPublicContent(true),
+        setup.difficulty || "medium",
+        setup.selectedCaseIds || [],
+        { enabledChannels: setup.enabledChannels, selectedChannelItemIds: setup.selectedChannelItemIds },
+      );
       const session = sessionStorage.createSimulationSession({
         participantId: participant?.id || null,
-        participantTokenHash: hashSimulationSessionToken(sessionToken),
-        participantName: body.participantName || participant?.fullName || "Участник",
-        participantEmail: body.participantEmail || null,
-        evaluatorAccountId: staff?.role === "evaluator" ? staff.id : null,
-        evaluatorName: body.assessorName || staff?.displayName || "",
-        difficulty: body.difficulty || "medium",
-        selectedCaseIdsJson: JSON.stringify(body.selectedCaseIds || []),
-        enabledChannelsJson: JSON.stringify(body.enabledChannels || {}),
-        manualSelection: Boolean(body.manualSelection),
-        timeLimit: body.timeLimit || 240,
-        isTestMode: Boolean(body.isTestMode),
-        speedMultiplier: body.speedMultiplier || 1,
+        participantTokenHash,
+        participantName: setup.participantName || participant?.fullName || "Участник",
+        participantEmail: setup.participantEmail || null,
+        evaluatorAccountId: evaluator?.role === "evaluator" ? evaluator.id : null,
+        evaluatorName: setup.assessorName || evaluator?.displayName || "",
+        difficulty: setup.difficulty || "medium",
+        selectedCaseIdsJson: JSON.stringify(setup.selectedCaseIds || []),
+        enabledChannelsJson: JSON.stringify(setup.enabledChannels || {}),
+        manualSelection: Boolean(setup.manualSelection),
+        timeLimit: setup.timeLimit || 240,
+        isTestMode: Boolean(setup.isTestMode),
+        speedMultiplier: setup.speedMultiplier || 1,
         startedAt: body.startedAt || new Date().toISOString(),
         completedAt: null,
-        technicalStatus: body.technicalStatus || "in_progress",
+        technicalStatus: setup.technicalStatus || "in_progress",
+        scoringSnapshotJson: JSON.stringify(scoringSnapshot),
       });
+      if (live) {
+        liveSessionService.bindRuntimeSession(live.config.liveSessionId, session.id);
+      }
 
       const publicSession = toPublicSimulationSession(session);
       recordAudit(req, {
@@ -1008,9 +1116,20 @@ export async function registerRoutes(
     const body = req.validatedBody as z.infer<typeof patchSessionSchema>;
     const sessionId = parseInt(id, 10);
     const before = sessionStorage.getSimulationSession(sessionId);
+    const technicalStatus = body.technicalStatus || body.status || "completed";
+    // Завершённая смена в работу не возвращается. Повторное завершение и запоздавшее
+    // прерывание от закрывающейся вкладки ничего не меняют.
+    if (before?.technicalStatus === "completed") {
+      if (technicalStatus === "completed" || technicalStatus === "interrupted") {
+        res.json(toPublicSimulationSession(before));
+      } else {
+        res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
+      }
+      return;
+    }
     const updated = sessionStorage.updateSimulationSession(sessionId, {
       completedAt: body.completedAt || null,
-      technicalStatus: body.technicalStatus || body.status || "completed",
+      technicalStatus,
     });
     if (!updated) {
       return res.status(404).json({ message: "Session not found" });
@@ -1021,8 +1140,8 @@ export async function registerRoutes(
       entityType: "simulation-session",
       entityId: sessionId,
       summary: `Обновлен статус симуляции #${sessionId}`,
-      before,
-      after: updated,
+      before: before ? toPublicSimulationSession(before) : before,
+      after: toPublicSimulationSession(updated),
     });
     res.json(toPublicSimulationSession(updated));
   });
@@ -1031,21 +1150,65 @@ export async function registerRoutes(
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof addSessionAnswerSchema>;
+      if (sessionStorage.countSessionAnswers(parseInt(id, 10)) >= MAX_SESSION_DECISIONS) {
+        res.status(409).json({ message: "Достигнут предел ответов на смену", code: "SESSION_ANSWER_LIMIT" });
+        return;
+      }
+      const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
+      // Ответ /answers называет балл любого варианта: в новых сменах решения идут только через /decide.
+      if (snapshot?.version === 2) {
+        res.status(409).json({ message: "Обновите страницу", code: "SESSION_USE_DECIDE" });
+        return;
+      }
+      if (req.simulationSession!.technicalStatus === "completed") {
+        res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
+        return;
+      }
+      const resolved = snapshot
+        ? resolveDecision(snapshot, {
+            sourceType: body.sourceType,
+            contentId: body.contentId,
+            cycle: body.cycle,
+            optionId: body.optionId,
+            optionText: body.optionText,
+            timer: body.details?.timer,
+          })
+        : null;
+      // Со снимком баллы клиента не берутся: не нашли вариант — решение ничего не даёт.
+      const scored = snapshot
+        ? {
+            optionLevel: resolved?.option.level ?? body.optionLevel ?? 0,
+            score: resolved?.score ?? 0,
+            competencyScores: resolved?.option.competencyScores ?? {},
+            details: {
+              ...body.details,
+              optionId: resolved?.option.id,
+              baseScore: resolved?.option.score ?? 0,
+              timerPenalty: resolved?.timerPenalty ?? 0,
+            },
+          }
+        : {
+            optionLevel: body.optionLevel ?? 0,
+            score: body.score ?? 0,
+            competencyScores: body.competencyScores || {},
+            details: body.details || {},
+          };
       const answer = sessionStorage.addSessionAnswer({
         sessionId: parseInt(id, 10),
         sourceType: body.sourceType,
         contentId: body.contentId,
         caseTitle: body.caseTitle || "",
         cycle: body.cycle || 1,
-        optionLevel: body.optionLevel ?? 0,
+        optionLevel: scored.optionLevel,
         optionText: body.optionText || "",
-        score: body.score ?? 0,
+        score: scored.score,
         rawEffectsJson: JSON.stringify(body.rawEffects || {}),
-        competencyScoresJson: JSON.stringify(body.competencyScores || {}),
-        detailsJson: JSON.stringify(body.details || {}),
+        competencyScoresJson: JSON.stringify(scored.competencyScores),
+        detailsJson: JSON.stringify(scored.details),
         timestamp: body.timestamp || new Date().toISOString(),
         simTime: body.simTime || "",
       });
+      if (snapshot) refreshResultFromAnswers(parseInt(id, 10), snapshot);
       const session = sessionStorage.getSimulationSession(parseInt(id, 10));
       recordAudit(req, {
         area: "simulation",
@@ -1071,10 +1234,42 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/sessions/:id/decide", validateParams(sessionIdParamSchema), requireSessionAccess, validateBody(decideSchema), (req, res, next) => {
+    try {
+      const session = req.simulationSession!;
+      const result = decide(session, req.validatedBody as DecideRequest);
+      if (result.status === 200 && result.answer) {
+        const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
+        if (snapshot) refreshResultFromAnswers(session.id, snapshot);
+        recordAudit(req, {
+          area: "simulation",
+          action: "simulation_answer_recorded",
+          actor: req.session.staff || {
+            username: session.participantName || "participant",
+            displayName: session.participantName || "Участник",
+            role: "participant",
+          },
+          entityType: "session-answer",
+          entityId: result.answer.id,
+          summary: `Сохранен ответ в симуляции #${session.id}: ${result.answer.caseTitle}`,
+          after: result.answer,
+          metadata: { sessionId: session.id },
+        });
+      }
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      next(internalApiError("SIMULATION_ANSWER_SAVE_FAILED", "Не удалось сохранить ответ участника.", error));
+    }
+  });
+
   app.post("/api/sessions/:id/metrics", validateParams(sessionIdParamSchema), requireSessionAccess, validateBody(addSessionMetricsSchema), (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof addSessionMetricsSchema>;
+      if (req.simulationSession!.technicalStatus === "completed") {
+        res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
+        return;
+      }
       const metrics = sessionStorage.addSessionMetrics({
         sessionId: parseInt(id, 10),
         timestamp: body.timestamp || new Date().toISOString(),
@@ -1098,11 +1293,60 @@ export async function registerRoutes(
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof upsertSessionResultSchema>;
-      const result = sessionStorage.upsertSessionResult({
-        sessionId: parseInt(id, 10),
+      const sessionId = parseInt(id, 10);
+      const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
+      // После завершения смены паузы, таймеры и показатели не переписываются.
+      const stored = req.simulationSession!.technicalStatus === "completed"
+        ? sessionStorage.getSessionResult(sessionId)
+        : null;
+      let scoreColumns = {
         totalScore: body.totalScore || 0,
         averageScore: body.averageScore || 0,
         competencyAveragesJson: JSON.stringify(body.competencyAverages || {}),
+        scoreSource: "unverified",
+      };
+      if (snapshot) {
+        // В новых сменах итог считается только по решениям, принятым сервером.
+        const submitted = snapshot.version === 2 ? undefined : body.decisions;
+        const score = scoreDecisions(
+          snapshot,
+          submitted ?? decisionsFromAnswers(sessionStorage.getSessionAnswers(sessionId)),
+        );
+        scoreColumns = toResultScoreColumns(score);
+        if (!stored) {
+          sessionStorage.updateSimulationSession(sessionId, {
+            scoringSnapshotJson: JSON.stringify({ ...snapshot, resultFromAnswers: !submitted }),
+          });
+        }
+        const competencyDiffers = Object.keys({ ...score.competencyAverages, ...body.competencyAverages })
+          .some((key) => score.competencyAverages[key] !== body.competencyAverages[key]);
+        if (
+          score.unmatched > 0
+          || competencyDiffers
+          || body.totalScore !== score.totalScore
+          || body.averageScore !== score.averageScore
+        ) {
+          console.warn(
+            `[scoring] session ${sessionId}: client total=${body.totalScore} average=${body.averageScore}, `
+            + `server total=${score.totalScore} average=${score.averageScore}, `
+            + `competencies differ=${competencyDiffers}, unmatched=${score.unmatched}`,
+          );
+        }
+      }
+      if (stored) {
+        const sameScore = stored.totalScore === scoreColumns.totalScore
+          && stored.averageScore === scoreColumns.averageScore
+          && stored.competencyAveragesJson === scoreColumns.competencyAveragesJson;
+        if (!sameScore) {
+          res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
+          return;
+        }
+        res.json(stored);
+        return;
+      }
+      const result = sessionStorage.upsertSessionResult({
+        sessionId,
+        ...scoreColumns,
         finalMetricsJson: JSON.stringify(body.finalMetrics || {}),
         timersJson: JSON.stringify(body.timers || []),
         pausesJson: JSON.stringify(body.pauses || []),
@@ -1193,6 +1437,7 @@ export async function registerRoutes(
         participantRole: "",
         difficulty: details.session.difficulty as any,
         selectedCaseIds: parseStoredJson<string[]>(details.session.selectedCaseIdsJson, []),
+        selectedChannelItemIds: snapshot.state.selectedChannelItemIds,
         manualSelection: Boolean(details.session.manualSelection),
         repeatCases: false,
         timeLimit: Number(details.session.timeLimit || 60),
@@ -1211,12 +1456,15 @@ export async function registerRoutes(
           liveSessionId: "",
         },
         status: "running",
+        runtimeSessionId: sessionId,
       });
       const recovered = liveSessionService.getSessionById(config.liveSessionId);
 
+      const scoring = parseScoringSnapshot(sessionStorage.getSimulationSession(sessionId)?.scoringSnapshotJson);
       sessionStorage.updateSimulationSession(sessionId, {
         technicalStatus: "in_progress",
         completedAt: null,
+        ...(scoring ? { scoringSnapshotJson: JSON.stringify({ ...scoring, openCycles: true }) } : {}),
       });
 
       recordAudit(req, {
@@ -1238,7 +1486,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/live-sessions/join", validateBody(joinLiveSessionSchema), (req, res) => {
+  app.post("/api/live-sessions/join", liveJoinRateLimiter, validateBody(joinLiveSessionSchema), (req, res) => {
     const body = req.validatedBody as z.infer<typeof joinLiveSessionSchema>;
     const accessCode = normalizeLiveAccessCode(String(body.accessCode || ""));
     if (!accessCode) {
@@ -1258,6 +1506,8 @@ export async function registerRoutes(
       });
       return res.status(404).json({ message: "Live session not found" });
     }
+
+    rememberAcceptedCode(req, accessCode);
 
     // участник сам вводит корпоративную почту при входе (оценщик её не назначает)
     if (body.email) {

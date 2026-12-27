@@ -139,6 +139,10 @@ export const scheduleTrainingMailSchema = z.object({
  * Валидация всех полей с ограничениями диапазонов.
  */
 export const createSimulationSessionSchema = z.object({
+  /** 2 — клиент отправляет решения через /decide */
+  protocol: z.number().int().optional(),
+  /** участник без входа открывает смену по коду оценщика */
+  live: z.object({ liveSessionId: z.string().min(1).max(100), accessCode: z.string().min(1).max(20) }).optional(),
   participantName: nameSchema.optional().default("Участник"),
   participantExternalId: z.string().max(100).nullable().optional().default(null),
   /** участник вводит сам при входе по коду (не оценщик) — для обратной связи и дальнейшей коммуникации */
@@ -165,14 +169,32 @@ export const createSimulationSessionSchema = z.object({
   technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional().default("in_progress"),
 });
 
+/** interrupted — смена закрыта до конца или с превышением лимита пауз. */
+const sessionStatusSchema = z.enum(["in_progress", "completed", "interrupted", "cancelled"]);
+
 /**
  * Схема для обновления сессии (PATCH).
  */
 export const patchSessionSchema = z.object({
   completedAt: utcDateTimeSchema.nullable().optional(),
-  technicalStatus: z.enum(["in_progress", "completed", "cancelled"]).optional(),
-  status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
+  technicalStatus: sessionStatusSchema.optional(),
+  status: sessionStatusSchema.optional(),
 });
+
+/**
+ * Защита от мусорной нагрузки. Решения человек принимает руками, поэтому честной смене
+ * столько не нужно, хотя на одно решение ответов бывает несколько: по обратной ссылке
+ * кейса цикл проходят повторно.
+ */
+export const MAX_SESSION_DECISIONS = 2_000;
+
+/** Честные details — тексты кейса и таймер, единицы килобайт. */
+const MAX_ANSWER_JSON_LENGTH = 20_000;
+
+const boundedAnswerRecord = z.record(z.string(), z.any()).refine(
+  (value) => JSON.stringify(value).length <= MAX_ANSWER_JSON_LENGTH,
+  "Слишком большой объект в ответе",
+);
 
 /**
  * Схема для добавления ответа в сессию.
@@ -180,16 +202,35 @@ export const patchSessionSchema = z.object({
 export const addSessionAnswerSchema = z.object({
   sourceType: z.enum(["main_case", "email", "messenger", "video"]),
   contentId: idStringSchema,
-  caseTitle: z.string().max(200).optional(),
+  // Название письма редактор принимает до 300 знаков, клиент добавляет к нему «Письмо: ».
+  caseTitle: z.string().max(400).optional(),
   cycle: z.number().int().min(1).max(100).optional().default(1),
   optionLevel: z.number().int().min(0).max(100).optional(),
-  optionText: z.string().max(1000).optional(),
+  optionId: z.string().max(200).optional(),
+  optionText: z.string().max(5_000).optional(),
   score: z.number().min(0).max(100).optional(),
-  rawEffects: z.record(z.string(), z.any()).optional().default({}),
+  rawEffects: boundedAnswerRecord.optional().default({}),
   competencyScores: z.record(z.string(), z.number().min(0).max(100)).optional().default({}),
-  details: z.record(z.string(), z.any()).optional().default({}),
+  details: boundedAnswerRecord.optional().default({}),
   timestamp: utcDateTimeSchema.optional(),
   simTime: z.string().max(50).optional().default(""),
+});
+
+/** Решение участника. */
+export const decideSchema = z.object({
+  sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+  contentId: idStringSchema,
+  cycle: z.number().int().min(1).max(100),
+  visit: z.number().int().min(0).max(100),
+  optionId: z.string().min(1).max(200),
+  caseTitle: z.string().max(400).optional().default(""),
+  simTime: z.string().max(50).optional().default(""),
+  details: z.object({
+    channelLabel: z.string().max(100).optional().default(""),
+    responsibility: z.string().max(500).optional().default(""),
+    zoneLabel: z.string().max(500).optional().default(""),
+    timer: boundedAnswerRecord.nullable().optional().default(null),
+  }),
 });
 
 /**
@@ -204,17 +245,34 @@ export const addSessionMetricsSchema = z.object({
   deliveryStatus: z.number().optional().default(0),
 });
 
+/** Решение участника: что выбрано и с каким таймером. Баллы сервер берёт из снимка смены. */
+const resultDecisionSchema = z.object({
+  sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+  contentId: idStringSchema,
+  cycle: z.number().int().min(1).max(100),
+  optionId: z.string().max(200).optional(),
+  optionText: z.string().max(5_000).optional(),
+  timestamp: z.string().max(50).optional(),
+  timer: z.object({
+    wasOverdue: z.boolean().optional(),
+    overdueSeconds: z.number().optional(),
+  }).nullable().optional(),
+});
+
 /**
  * Схема для сохранения результата сессии.
  */
 export const upsertSessionResultSchema = z.object({
-  totalScore: z.number().min(0).max(100).optional().default(0),
+  // Сумма баллов решений, а не процент: у длинной смены больше 100. Предел — только от мусора.
+  totalScore: z.number().min(0).max(100_000).optional().default(0),
   averageScore: z.number().min(0).max(100).optional().default(0),
   competencyAverages: z.record(z.string(), z.number().min(0).max(100)).optional().default({}),
   finalMetrics: z.record(z.string(), z.any()).optional().default({}),
   timers: z.array(z.record(z.string(), z.any())).optional().default([]),
   pauses: z.array(z.record(z.string(), z.any())).optional().default([]),
   exportedAt: utcDateTimeSchema.nullable().optional().default(null),
+  /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
+  decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
 });
 
 /**
@@ -557,9 +615,9 @@ function limitedPdfRecord<T extends z.ZodTypeAny>(valueSchema: T, maxKeys: numbe
 }
 
 const pdfDecisionSchema = z.object({
-  caseTitle: pdfSafeText(300).optional().default(""),
+  caseTitle: pdfSafeText(400).optional().default(""),
   cycle: z.number().int().min(0).max(1000).optional(),
-  optionText: pdfSafeText(3000).optional().default(""),
+  optionText: pdfSafeText(5_000).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
   competencyScores: limitedPdfRecord(pdfCompetencyScoreSchema, 60).optional().default({}),
@@ -584,10 +642,10 @@ const pdfVerdictSchema = z.object({
 }).strict();
 
 const pdfImpactfulDecisionSchema = z.object({
-  caseTitle: pdfSafeText(300).optional().default(""),
+  caseTitle: pdfSafeText(400).optional().default(""),
   score: pdfScoreSchema.optional().default(0),
   simTime: pdfSafeText(80).optional().default(""),
-  optionText: pdfSafeText(3000).optional().default(""),
+  optionText: pdfSafeText(5_000).optional().default(""),
   taskType: pdfSafeText(120).optional().default(""),
   impactMagnitude: pdfNumberSchema.optional().default(0),
 }).strict();
@@ -647,7 +705,7 @@ export const excelExportSchema = z.object({
  * Схема для получения списка результатов (query params).
  */
 export const listResultsQuerySchema = z.object({
-  status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
+  status: sessionStatusSchema.optional(),
   participantName: z.string().max(100).optional(),
 });
 

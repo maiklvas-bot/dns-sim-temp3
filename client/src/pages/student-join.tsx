@@ -22,6 +22,7 @@ import {
 } from "@/lib/live-session";
 import { BRAND_ASSETS, hideMissingBrandAsset } from "@/lib/brand-assets";
 import { getSimulationContentSnapshot, getSimulationSettingsSnapshot, resolveSimulationBriefingHtml } from "@/lib/runtime-content";
+import { joinByCode } from "@/lib/join-by-code";
 import { joinZrdMatch } from "@/features/zrd/zrd-match-api";
 import { storeZrdSeat } from "@/features/zrd/useZrdMatch";
 
@@ -53,21 +54,21 @@ export default function StudentJoinPage() {
       await primeAudioPlayback();
       dispatch({ type: "RESET" });
       resetLiveSimulation();
-      const session = await joinRemoteLiveSimulation(normalizedCode, participantEmail.trim() || undefined);
-      setPendingLiveSimulationState(session);
-      setLiveSimulationRole("student");
-      navigate("/simulation");
-    } catch (liveError) {
-      // Один вход — два типа кодов: не live-сессия? Пробуем матч ЗРД тем же кодом.
-      try {
-        const seat = await joinZrdMatch(normalizedCode);
-        storeZrdSeat(seat.matchId, seat.seatIdx, seat.token);
+      const joined = await joinByCode({
+        joinZrd: () => joinZrdMatch(normalizedCode),
+        joinLive: () => joinRemoteLiveSimulation(normalizedCode, participantEmail.trim() || undefined),
+      });
+      if (joined.kind === "zrd") {
+        storeZrdSeat(joined.seat.matchId, joined.seat.seatIdx, joined.seat.token);
         navigate("/zrd");
         return;
-      } catch {
-        console.error("Failed to join live session", liveError);
-        setJoinError("Код не найден: ни живой сессии, ни матча ЗРД. Проверьте код у оценщика.");
       }
+      setPendingLiveSimulationState(joined.session);
+      setLiveSimulationRole("student");
+      navigate("/simulation");
+    } catch (error) {
+      console.error("Failed to join live session", error);
+      setJoinError((error as { status?: number }).status === 429 ? "Слишком много попыток. Подождите и попробуйте снова." : "Код не найден: ни живой сессии, ни матча ЗРД. Проверьте код у оценщика.");
     } finally {
       setIsJoining(false);
     }

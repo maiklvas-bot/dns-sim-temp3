@@ -39,7 +39,7 @@ function getPersistedSessionSecret(): string {
   }
 }
 
-function getSessionSecret(): string {
+export function getSessionSecret(): string {
   const envSecret = process.env.SESSION_SECRET;
   if (envSecret && envSecret.length >= 32) {
     return envSecret;

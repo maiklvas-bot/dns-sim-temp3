@@ -363,6 +363,8 @@ export const simulationSessions = sqliteTable("simulation_sessions", {
   startedAt: text("started_at").notNull(),
   completedAt: text("completed_at"),
   technicalStatus: text("technical_status").notNull().default("in_progress"), // in_progress | completed | interrupted
+  /** баллы вариантов, веса и сложность на момент старта; null у смен, начатых до появления снимка */
+  scoringSnapshotJson: text("scoring_snapshot_json"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => ({
@@ -385,6 +387,8 @@ export const sessionAnswers = sqliteTable("session_answers", {
   detailsJson: text("details_json").notNull().default("{}"),
   timestamp: text("timestamp").notNull(),
   simTime: text("sim_time").notNull(),
+  /** Только у решений, принятых через /decide. */
+  decisionKey: text("decision_key"),
 }, (table) => ({
   sessionIdx: index("session_answers_session_idx").on(table.sessionId),
 }));
@@ -399,6 +403,8 @@ export const sessionResults = sqliteTable("session_results", {
   timersJson: text("timers_json").notNull().default("[]"),
   pausesJson: text("pauses_json").notNull().default("[]"),
   exportedAt: text("exported_at"),
+  /** "server" | "unverified"; null у результатов, сохранённых раньше */
+  scoreSource: text("score_source"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => ({
   sessionIdx: uniqueIndex("session_results_session_idx").on(table.sessionId),

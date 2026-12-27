@@ -57,9 +57,6 @@ export default function DecisionJournal() {
                   >
                     Балл: {d.score}/5
                   </Badge>
-                  <Badge variant="outline" className="text-[10px] border-border text-foreground">
-                    Вариант {d.optionLevel}
-                  </Badge>
                 </div>
                 {/* Mini consequence summary */}
                 {d.consequences.length > 0 && (

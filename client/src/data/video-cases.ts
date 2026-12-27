@@ -1,4 +1,4 @@
-import type { VideoCase, VideoOption } from "@shared/simulation-content";
+import type { RuntimeVideoCase as VideoCase, RuntimeOption as VideoOption } from "@shared/simulation-content";
 import { createRuntimeArrayProxy, getSimulationContentSnapshot } from "@/lib/runtime-content";
 
 export type { VideoCase, VideoOption };

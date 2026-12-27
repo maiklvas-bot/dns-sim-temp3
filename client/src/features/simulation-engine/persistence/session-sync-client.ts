@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/queryClient";
+import type { DecideRequest, DecideResponse } from "@shared/simulation-content";
 import {
   buildSimulationAccessHeaders,
   setSimulationSessionCredential,
@@ -15,16 +16,19 @@ function sessionRequest(
   sessionId: number,
   suffix = "",
   data?: unknown,
-  options?: { keepalive?: boolean },
+  options?: { keepalive?: boolean; timeoutMs?: number },
 ) {
   return apiRequest(method, `/api/sessions/${sessionId}${suffix}`, data, {
     headers: buildSimulationAccessHeaders(sessionId),
     keepalive: options?.keepalive,
+    timeoutMs: options?.timeoutMs,
   });
 }
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 export async function createPersistedSession(payload: unknown): Promise<CreatedSimulationSession> {
-  const response = await apiRequest("POST", "/api/sessions", payload);
+  const response = await apiRequest("POST", "/api/sessions", payload, { timeoutMs: REQUEST_TIMEOUT_MS });
   const session = await response.json() as CreatedSimulationSession;
   const sessionId = Number(session.id);
 
@@ -49,8 +53,9 @@ export function updatePersistedSession(
   return sessionRequest("PATCH", sessionId, "", payload, options);
 }
 
-export function appendPersistedAnswer(sessionId: number, payload: unknown) {
-  return sessionRequest("POST", sessionId, "/answers", payload);
+export async function sendDecision(sessionId: number, payload: DecideRequest): Promise<DecideResponse> {
+  const response = await sessionRequest("POST", sessionId, "/decide", payload, { timeoutMs: REQUEST_TIMEOUT_MS });
+  return response.json();
 }
 
 export function appendPersistedMetrics(sessionId: number, payload: unknown) {

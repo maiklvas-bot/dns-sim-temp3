@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { z } from "zod";
 
 /**
  * Единая почтовая служба SimCenter/ЗРД. Конфигурируется через .env (generic SMTP,
@@ -123,7 +124,10 @@ export async function sendFeedbackMail(payload: FeedbackPayload): Promise<{ reci
     payload.message,
   ].filter((line): line is string => line !== null);
 
-  const replyTo = payload.contact && payload.contact.includes("@") ? payload.contact.trim() : undefined;
+  // replyTo разбирает парсер адресов nodemailer: туда идёт только одиночный адрес.
+  // Любой другой контакт остаётся строкой в тексте письма.
+  const contact = z.string().trim().email().safeParse(payload.contact);
+  const replyTo = contact.success ? contact.data : undefined;
 
   await transport.sendMail({
     from,

@@ -9,7 +9,6 @@ export interface PersistedSimulationDraft<TState> {
   liveRole: LiveSimulationRole;
   liveSessionId: string | null;
   state: TState;
-  persistedAnswerCount: number;
   persistedMetricCount: number;
   completedSessionKey: string | null;
 }
@@ -35,8 +34,7 @@ export function persistSimulationState<TState>(
   liveRole: LiveSimulationRole,
   liveSessionId: string | null,
   syncMeta: {
-    persistedAnswerCount: number;
-    persistedMetricCount: number;
+      persistedMetricCount: number;
     completedSessionKey: string | null;
   },
 ) {

@@ -72,6 +72,16 @@ export class SessionStorage {
     return db.insert(sessionAnswers).values(input).returning().get();
   }
 
+  findDecision(sessionId: number, decisionKey: string) {
+    return db.select().from(sessionAnswers)
+      .where(and(eq(sessionAnswers.sessionId, sessionId), eq(sessionAnswers.decisionKey, decisionKey))).get();
+  }
+
+  countSessionAnswers(sessionId: number) {
+    return db.select({ count: sql<number>`count(*)` }).from(sessionAnswers)
+      .where(eq(sessionAnswers.sessionId, sessionId)).get()!.count;
+  }
+
   addSessionMetrics(input: InsertSessionMetrics) {
     return db.insert(sessionMetrics).values(input).returning().get();
   }
@@ -85,6 +95,13 @@ export class SessionStorage {
       ...input,
       createdAt: new Date().toISOString(),
     }).returning().get();
+  }
+
+  updateSessionResultScores(
+    sessionId: number,
+    scores: Pick<InsertSessionResult, "totalScore" | "averageScore" | "competencyAveragesJson" | "scoreSource">,
+  ) {
+    db.update(sessionResults).set(scores).where(eq(sessionResults.sessionId, sessionId)).run();
   }
 
   getSessionAnswers(sessionId: number) {
@@ -155,8 +172,15 @@ export class SessionStorage {
     const metrics = this.getSessionMetrics(sessionId);
     const result = this.getSessionResult(sessionId);
 
+    const { scoringSnapshotJson, ...rest } = session;
+    const publicSession = {
+      ...rest,
+      /** Пусто у смен, начатых до перемешивания вариантов. */
+      optionOrder: (parseJsonObject(scoringSnapshotJson, {}) as { optionOrder?: string }).optionOrder ?? null,
+    };
+
     return {
-      session,
+      session: publicSession,
       answers,
       metrics,
       result: result
