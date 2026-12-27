@@ -11,10 +11,18 @@ import { debriefStorage } from "./debrief-storage";
 import { buildWorkbookBuffer } from "./excel-export";
 import { requireExportAccess } from "./export-access";
 import { generatePdfBuffer } from "./pdf-export";
-import { contentStorage } from "./content-storage";
+import { contentStorage, toParticipantContent } from "./content-storage";
 import type { EditableEmailCase, EditableMessengerCase, EditableSimCase, EditableVideoCase } from "./content-storage";
 import { liveSessionService, normalizeLiveAccessCode } from "./live-session-service";
 import { sessionStorage } from "./session-storage";
+import {
+  buildScoringSnapshot,
+  decisionsFromAnswers,
+  parseScoringSnapshot,
+  resolveDecision,
+  scoreDecisions,
+  type ScoringSnapshot,
+} from "./session-scoring";
 import {
   createSimulationSessionToken,
   hashSimulationSessionToken,
@@ -96,6 +104,7 @@ import {
   studentSyncSchema,
   upsertSessionResultSchema,
   validateBody,
+  MAX_SESSION_DECISIONS,
   validateParams,
   validateQuery,
 } from "./middleware/validation";
@@ -288,6 +297,9 @@ function buildRecoveredLiveSnapshot(sessionDetails: NonNullable<ReturnType<typeo
       sessionId: session.id,
       difficulty: session.difficulty,
       selectedCaseIds,
+      // В деталях сессии снимка нет — он не уходит наружу, читаем строку сессии.
+      selectedChannelItemIds: parseScoringSnapshot(sessionStorage.getSimulationSession(session.id)?.scoringSnapshotJson)
+        ?.selectedChannelItemIds,
       manualSelection: Boolean(session.manualSelection),
       repeatCases: false,
       timeLimit: Number(session.timeLimit || 60),
@@ -333,6 +345,26 @@ function buildRecoveredLiveSnapshot(sessionDetails: NonNullable<ReturnType<typeo
   };
 }
 
+/** Поля итога, посчитанные сервером, в том виде, в каком они лежат в session_results. */
+function toResultScoreColumns(score: ReturnType<typeof scoreDecisions>) {
+  return {
+    totalScore: score.totalScore,
+    averageScore: score.averageScore,
+    competencyAveragesJson: JSON.stringify(score.competencyAverages),
+    scoreSource: score.unmatched > 0 ? "unverified" : "server",
+  };
+}
+
+/** Пересчитать по ответам результат, присланный без списка решений раньше последнего ответа. */
+function refreshResultFromAnswers(sessionId: number, snapshot: ScoringSnapshot) {
+  if (!snapshot.resultFromAnswers) return;
+  const answers = sessionStorage.getSessionAnswers(sessionId);
+  sessionStorage.updateSessionResultScores(
+    sessionId,
+    toResultScoreColumns(scoreDecisions(snapshot, decisionsFromAnswers(answers))),
+  );
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express,
@@ -341,8 +373,9 @@ export async function registerRoutes(
   const requireSessionAccess = requireSimulationAccess(sessionStorage);
   const requireAuthorizedExport = requireExportAccess(sessionStorage);
 
-  app.get("/api/simulation-content", (_req, res) => {
-    res.json(contentStorage.getPublicContent(false));
+  app.get("/api/simulation-content", (req, res) => {
+    const content = contentStorage.getPublicContent(false);
+    res.json(req.session.staff ? content : toParticipantContent(content));
   });
 
   app.get("/api/health", (_req, res) => {
@@ -587,6 +620,12 @@ export async function registerRoutes(
       );
       const staff = req.session.staff;
       const sessionToken = createSimulationSessionToken();
+      const scoringSnapshot = buildScoringSnapshot(
+        contentStorage.getPublicContent(true),
+        body.difficulty || "medium",
+        body.selectedCaseIds || [],
+        { enabledChannels: body.enabledChannels, selectedChannelItemIds: body.selectedChannelItemIds },
+      );
       const session = sessionStorage.createSimulationSession({
         participantId: participant?.id || null,
         participantTokenHash: hashSimulationSessionToken(sessionToken),
@@ -604,6 +643,7 @@ export async function registerRoutes(
         startedAt: body.startedAt || new Date().toISOString(),
         completedAt: null,
         technicalStatus: body.technicalStatus || "in_progress",
+        scoringSnapshotJson: JSON.stringify(scoringSnapshot),
       });
 
       const publicSession = toPublicSimulationSession(session);
@@ -1021,8 +1061,8 @@ export async function registerRoutes(
       entityType: "simulation-session",
       entityId: sessionId,
       summary: `Обновлен статус симуляции #${sessionId}`,
-      before,
-      after: updated,
+      before: before ? toPublicSimulationSession(before) : before,
+      after: toPublicSimulationSession(updated),
     });
     res.json(toPublicSimulationSession(updated));
   });
@@ -1031,21 +1071,56 @@ export async function registerRoutes(
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof addSessionAnswerSchema>;
+      if (sessionStorage.countSessionAnswers(parseInt(id, 10)) >= MAX_SESSION_DECISIONS) {
+        res.status(409).json({ message: "Достигнут предел ответов на смену", code: "SESSION_ANSWER_LIMIT" });
+        return;
+      }
+      const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
+      const resolved = snapshot
+        ? resolveDecision(snapshot, {
+            sourceType: body.sourceType,
+            contentId: body.contentId,
+            cycle: body.cycle,
+            optionId: body.optionId,
+            optionText: body.optionText,
+            timer: body.details?.timer,
+          })
+        : null;
+      // Со снимком баллы клиента не берутся: не нашли вариант — решение ничего не даёт.
+      const scored = snapshot
+        ? {
+            optionLevel: resolved?.option.level ?? body.optionLevel ?? 0,
+            score: resolved?.score ?? 0,
+            competencyScores: resolved?.option.competencyScores ?? {},
+            details: {
+              ...body.details,
+              optionId: resolved?.option.id,
+              baseScore: resolved?.option.score ?? 0,
+              timerPenalty: resolved?.timerPenalty ?? 0,
+            },
+          }
+        : {
+            optionLevel: body.optionLevel ?? 0,
+            score: body.score ?? 0,
+            competencyScores: body.competencyScores || {},
+            details: body.details || {},
+          };
       const answer = sessionStorage.addSessionAnswer({
         sessionId: parseInt(id, 10),
         sourceType: body.sourceType,
         contentId: body.contentId,
         caseTitle: body.caseTitle || "",
         cycle: body.cycle || 1,
-        optionLevel: body.optionLevel ?? 0,
+        optionLevel: scored.optionLevel,
         optionText: body.optionText || "",
-        score: body.score ?? 0,
+        score: scored.score,
         rawEffectsJson: JSON.stringify(body.rawEffects || {}),
-        competencyScoresJson: JSON.stringify(body.competencyScores || {}),
-        detailsJson: JSON.stringify(body.details || {}),
+        competencyScoresJson: JSON.stringify(scored.competencyScores),
+        detailsJson: JSON.stringify(scored.details),
         timestamp: body.timestamp || new Date().toISOString(),
         simTime: body.simTime || "",
       });
+      if (snapshot) refreshResultFromAnswers(parseInt(id, 10), snapshot);
       const session = sessionStorage.getSimulationSession(parseInt(id, 10));
       recordAudit(req, {
         area: "simulation",
@@ -1098,11 +1173,41 @@ export async function registerRoutes(
     try {
       const { id } = req.validatedParams as { id: string };
       const body = req.validatedBody as z.infer<typeof upsertSessionResultSchema>;
-      const result = sessionStorage.upsertSessionResult({
-        sessionId: parseInt(id, 10),
+      const sessionId = parseInt(id, 10);
+      const snapshot = parseScoringSnapshot(req.simulationSession!.scoringSnapshotJson);
+      let scoreColumns = {
         totalScore: body.totalScore || 0,
         averageScore: body.averageScore || 0,
         competencyAveragesJson: JSON.stringify(body.competencyAverages || {}),
+        scoreSource: "unverified",
+      };
+      if (snapshot) {
+        const score = scoreDecisions(
+          snapshot,
+          body.decisions ?? decisionsFromAnswers(sessionStorage.getSessionAnswers(sessionId)),
+        );
+        scoreColumns = toResultScoreColumns(score);
+        sessionStorage.updateSimulationSession(sessionId, {
+          scoringSnapshotJson: JSON.stringify({ ...snapshot, resultFromAnswers: !body.decisions }),
+        });
+        const competencyDiffers = Object.keys({ ...score.competencyAverages, ...body.competencyAverages })
+          .some((key) => score.competencyAverages[key] !== body.competencyAverages[key]);
+        if (
+          score.unmatched > 0
+          || competencyDiffers
+          || body.totalScore !== score.totalScore
+          || body.averageScore !== score.averageScore
+        ) {
+          console.warn(
+            `[scoring] session ${sessionId}: client total=${body.totalScore} average=${body.averageScore}, `
+            + `server total=${score.totalScore} average=${score.averageScore}, `
+            + `competencies differ=${competencyDiffers}, unmatched=${score.unmatched}`,
+          );
+        }
+      }
+      const result = sessionStorage.upsertSessionResult({
+        sessionId,
+        ...scoreColumns,
         finalMetricsJson: JSON.stringify(body.finalMetrics || {}),
         timersJson: JSON.stringify(body.timers || []),
         pausesJson: JSON.stringify(body.pauses || []),
@@ -1193,6 +1298,7 @@ export async function registerRoutes(
         participantRole: "",
         difficulty: details.session.difficulty as any,
         selectedCaseIds: parseStoredJson<string[]>(details.session.selectedCaseIdsJson, []),
+        selectedChannelItemIds: snapshot.state.selectedChannelItemIds,
         manualSelection: Boolean(details.session.manualSelection),
         repeatCases: false,
         timeLimit: Number(details.session.timeLimit || 60),

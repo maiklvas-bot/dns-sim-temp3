@@ -163,6 +163,17 @@ export const patchSessionSchema = z.object({
   status: z.enum(["in_progress", "completed", "cancelled"]).optional(),
 });
 
+/** Больше не бывает у честной смены: по одному ответу на решение, решения человек принимает руками. */
+export const MAX_SESSION_DECISIONS = 2_000;
+
+/** Честные details — тексты кейса и таймер, единицы килобайт. */
+const MAX_ANSWER_JSON_LENGTH = 20_000;
+
+const boundedAnswerRecord = z.record(z.any()).refine(
+  (value) => JSON.stringify(value).length <= MAX_ANSWER_JSON_LENGTH,
+  "Слишком большой объект в ответе",
+);
+
 /**
  * Схема для добавления ответа в сессию.
  */
@@ -172,11 +183,12 @@ export const addSessionAnswerSchema = z.object({
   caseTitle: z.string().max(200).optional(),
   cycle: z.number().int().min(1).max(100).optional().default(1),
   optionLevel: z.number().int().min(0).max(100).optional(),
-  optionText: z.string().max(1000).optional(),
+  optionId: z.string().max(200).optional(),
+  optionText: z.string().max(5_000).optional(),
   score: z.number().min(0).max(100).optional(),
-  rawEffects: z.record(z.any()).optional().default({}),
+  rawEffects: boundedAnswerRecord.optional().default({}),
   competencyScores: z.record(z.number().min(0).max(100)).optional().default({}),
-  details: z.record(z.any()).optional().default({}),
+  details: boundedAnswerRecord.optional().default({}),
   timestamp: z.string().datetime().optional(),
   simTime: z.string().max(50).optional().default(""),
 });
@@ -193,17 +205,34 @@ export const addSessionMetricsSchema = z.object({
   deliveryStatus: z.number().optional().default(0),
 });
 
+/** Решение участника: что выбрано и с каким таймером. Баллы сервер берёт из снимка смены. */
+const resultDecisionSchema = z.object({
+  sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+  contentId: idStringSchema,
+  cycle: z.number().int().min(1).max(100),
+  optionId: z.string().max(200).optional(),
+  optionText: z.string().max(5_000).optional(),
+  timestamp: z.string().max(50).optional(),
+  timer: z.object({
+    wasOverdue: z.boolean().optional(),
+    overdueSeconds: z.number().optional(),
+  }).nullable().optional(),
+});
+
 /**
  * Схема для сохранения результата сессии.
  */
 export const upsertSessionResultSchema = z.object({
-  totalScore: z.number().min(0).max(100).optional().default(0),
+  // Сумма баллов решений, а не процент: у длинной смены больше 100. Предел — только от мусора.
+  totalScore: z.number().min(0).max(100_000).optional().default(0),
   averageScore: z.number().min(0).max(100).optional().default(0),
   competencyAverages: z.record(z.number().min(0).max(100)).optional().default({}),
   finalMetrics: z.record(z.any()).optional().default({}),
   timers: z.array(z.record(z.any())).optional().default([]),
   pauses: z.array(z.record(z.any())).optional().default([]),
   exportedAt: z.string().datetime().nullable().optional().default(null),
+  /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
+  decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
 });
 
 /**

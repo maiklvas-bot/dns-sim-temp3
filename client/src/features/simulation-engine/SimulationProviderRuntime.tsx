@@ -48,6 +48,8 @@ import type {
 import {
   accumulateCompetencyTotals,
   calculateSimulationScoreSummary,
+  getTimerPenalty,
+  resolveDecisionScore,
 } from "@shared/simulation-scoring";
 import {
   consumePendingLiveSimulationState,
@@ -68,7 +70,7 @@ import {
 } from "./scheduling/case-scheduler";
 import type { SimulationAction as Action } from "./simulation-actions";
 import { getSignalTypeEmoji, getSignalTypeLabel, type RealisticMetrics } from "./simulation-types";
-import { getNotificationIntervalSeconds, getSimulationTickStep, getTimerPenalty } from "./timers/timer-utils";
+import { getNotificationIntervalSeconds, getSimulationTickStep } from "./timers/timer-utils";
 import {
   getLoadedMediaCount,
   preloadCaseMedia,
@@ -93,6 +95,8 @@ export interface DecisionRecord {
   caseTitle: string;
   cycle: number;
   optionLevel: number;
+  /** нет у решений из черновика или восстановленной смены — сервер ищет вариант по тексту */
+  optionId?: string;
   optionText: string;
   score: number;
   baseScore: number;
@@ -1051,6 +1055,15 @@ function buildSessionResultPayload(state: SimulationState): SessionResultPayload
     },
     timers: collectAllTimers(state),
     pauses: state.pauses,
+    decisions: state.decisions.map((decision) => ({
+      sourceType: decision.sourceType,
+      contentId: decision.caseId,
+      cycle: decision.cycle,
+      optionId: decision.optionId,
+      optionText: decision.optionText,
+      timestamp: decision.timestamp,
+      timer: decision.timer,
+    })),
   };
 }
 
@@ -1740,7 +1753,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         referenceElapsed: state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
 
       const decision: DecisionRecord = {
         caseId: caseData.id,
@@ -1748,6 +1761,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         caseTitle: caseData.title,
         cycle: signal.cycle,
         optionLevel: option.level,
+        optionId: option.id,
         optionText: option.text,
         score: resolvedScore,
         baseScore: option.score,
@@ -2014,7 +2028,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
       const consequences = generateConsequences(buildMetricDeltaEntries(beforeMetrics, newMetrics));
       const timer = null;
       const timerPenalty = 0;
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
       const newTotals = applyCompetencyContribution(
         state.competencyTotals,
         option.competency_scores || {},
@@ -2028,6 +2042,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         caseTitle: `Письмо: ${emailCase?.subject || emailId}`,
         cycle: 1,
         optionLevel: option.level,
+        optionId: option.id,
         optionText: option.text,
         score: resolvedScore,
         baseScore: option.score,
@@ -2111,7 +2126,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         referenceElapsed: state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
       const newTotals = applyCompetencyContribution(
         state.competencyTotals,
         option.competency_scores || {},
@@ -2125,6 +2140,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         caseTitle: `ТёрКограмм: ${mc?.senderName || msgId}`,
         cycle: 1,
         optionLevel: option.level,
+        optionId: option.id,
         optionText: option.text,
         score: resolvedScore,
         baseScore: option.score,
@@ -2203,7 +2219,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         referenceElapsed: state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
       const newTotals = applyCompetencyContribution(
         state.competencyTotals,
         option.competency_scores || {},
@@ -2217,6 +2233,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         caseTitle: `Видео: ${vc?.title || videoId}`,
         cycle: 1,
         optionLevel: option.level,
+        optionId: option.id,
         optionText: option.text,
         score: resolvedScore,
         baseScore: option.score,
@@ -2745,6 +2762,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
           difficulty: state.difficulty,
           selectedCaseIds: state.selectedCaseIds,
           enabledChannels: state.enabledChannels,
+          selectedChannelItemIds: state.selectedChannelItemIds,
           manualSelection: state.manualSelection,
           timeLimit: state.timeLimit,
           isTestMode: state.isTestMode,
@@ -2775,6 +2793,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     state.manualSelection,
     state.participantName,
     state.selectedCaseIds,
+    state.selectedChannelItemIds,
     state.sessionId,
     state.speedMultiplier,
     state.timeLimit,
@@ -2841,6 +2860,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
             caseTitle: decision.caseTitle,
             cycle: decision.cycle,
             optionLevel: decision.optionLevel,
+            optionId: decision.optionId,
             optionText: decision.optionText,
             score: decision.score,
             rawEffects: decision.rawEffects,

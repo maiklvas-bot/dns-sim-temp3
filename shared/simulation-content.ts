@@ -352,6 +352,7 @@ export interface SessionAnswerPayload {
   caseTitle: string;
   cycle: number;
   optionLevel: number;
+  optionId?: string;
   optionText: string;
   score: number;
   rawEffects: MetricEffects;
@@ -361,7 +362,19 @@ export interface SessionAnswerPayload {
   details?: SessionAnswerDetails;
 }
 
+/** Решение в итоге смены: по нему сервер сам считает балл. */
+export interface SessionResultDecision {
+  sourceType: SessionSourceType;
+  contentId: string;
+  cycle: number;
+  optionId?: string;
+  optionText: string;
+  timestamp: string;
+  timer: TimerSnapshot | null;
+}
+
 export interface SessionResultPayload {
+  decisions?: SessionResultDecision[];
   totalScore: number;
   averageScore: number;
   competencyAverages: Record<string, number>;
