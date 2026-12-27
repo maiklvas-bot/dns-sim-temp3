@@ -48,6 +48,8 @@ import type {
 import {
   accumulateCompetencyTotals,
   calculateSimulationScoreSummary,
+  getTimerPenalty,
+  resolveDecisionScore,
 } from "@shared/simulation-scoring";
 import {
   consumePendingLiveSimulationState,
@@ -68,7 +70,7 @@ import {
 } from "./scheduling/case-scheduler";
 import type { SimulationAction as Action } from "./simulation-actions";
 import { getSignalTypeEmoji, getSignalTypeLabel, type RealisticMetrics } from "./simulation-types";
-import { getNotificationIntervalSeconds, getSimulationTickStep, getTimerPenalty } from "./timers/timer-utils";
+import { getNotificationIntervalSeconds, getSimulationTickStep } from "./timers/timer-utils";
 import {
   getLoadedMediaCount,
   preloadCaseMedia,
@@ -1740,7 +1742,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         referenceElapsed: state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
 
       const decision: DecisionRecord = {
         caseId: caseData.id,
@@ -2014,7 +2016,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
       const consequences = generateConsequences(buildMetricDeltaEntries(beforeMetrics, newMetrics));
       const timer = null;
       const timerPenalty = 0;
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
       const newTotals = applyCompetencyContribution(
         state.competencyTotals,
         option.competency_scores || {},
@@ -2111,7 +2113,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         referenceElapsed: state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
       const newTotals = applyCompetencyContribution(
         state.competencyTotals,
         option.competency_scores || {},
@@ -2203,7 +2205,7 @@ function reducer(state: SimulationState, action: Action): SimulationState {
         referenceElapsed: state.elapsedSeconds,
       });
       const timerPenalty = getTimerPenalty(timer);
-      const resolvedScore = clamp(option.score - timerPenalty, 0, 5);
+      const resolvedScore = resolveDecisionScore(option.score, timer);
       const newTotals = applyCompetencyContribution(
         state.competencyTotals,
         option.competency_scores || {},
