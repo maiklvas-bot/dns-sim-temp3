@@ -533,6 +533,25 @@ async function main() {
       const staffRead = await call("GET", `/api/staff/results/${session.id}`, undefined, staffHeaders);
       assert.ok(!("scoringSnapshotJson" in staffRead.body.session));
     });
+
+    await check("публичный контент без входа не отдаёт методические поля", async () => {
+      const hidden = ["comment", "hiddenCause", "businessProblem", "falseTrails", "corrections", "acceptedIssues", "qaStatus", "dataPoints"];
+      const anonymous = await getContent();
+      assert.ok(!JSON.stringify(anonymous).includes("СЕКРЕТ"));
+      for (const item of anonymous.cases) {
+        for (const key of hidden) assert.ok(!(key in item), `cases[].${key}`);
+        for (const cycle of item.cycles) {
+          for (const option of cycle.options) {
+            assert.ok(!("comment" in option), "option.comment");
+            assert.ok("score" in option && "effects" in option && "competency_scores" in option);
+          }
+        }
+      }
+      const staff = (await call("GET", "/api/simulation-content", undefined, staffHeaders)).body;
+      const m1 = staff.cases.find((item: any) => item.id === "M1");
+      assert.equal(m1.hiddenCause, "СЕКРЕТ: скрытая причина");
+      assert.equal(m1.cycles[0].options[0].comment, "СЕКРЕТ: комментарий методиста");
+    });
   } finally {
     stopServer(server.child);
     await new Promise((resolve) => setTimeout(resolve, 300));

@@ -121,6 +121,35 @@ function parseJsonObject<T extends Record<string, any>>(value: string | null | u
   }
 }
 
+/**
+ * Контент для участника: без разбора кейса и комментариев методиста — это ответы
+ * к заданию. Баллы и эффекты остаются: по ним считает движок участника.
+ */
+export function toParticipantContent<T extends PublicSimulationContent>(content: T): T {
+  return {
+    ...content,
+    cases: content.cases.map((item) => {
+      const {
+        businessProblem: _businessProblem,
+        hiddenCause: _hiddenCause,
+        dataPoints: _dataPoints,
+        falseTrails: _falseTrails,
+        corrections: _corrections,
+        acceptedIssues: _acceptedIssues,
+        qaStatus: _qaStatus,
+        ...visible
+      } = item;
+      return {
+        ...visible,
+        cycles: item.cycles.map((cycle) => ({
+          ...cycle,
+          options: cycle.options.map(({ comment: _comment, ...option }) => option),
+        })),
+      };
+    }),
+  };
+}
+
 export class ContentStorage {
   private mapSettingsRow(row: typeof simulationSettings.$inferSelect | undefined) {
     if (!row) {

@@ -11,7 +11,7 @@ import { debriefStorage } from "./debrief-storage";
 import { buildWorkbookBuffer } from "./excel-export";
 import { requireExportAccess } from "./export-access";
 import { generatePdfBuffer } from "./pdf-export";
-import { contentStorage } from "./content-storage";
+import { contentStorage, toParticipantContent } from "./content-storage";
 import type { EditableEmailCase, EditableMessengerCase, EditableSimCase, EditableVideoCase } from "./content-storage";
 import { liveSessionService, normalizeLiveAccessCode } from "./live-session-service";
 import { sessionStorage } from "./session-storage";
@@ -369,8 +369,9 @@ export async function registerRoutes(
   const requireSessionAccess = requireSimulationAccess(sessionStorage);
   const requireAuthorizedExport = requireExportAccess(sessionStorage);
 
-  app.get("/api/simulation-content", (_req, res) => {
-    res.json(contentStorage.getPublicContent(false));
+  app.get("/api/simulation-content", (req, res) => {
+    const content = contentStorage.getPublicContent(false);
+    res.json(req.session.staff ? content : toParticipantContent(content));
   });
 
   app.get("/api/health", (_req, res) => {
