@@ -3,7 +3,7 @@
 - Записи звонков сделаны живыми людьми; согласие подтвердил владелец проекта 27.12.2026.
 - Новые реплики — синтез Qwen3-TTS 1.7B (лицензия Apache-2.0): часть по этим записям, часть придуманные голоса. Что чем сделано, видно в столбце «Происхождение».
 - Персонаж новых роликов — Microsoft Rocketbox (лицензия MIT).
-- Четыре сигнала `attached_assets/audio_{ringtone,notification,messenger,videocall}.mp3` синтезированы для проекта сценарием `docs/project/live-store/src/audio/signals.py` (придёт отдельным PR), чужих записей в них нет.
+- Четыре сигнала `attached_assets/audio_{ringtone,notification,messenger,videocall}.mp3` синтезированы для проекта сценарием `docs/project/live-store/src/audio/signals.py`, чужих записей в них нет.
 
 Тексты лицензий в репозиторий не вложены.
 
