@@ -192,6 +192,326 @@
       "storagePath": "library/store_bg.png",
       "publicUrl": "/library/store_bg.png",
       "kind": "image"
+    },
+    {
+      "id": "asset-voice-case-01-1",
+      "name": "Голос CASE-01, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-01-1.ace1c871.mp3",
+      "publicUrl": "/library/media/voice/case-01-1.ace1c871.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-01-2",
+      "name": "Голос CASE-01, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-01-2.36855a45.mp3",
+      "publicUrl": "/library/media/voice/case-01-2.36855a45.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-01-3",
+      "name": "Голос CASE-01, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-01-3.b912d599.mp3",
+      "publicUrl": "/library/media/voice/case-01-3.b912d599.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-02-1",
+      "name": "Голос CASE-02, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-02-1.99e56f44.mp3",
+      "publicUrl": "/library/media/voice/case-02-1.99e56f44.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-02-2",
+      "name": "Голос CASE-02, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-02-2.6005bcd4.mp3",
+      "publicUrl": "/library/media/voice/case-02-2.6005bcd4.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-02-3",
+      "name": "Голос CASE-02, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-02-3.09d451a7.mp3",
+      "publicUrl": "/library/media/voice/case-02-3.09d451a7.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-03-1",
+      "name": "Голос CASE-03, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-03-1.ce2eb74a.mp3",
+      "publicUrl": "/library/media/voice/case-03-1.ce2eb74a.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-03-2",
+      "name": "Голос CASE-03, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-03-2.e79f68d1.mp3",
+      "publicUrl": "/library/media/voice/case-03-2.e79f68d1.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-04-1",
+      "name": "Голос CASE-04, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-04-1.1cbb3c23.mp3",
+      "publicUrl": "/library/media/voice/case-04-1.1cbb3c23.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-04-2",
+      "name": "Голос CASE-04, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-04-2.325a7fa3.mp3",
+      "publicUrl": "/library/media/voice/case-04-2.325a7fa3.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-05-1",
+      "name": "Голос CASE-05, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-05-1.79e90980.mp3",
+      "publicUrl": "/library/media/voice/case-05-1.79e90980.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-06-1",
+      "name": "Голос CASE-06, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-06-1.47117b01.mp3",
+      "publicUrl": "/library/media/voice/case-06-1.47117b01.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-06-2",
+      "name": "Голос CASE-06, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-06-2.f0c140c9.mp3",
+      "publicUrl": "/library/media/voice/case-06-2.f0c140c9.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-06-3",
+      "name": "Голос CASE-06, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-06-3.435644f9.mp3",
+      "publicUrl": "/library/media/voice/case-06-3.435644f9.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-07-1",
+      "name": "Голос CASE-07, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-07-1.176e2ec5.mp3",
+      "publicUrl": "/library/media/voice/case-07-1.176e2ec5.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-07-2",
+      "name": "Голос CASE-07, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-07-2.a457dd7e.mp3",
+      "publicUrl": "/library/media/voice/case-07-2.a457dd7e.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-07-3",
+      "name": "Голос CASE-07, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-07-3.e7ce4104.mp3",
+      "publicUrl": "/library/media/voice/case-07-3.e7ce4104.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-08-1",
+      "name": "Голос CASE-08, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-08-1.7a41d25d.mp3",
+      "publicUrl": "/library/media/voice/case-08-1.7a41d25d.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-08-2",
+      "name": "Голос CASE-08, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-08-2.dce515e6.mp3",
+      "publicUrl": "/library/media/voice/case-08-2.dce515e6.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-08-3",
+      "name": "Голос CASE-08, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-08-3.892e7f94.mp3",
+      "publicUrl": "/library/media/voice/case-08-3.892e7f94.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-09-1",
+      "name": "Голос CASE-09, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-09-1.476be050.mp3",
+      "publicUrl": "/library/media/voice/case-09-1.476be050.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-09-2",
+      "name": "Голос CASE-09, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-09-2.7a55b71b.mp3",
+      "publicUrl": "/library/media/voice/case-09-2.7a55b71b.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-09-3",
+      "name": "Голос CASE-09, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-09-3.6efa83d7.mp3",
+      "publicUrl": "/library/media/voice/case-09-3.6efa83d7.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-10-1",
+      "name": "Голос CASE-10, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-10-1.03c4458f.mp3",
+      "publicUrl": "/library/media/voice/case-10-1.03c4458f.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-10-2",
+      "name": "Голос CASE-10, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-10-2.0b3c87a3.mp3",
+      "publicUrl": "/library/media/voice/case-10-2.0b3c87a3.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-10-3",
+      "name": "Голос CASE-10, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-10-3.01bf79da.mp3",
+      "publicUrl": "/library/media/voice/case-10-3.01bf79da.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-11-1",
+      "name": "Голос CASE-11, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-11-1.e53a930a.mp3",
+      "publicUrl": "/library/media/voice/case-11-1.e53a930a.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-11-2",
+      "name": "Голос CASE-11, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-11-2.b0beb67e.mp3",
+      "publicUrl": "/library/media/voice/case-11-2.b0beb67e.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-11-3",
+      "name": "Голос CASE-11, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-11-3.0a09d97b.mp3",
+      "publicUrl": "/library/media/voice/case-11-3.0a09d97b.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-12-1",
+      "name": "Голос CASE-12, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-12-1.24ad1bfa.mp3",
+      "publicUrl": "/library/media/voice/case-12-1.24ad1bfa.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-12-2",
+      "name": "Голос CASE-12, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-12-2.0297caab.mp3",
+      "publicUrl": "/library/media/voice/case-12-2.0297caab.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-13-1",
+      "name": "Голос CASE-13, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-13-1.8bbd8a9e.mp3",
+      "publicUrl": "/library/media/voice/case-13-1.8bbd8a9e.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-13-2",
+      "name": "Голос CASE-13, этап 2",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-13-2.4fd924f7.mp3",
+      "publicUrl": "/library/media/voice/case-13-2.4fd924f7.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-13-3",
+      "name": "Голос CASE-13, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-13-3.ff6eae0f.mp3",
+      "publicUrl": "/library/media/voice/case-13-3.ff6eae0f.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-14-1",
+      "name": "Голос CASE-14, этап 1",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-14-1.1e2c6e18.mp3",
+      "publicUrl": "/library/media/voice/case-14-1.1e2c6e18.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-voice-case-14-3",
+      "name": "Голос CASE-14, этап 3",
+      "mimeType": "audio/mpeg",
+      "storagePath": "library/media/voice/case-14-3.cde05433.mp3",
+      "publicUrl": "/library/media/voice/case-14-3.cde05433.mp3",
+      "kind": "audio"
+    },
+    {
+      "id": "asset-video-01",
+      "name": "Ролик VIDEO-01",
+      "mimeType": "video/mp4",
+      "storagePath": "library/media/video/video-01.3c1a84f1.mp4",
+      "publicUrl": "/library/media/video/video-01.3c1a84f1.mp4",
+      "kind": "video"
+    },
+    {
+      "id": "asset-video-02",
+      "name": "Ролик VIDEO-02",
+      "mimeType": "video/mp4",
+      "storagePath": "library/media/video/video-02.b547cea5.mp4",
+      "publicUrl": "/library/media/video/video-02.b547cea5.mp4",
+      "kind": "video"
+    },
+    {
+      "id": "asset-video-03",
+      "name": "Ролик VIDEO-03",
+      "mimeType": "video/mp4",
+      "storagePath": "library/media/video/video-03.cb088d74.mp4",
+      "publicUrl": "/library/media/video/video-03.cb088d74.mp4",
+      "kind": "video"
+    },
+    {
+      "id": "asset-video-04",
+      "name": "Ролик VIDEO-04",
+      "mimeType": "video/mp4",
+      "storagePath": "library/media/video/video-04.4149e555.mp4",
+      "publicUrl": "/library/media/video/video-04.4149e555.mp4",
+      "kind": "video"
     }
   ],
   "cases": [
@@ -420,7 +740,8 @@
               "id": "CASE-01__cycle_2__option_5"
             }
           ],
-          "id": "CASE-01__cycle_2"
+          "id": "CASE-01__cycle_2",
+          "audioAssetId": "asset-voice-case-01-2"
         },
         {
           "cycle": 3,
@@ -524,14 +845,16 @@
               "id": "CASE-01__cycle_3__option_5"
             }
           ],
-          "id": "CASE-01__cycle_3"
+          "id": "CASE-01__cycle_3",
+          "audioAssetId": "asset-voice-case-01-3"
         }
       ],
       "imageAssetId": "asset-signal-warehouse",
       "imageUrl": "/library/signal_warehouse.png",
       "timing": null,
       "sortOrder": 1,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-01-1"
     },
     {
       "id": "CASE-02",
@@ -759,7 +1082,8 @@
               "id": "CASE-02__cycle_2__option_5"
             }
           ],
-          "id": "CASE-02__cycle_2"
+          "id": "CASE-02__cycle_2",
+          "audioAssetId": "asset-voice-case-02-2"
         },
         {
           "cycle": 3,
@@ -862,14 +1186,16 @@
               "id": "CASE-02__cycle_3__option_5"
             }
           ],
-          "id": "CASE-02__cycle_3"
+          "id": "CASE-02__cycle_3",
+          "audioAssetId": "asset-voice-case-02-3"
         }
       ],
       "imageAssetId": "asset-signal-floor",
       "imageUrl": "/library/signal_store_floor.png",
       "timing": null,
       "sortOrder": 2,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-02-1"
     },
     {
       "id": "CASE-03",
@@ -1095,7 +1421,8 @@
               "id": "CASE-03__cycle_2__option_5"
             }
           ],
-          "id": "CASE-03__cycle_2"
+          "id": "CASE-03__cycle_2",
+          "audioAssetId": "asset-voice-case-03-2"
         },
         {
           "cycle": 3,
@@ -1205,7 +1532,8 @@
       "imageUrl": "/library/signal_boss.png",
       "timing": null,
       "sortOrder": 3,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-03-1"
     },
     {
       "id": "CASE-04",
@@ -1434,7 +1762,8 @@
               "id": "CASE-04__cycle_2__option_5"
             }
           ],
-          "id": "CASE-04__cycle_2"
+          "id": "CASE-04__cycle_2",
+          "audioAssetId": "asset-voice-case-04-2"
         },
         {
           "cycle": 3,
@@ -1545,7 +1874,8 @@
       "imageUrl": "/library/signal_warehouse.png",
       "timing": null,
       "sortOrder": 4,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-04-1"
     },
     {
       "id": "CASE-05",
@@ -1884,7 +2214,8 @@
       "imageUrl": "/library/signal_phonecall.png",
       "timing": null,
       "sortOrder": 5,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-05-1"
     },
     {
       "id": "CASE-06",
@@ -2114,7 +2445,8 @@
               "id": "CASE-06__cycle_2__option_5"
             }
           ],
-          "id": "CASE-06__cycle_2"
+          "id": "CASE-06__cycle_2",
+          "audioAssetId": "asset-voice-case-06-2"
         },
         {
           "cycle": 3,
@@ -2218,14 +2550,16 @@
               "id": "CASE-06__cycle_3__option_5"
             }
           ],
-          "id": "CASE-06__cycle_3"
+          "id": "CASE-06__cycle_3",
+          "audioAssetId": "asset-voice-case-06-3"
         }
       ],
       "imageAssetId": "asset-signal-warehouse",
       "imageUrl": "/library/signal_warehouse.png",
       "timing": null,
       "sortOrder": 6,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-06-1"
     },
     {
       "id": "CASE-07",
@@ -2455,7 +2789,8 @@
               "id": "CASE-07__cycle_2__option_5"
             }
           ],
-          "id": "CASE-07__cycle_2"
+          "id": "CASE-07__cycle_2",
+          "audioAssetId": "asset-voice-case-07-2"
         },
         {
           "cycle": 3,
@@ -2560,14 +2895,16 @@
               "id": "CASE-07__cycle_3__option_5"
             }
           ],
-          "id": "CASE-07__cycle_3"
+          "id": "CASE-07__cycle_3",
+          "audioAssetId": "asset-voice-case-07-3"
         }
       ],
       "imageAssetId": "asset-signal-warehouse",
       "imageUrl": "/library/signal_warehouse.png",
       "timing": null,
       "sortOrder": 7,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-07-1"
     },
     {
       "id": "CASE-08",
@@ -2701,7 +3038,7 @@
           "situation": "IT-поддержка ответила через 20 минут: проблема на уровне сервера авторизации, ориентировочное время восстановления — 40-60 минут. Очередь рассеялась: 6 человек ушли, 8 остались с товаром на руках. Один покупатель — Дмитрий Кравцов — злится сильнее всего: у него ноутбук Asus на 67 900 руб. на руках, он отпросился с работы специально. Говорит: «Это ваши проблемы — или давайте со скидкой, или я ухожу».",
           "signal": {
             "type": "message",
-            "content": "Дмитрий Кравцов подходит к вам напрямую: «Вы зам управляющего? Значит, вы мне ответите. Либо дайте скидку за мое потраченное время, либо я пойду в DNS — там всё работает.»"
+            "content": "Дмитрий Кравцов подходит к вам напрямую: «Вы зам управляющего? Значит, вы мне ответите. Либо дайте скидку за мое потраченное время, либо я пойду в другой магазин — там всё работает.»"
           },
           "options": [
             {
@@ -2798,7 +3135,8 @@
               "id": "CASE-08__cycle_2__option_5"
             }
           ],
-          "id": "CASE-08__cycle_2"
+          "id": "CASE-08__cycle_2",
+          "audioAssetId": "asset-voice-case-08-2"
         },
         {
           "cycle": 3,
@@ -2903,14 +3241,16 @@
               "id": "CASE-08__cycle_3__option_5"
             }
           ],
-          "id": "CASE-08__cycle_3"
+          "id": "CASE-08__cycle_3",
+          "audioAssetId": "asset-voice-case-08-3"
         }
       ],
       "imageAssetId": "asset-signal-floor",
       "imageUrl": "/library/signal_store_floor.png",
       "timing": null,
       "sortOrder": 8,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-08-1"
     },
     {
       "id": "CASE-09",
@@ -3139,7 +3479,8 @@
               "id": "CASE-09__cycle_2__option_5"
             }
           ],
-          "id": "CASE-09__cycle_2"
+          "id": "CASE-09__cycle_2",
+          "audioAssetId": "asset-voice-case-09-2"
         },
         {
           "cycle": 3,
@@ -3243,14 +3584,16 @@
               "id": "CASE-09__cycle_3__option_5"
             }
           ],
-          "id": "CASE-09__cycle_3"
+          "id": "CASE-09__cycle_3",
+          "audioAssetId": "asset-voice-case-09-3"
         }
       ],
       "imageAssetId": "asset-signal-phonecall",
       "imageUrl": "/library/signal_phonecall.png",
       "timing": null,
       "sortOrder": 9,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-09-1"
     },
     {
       "id": "CASE-10",
@@ -3481,7 +3824,8 @@
               "id": "CASE-10__cycle_2__option_5"
             }
           ],
-          "id": "CASE-10__cycle_2"
+          "id": "CASE-10__cycle_2",
+          "audioAssetId": "asset-voice-case-10-2"
         },
         {
           "cycle": 3,
@@ -3585,14 +3929,16 @@
               "id": "CASE-10__cycle_3__option_5"
             }
           ],
-          "id": "CASE-10__cycle_3"
+          "id": "CASE-10__cycle_3",
+          "audioAssetId": "asset-voice-case-10-3"
         }
       ],
       "imageAssetId": "asset-signal-boss",
       "imageUrl": "/library/signal_boss.png",
       "timing": null,
       "sortOrder": 10,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-10-1"
     },
     {
       "id": "CASE-11",
@@ -3822,7 +4168,8 @@
               "id": "CASE-11__cycle_2__option_5"
             }
           ],
-          "id": "CASE-11__cycle_2"
+          "id": "CASE-11__cycle_2",
+          "audioAssetId": "asset-voice-case-11-2"
         },
         {
           "cycle": 3,
@@ -3926,14 +4273,16 @@
               "id": "CASE-11__cycle_3__option_5"
             }
           ],
-          "id": "CASE-11__cycle_3"
+          "id": "CASE-11__cycle_3",
+          "audioAssetId": "asset-voice-case-11-3"
         }
       ],
       "imageAssetId": "asset-signal-warehouse",
       "imageUrl": "/library/signal_warehouse.png",
       "timing": null,
       "sortOrder": 11,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-11-1"
     },
     {
       "id": "CASE-12",
@@ -4162,7 +4511,8 @@
               "id": "CASE-12__cycle_2__option_5"
             }
           ],
-          "id": "CASE-12__cycle_2"
+          "id": "CASE-12__cycle_2",
+          "audioAssetId": "asset-voice-case-12-2"
         },
         {
           "cycle": 3,
@@ -4273,7 +4623,8 @@
       "imageUrl": "/library/signal_store_floor.png",
       "timing": null,
       "sortOrder": 12,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-12-1"
     },
     {
       "id": "CASE-13",
@@ -4502,7 +4853,8 @@
               "id": "CASE-13__cycle_2__option_5"
             }
           ],
-          "id": "CASE-13__cycle_2"
+          "id": "CASE-13__cycle_2",
+          "audioAssetId": "asset-voice-case-13-2"
         },
         {
           "cycle": 3,
@@ -4606,14 +4958,16 @@
               "id": "CASE-13__cycle_3__option_5"
             }
           ],
-          "id": "CASE-13__cycle_3"
+          "id": "CASE-13__cycle_3",
+          "audioAssetId": "asset-voice-case-13-3"
         }
       ],
       "imageAssetId": "asset-signal-phonecall",
       "imageUrl": "/library/signal_phonecall.png",
       "timing": null,
       "sortOrder": 13,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-13-1"
     },
     {
       "id": "CASE-14",
@@ -4948,14 +5302,16 @@
               "id": "CASE-14__cycle_3__option_5"
             }
           ],
-          "id": "CASE-14__cycle_3"
+          "id": "CASE-14__cycle_3",
+          "audioAssetId": "asset-voice-case-14-3"
         }
       ],
       "imageAssetId": "asset-signal-warehouse",
       "imageUrl": "/library/signal_warehouse.png",
       "timing": null,
       "sortOrder": 14,
-      "isActive": true
+      "isActive": true,
+      "audioAssetId": "asset-voice-case-14-1"
     }
   ],
   "messengerChats": [
@@ -6807,7 +7163,7 @@
       "sender": "Виктор Андреевич Сомов",
       "role": "Директор магазина",
       "senderAvatar": "В",
-      "duration": "1:34",
+      "duration": "0:13",
       "situation": "Директор оставил видеосообщение с тремя приоритетными задачами на день: 1) конверсия не ниже 55%, 2) все предзаказы выданы до 16:00, 3) проверка витрин к 14:00. Требует подтверждения выполнения каждого пункта. Как вы ответите?",
       "arrivalMinute": 5,
       "primaryCompetency": "planning",
@@ -6910,7 +7266,8 @@
         "reminderIntervalSeconds": 3
       },
       "sortOrder": 1,
-      "isActive": true
+      "isActive": true,
+      "videoAssetId": "asset-video-01"
     },
     {
       "id": "VIDEO-02",
@@ -6918,7 +7275,7 @@
       "sender": "Алексей Морозов",
       "role": "ЗУМ DNS-Тобольск",
       "senderAvatar": "А",
-      "duration": "0:58",
+      "duration": "0:12",
       "situation": "Коллега из соседнего магазина записал видеосообщение: у него сегодня конфликтный клиент требует вернуть ноутбук с механическим повреждением корпуса, утверждая, что это заводской брак. Алексей просит поделиться опытом: как действовать по закону и как сохранить хорошие отношения с клиентом.",
       "arrivalMinute": 45,
       "primaryCompetency": "communication",
@@ -7019,7 +7376,8 @@
         "reminderIntervalSeconds": 3
       },
       "sortOrder": 2,
-      "isActive": true
+      "isActive": true,
+      "videoAssetId": "asset-video-02"
     },
     {
       "id": "VIDEO-03",
@@ -7027,7 +7385,7 @@
       "sender": "Краснова Е.Н.",
       "role": "Клиентская служба",
       "senderAvatar": "К",
-      "duration": "0:47",
+      "duration": "0:12",
       "situation": "Клиентская служба прислала видеозапись: клиент снимает на телефон, как ценник на полке показывает 24 990₽, а на кассе пробивается 27 490₽. Клиент требует продать по ценнику и грозит жалобой в Роспотребнадзор. Краснова просит ваши указания.",
       "arrivalMinute": 75,
       "primaryCompetency": "legal_basics",
@@ -7128,7 +7486,8 @@
         "reminderIntervalSeconds": 3
       },
       "sortOrder": 3,
-      "isActive": true
+      "isActive": true,
+      "videoAssetId": "asset-video-03"
     },
     {
       "id": "VIDEO-04",
@@ -7136,7 +7495,7 @@
       "sender": "Сотников А.Р.",
       "role": "Региональный офис",
       "senderAvatar": "С",
-      "duration": "2:15",
+      "duration": "0:27",
       "situation": "Региональный офис прислал видеоинструктаж о новых стандартах выкладки товара: смартфоны — по ценовым сегментам слева направо, аксессуары — рядом с совместимыми устройствами. Стандарт нужно внедрить сегодня до закрытия магазина. Как вы распределите задачи?",
       "arrivalMinute": 95,
       "primaryCompetency": "delegation",
@@ -7240,7 +7599,8 @@
         "reminderIntervalSeconds": 3
       },
       "sortOrder": 4,
-      "isActive": true
+      "isActive": true,
+      "videoAssetId": "asset-video-04"
     }
   ]
 }

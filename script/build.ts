@@ -30,6 +30,19 @@ async function main() {
     logLevel: "info",
   });
 
+  // Привязка медиа к рабочей базе: в образе нет tsx и script/, поэтому собираем рядом с сервером.
+  await esbuild({
+    entryPoints: [path.join(root, "script", "bind-media.ts")],
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node20",
+    outfile: path.join(distDir, "bind-media.cjs"),
+    tsconfig: path.join(root, "tsconfig.json"),
+    packages: "external",
+    logLevel: "info",
+  });
+
   await copyFile(
     path.join(root, "server", "generate_pdf.py"),
     path.join(distDir, "generate_pdf.py"),

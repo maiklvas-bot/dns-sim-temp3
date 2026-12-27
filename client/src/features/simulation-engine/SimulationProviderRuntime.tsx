@@ -14,6 +14,9 @@ import {
   resolveChannelSoundSource,
   stopCurrentAudio,
   stopLoopingAudio,
+  stopVoiceAudio,
+  setNonCriticalAudioSuppressed,
+  afterCurrentVoice,
 } from "@/data/audio-map";
 import { getSimulationContentSnapshot, getSimulationSettingsSnapshot } from "@/lib/runtime-content";
 import {
@@ -83,7 +86,7 @@ import {
   preloadEmailMedia,
   preloadMessengerMedia,
   preloadVideoMedia,
-  queueMediaPreload,
+  preloadShiftMedia,
 } from "./media/media-preloader";
 import {
   clearPersistedSimulationState,
@@ -1300,6 +1303,28 @@ function isPlaceholderLiveSnapshot(
   );
 }
 
+/**
+ * Звонит, если есть неоткрытый вызов, и возвращает отмену; без вызова возвращает null.
+ * Вызовы, которые уже звонили, когда участник открыл другой, ждут конца речи;
+ * поступивший после этого перебивает её сразу.
+ */
+export function ringPendingCall(
+  signals: Array<Pick<ActiveSignal, "id" | "arrivedAt" | "isExpired" | "isAcknowledged" | "acknowledgedAt">>,
+  currentSignalId: string | null,
+): (() => void) | null {
+  const pending = signals.filter((signal) => !signal.isExpired && !signal.isAcknowledged);
+  if (pending.length === 0) return null;
+  const listenedAt = signals.find((signal) => signal.id === currentSignalId)?.acknowledgedAt;
+  const ring = () => {
+    playChannelSound("call", "loop");
+  };
+  if (listenedAt != null && pending.every((signal) => signal.arrivedAt <= listenedAt)) {
+    return afterCurrentVoice(ring);
+  }
+  ring();
+  return () => {};
+}
+
 // Play channel notification sound
 export function playChannelSound(
   channel: "call" | "messenger" | "video" | "email",
@@ -1457,6 +1482,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
     case "SUBMIT_DECISION": {
       if (state.pendingDecision) return state;
       const pendingDecision = buildPendingDecision(state, action.payload);
+      if (pendingDecision) stopVoiceAudio();
       return pendingDecision ? { ...state, pendingDecision } : state;
     }
 
@@ -1722,7 +1748,8 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         isAcknowledged: false,
         acknowledgedAt: null,
         narrationText,
-        audioUrl: cycle.audioUrl || caseData.audioUrl,
+        // Запись кейса — это голос первого этапа; следующие без своей записи молчат.
+        audioUrl: cycle.audioUrl || (cycleIndex === 0 ? caseData.audioUrl : null),
         imageUrl: cycle.imageUrl || caseData.imageUrl,
         deadline,
         reminderIntervalSeconds: cycle.timing?.reminderIntervalSeconds ?? caseData.timing?.reminderIntervalSeconds ?? null,
@@ -1767,8 +1794,13 @@ export function reducer(state: SimulationState, action: Action): SimulationState
 
       stopLoopingAudio();
 
-      if (state.enabledChannels.audio && selectedSignal?.audioUrl && !isCurrentAudioSource(selectedSignal.audioUrl)) {
-        playAudioImmediate(selectedSignal.audioUrl, 1);
+      if (!isCurrentAudioSource(selectedSignal?.audioUrl)) {
+        stopVoiceAudio();
+        // Звонок открыли поверх идущего ролика: ролик закроется, речь звонка должна быть слышна.
+        setNonCriticalAudioSuppressed(false);
+        if (state.enabledChannels.audio && selectedSignal?.audioUrl) {
+          playAudioImmediate(selectedSignal.audioUrl, 1);
+        }
       }
 
       return {
@@ -2086,10 +2118,11 @@ export function reducer(state: SimulationState, action: Action): SimulationState
       };
     }
 
-    case "OPEN_EMAIL":
-      if (state.enabledChannels.audio) {
-        const emailCase = EMAIL_CASES.find((item) => item.id === action.payload);
-        if (emailCase?.audioUrl && !isCurrentAudioSource(emailCase.audioUrl)) {
+    case "OPEN_EMAIL": {
+      const emailCase = EMAIL_CASES.find((item) => item.id === action.payload);
+      if (!isCurrentAudioSource(emailCase?.audioUrl)) {
+        stopVoiceAudio();
+        if (state.enabledChannels.audio && emailCase?.audioUrl) {
           playAudioImmediate(emailCase.audioUrl, 0.95);
         }
       }
@@ -2106,6 +2139,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         actionPanelSource: "email",
         actionPanelContentId: action.payload,
       };
+    }
 
     case "ANSWER_EMAIL": {
       const { emailId, option } = action.payload;
@@ -2171,10 +2205,11 @@ export function reducer(state: SimulationState, action: Action): SimulationState
       };
     }
 
-    case "OPEN_MESSENGER":
-      if (state.enabledChannels.audio) {
-        const messengerCase = MESSENGER_CASES.find((item) => item.id === action.payload);
-        if (messengerCase?.audioUrl && !isCurrentAudioSource(messengerCase.audioUrl)) {
+    case "OPEN_MESSENGER": {
+      const messengerCase = MESSENGER_CASES.find((item) => item.id === action.payload);
+      if (!isCurrentAudioSource(messengerCase?.audioUrl)) {
+        stopVoiceAudio();
+        if (state.enabledChannels.audio && messengerCase?.audioUrl) {
           playAudioImmediate(messengerCase.audioUrl, 0.95);
         }
       }
@@ -2191,6 +2226,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         actionPanelSource: "messenger",
         actionPanelContentId: action.payload,
       };
+    }
 
     case "ANSWER_MESSENGER": {
       const { msgId, option } = action.payload;
@@ -3150,19 +3186,13 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       const selectedCaseMedia = CASES_DATA.filter((caseItem) => effectiveState.selectedCaseIds.includes(caseItem.id));
-      getSimulationContentSnapshot().assets.forEach((asset) => {
-        if (asset.kind === "image") {
-          queueMediaPreload(asset.publicUrl, "image");
-        }
-        if (asset.kind === "audio") {
-          queueMediaPreload(asset.publicUrl, "audio");
-        }
-        if (asset.kind === "video") {
-          queueMediaPreload(asset.publicUrl, "video");
-        }
-      });
-
-      selectedCaseMedia.forEach(preloadCaseMedia);
+      const sounds = getSimulationSettingsSnapshot<SimulationRuntimeSettings>();
+      preloadShiftMedia(getSimulationContentSnapshot().assets, selectedCaseMedia, [
+        sounds?.callSoundAssetId,
+        sounds?.emailSoundAssetId,
+        sounds?.messengerSoundAssetId,
+        sounds?.videoSoundAssetId,
+      ]);
 
       if (effectiveState.enabledChannels.email) {
         getSelectedChannelItems(effectiveState, "email", EMAIL_CASES).forEach(preloadEmailMedia);
@@ -3201,10 +3231,9 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       return;
     }
 
-    const pendingCall = state.activeSignals.find((signal) => !signal.isExpired && !signal.isAcknowledged);
-    if (pendingCall) {
-      playChannelSound("call", "loop");
-      return;
+    const cancelRing = ringPendingCall(state.activeSignals, state.currentSignalId);
+    if (cancelRing) {
+      return cancelRing;
     }
 
     stopLoopingAudio();

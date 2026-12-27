@@ -150,15 +150,6 @@ export function parseCompetencyScores(value: string, competencies: CompetencyDef
   }, {});
 }
 
-export function getPreviewAudioUrl(entityId: string, mode: "case" | "email" | "messenger" | "video") {
-  const match = String(entityId || "").match(/(\d+)/);
-  if (!match) return null;
-  const suffix = match[1].padStart(2, "0");
-  if (mode === "case") return `/library/audio_case_${suffix}.mp3`;
-  if (mode === "video") return `/library/audio_video_${suffix}.mp3`;
-  return null;
-}
-
 export type BarsLevel = "none" | "weak" | "mid" | "strong" | "off_scale";
 
 export const BARS_OPTIONS: ReadonlyArray<{ level: BarsLevel; score: number; label: string; hint: string }> = [

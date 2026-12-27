@@ -24,12 +24,15 @@ function estimateNarrationDurationMs(text: string, fallbackLabel: string): numbe
 function TalkingAvatarPlayer({
   vc,
   isAnswered,
+  answerAccepted,
   onActivate,
   playbackEnabled,
   autoPlayKey,
 }: {
   vc: VideoCase;
   isAnswered: boolean;
+  /** Ответ выбран: принят сервером или отправляется. */
+  answerAccepted: boolean;
   onActivate: () => void;
   playbackEnabled: boolean;
   autoPlayKey: string | null;
@@ -102,8 +105,9 @@ function TalkingAvatarPlayer({
       mediaVideoRef.current.onwaiting = null;
       mediaVideoRef.current.onplaying = null;
     }
+    // Общий голос здесь не трогаем: плеер закрывается и тогда, когда участник
+    // открыл звонок, и его речь уже играет.
     setNonCriticalAudioSuppressed(false);
-    stopCurrentAudio();
     fallbackStartedRef.current = false;
     setMouthOpen(false);
   };
@@ -269,7 +273,26 @@ function TalkingAvatarPlayer({
     setPhase("paused");
   };
 
+  // Ответ дан — ролик замолкает на месте. Досмотреть или пересмотреть можно кнопками.
+  const acceptedRef = useRef(answerAccepted);
+  useEffect(() => {
+    const justAccepted = answerAccepted && !acceptedRef.current;
+    acceptedRef.current = answerAccepted;
+    if (!justAccepted || phase !== "playing") return;
+    clearTimers();
+    mediaVideoRef.current?.pause();
+    mediaAudioRef.current?.pause();
+    if (startedAtRef.current) {
+      playedMsRef.current += Date.now() - startedAtRef.current;
+      startedAtRef.current = null;
+    }
+    setNonCriticalAudioSuppressed(false);
+    setMouthOpen(false);
+    setPhase("paused");
+  }, [answerAccepted]);
+
   const resumePlay = () => {
+    setNonCriticalAudioSuppressed(true);
     if (mediaAudioRef.current) {
       mediaAudioRef.current.volume = VIDEO_FALLBACK_AUDIO_VOLUME;
       mediaAudioRef.current.muted = false;
@@ -329,6 +352,8 @@ function TalkingAvatarPlayer({
   const isDone = phase === "done";
   const isPaused = phase === "paused";
   const isIdle = phase === "idle";
+  // Пока идёт настоящий ролик, поверх кадра остаётся только подпись с именем: в кадре бывает текст.
+  const cleanFrame = hasVideoMedia && isPlaying;
   const showSituation = !isAnswered && (hasVideoMedia || !isIdle || isDone || isPaused);
   const barHeights = [3, 6, 9, 12, 9, 6, 3, 6, 9, 6, 3];
 
@@ -345,12 +370,11 @@ function TalkingAvatarPlayer({
         {hasVideoMedia && (
           <>
             <video ref={mediaVideoRef} src={vc.videoUrl || undefined} poster={vc.imageUrl || undefined} playsInline preload="auto" className="absolute inset-0 h-full w-full bg-black object-contain" />
-            <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/50 to-transparent pointer-events-none" />
-            <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#0d1117]/85 via-[#0d1117]/25 to-transparent pointer-events-none" />
+            {!cleanFrame && <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/50 to-transparent pointer-events-none" />}
           </>
         )}
 
-        {isPlaying && (
+        {isPlaying && !hasVideoMedia && (
           <div className="absolute inset-0 pointer-events-none">
             <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#f68b1f]/8 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#f68b1f]/5 to-transparent" />
@@ -359,23 +383,31 @@ function TalkingAvatarPlayer({
 
         {hasVideoMedia ? (
           <>
-            <div className="absolute inset-x-0 bottom-4 flex items-end justify-between gap-3 px-4">
-              <div className="max-w-[75%] rounded-2xl border border-white/10 bg-[#0d1117]/70 px-4 py-3 backdrop-blur-sm">
-                <div className="text-sm font-bold text-white">{vc.sender}</div>
-                <div className="mt-0.5 text-[13px] text-[#e1ebfa]">{vc.role}</div>
+            <div className={`absolute inset-x-0 flex items-end justify-between gap-3 ${cleanFrame ? "bottom-2.5 px-2.5" : "bottom-4 px-4"}`}>
+              {/* Подпись лежит на кадре и темна в обеих темах. Во время ролика она в одну строку: ниже вшитых подписей. */}
+              <div
+                data-testid="video-sender"
+                className={`max-w-[75%] border border-white/10 backdrop-blur-sm ${cleanFrame ? "flex items-baseline gap-2 rounded-lg px-2.5 py-1" : "rounded-2xl px-4 py-3"}`}
+                style={{ background: "hsl(var(--dns-navy) / 0.82)", color: "white" }}
+              >
+                <div className={cleanFrame ? "text-xs font-bold" : "text-sm font-bold"}>{vc.sender}</div>
+                <div className={cleanFrame ? "text-[11px] opacity-85" : "mt-0.5 text-[13px] opacity-85"}>{vc.role}</div>
               </div>
-              <div className="rounded-full border border-[#f68b1f]/30 bg-[#0d1117]/70 px-3 py-1 text-[11px] font-semibold text-[#FFB36B] backdrop-blur-sm">
-                Реальное видео
-              </div>
+              {!cleanFrame && (
+                <div className="rounded-full border border-[#f68b1f]/30 bg-[#0d1117]/70 px-3 py-1 text-[11px] font-semibold text-[#FFB36B] backdrop-blur-sm">
+                  Реальное видео
+                </div>
+              )}
             </div>
-            <div className="absolute inset-x-0 bottom-20 flex justify-center px-4">
-              <div className="rounded-full bg-[#0d1117]/72 px-4 py-1.5 text-xs text-white backdrop-blur-sm">
-                {isIdle && "Нажмите ▶ для воспроизведения видео"}
-                {isPlaying && "Видео воспроизводится"}
-                {isPaused && "Видео на паузе"}
-                {isDone && "✓ Видео просмотрено"}
+            {!cleanFrame && (
+              <div className="absolute inset-x-0 bottom-20 flex justify-center px-4">
+                <div className="rounded-full bg-[#0d1117]/72 px-4 py-1.5 text-xs text-white backdrop-blur-sm">
+                  {isIdle && "Нажмите ▶ для воспроизведения видео"}
+                  {isPaused && "Видео на паузе"}
+                  {isDone && "✓ Видео просмотрено"}
+                </div>
               </div>
-            </div>
+            )}
           </>
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
@@ -584,6 +616,10 @@ export default function VideoMessages({
             key={activeVc.id}
             vc={activeVc}
             isAnswered={answeredVideoIds.includes(activeVc.id)}
+            answerAccepted={
+              answeredVideoIds.includes(activeVc.id) ||
+              (state.pendingDecision?.body.sourceType === "video" && state.pendingDecision.body.contentId === activeVc.id)
+            }
             onActivate={() => dispatch({ type: "OPEN_VIDEO", payload: activeVc.id })}
             playbackEnabled={isVideoPlaybackEnabled}
             autoPlayKey={actionPanelVideoId === activeVc.id ? activeVc.id : null}

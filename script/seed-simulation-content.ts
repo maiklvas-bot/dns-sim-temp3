@@ -86,6 +86,7 @@ function seedDefaultAssets() {
     contentStorage.createAsset({
       id: asset.id,
       name: asset.name,
+      kind: "image",
       mimeType: "image/png",
       storagePath: `library/${asset.file}`,
       originalFilename: asset.file,
@@ -103,6 +104,7 @@ function seedImportedAssets(assets: PublicMediaAsset[] = []) {
     contentStorage.createAsset({
       id: asset.id,
       name: asset.name,
+      kind: asset.kind,
       mimeType: asset.mimeType,
       storagePath: asset.storagePath,
       originalFilename: asset.name,

@@ -602,23 +602,6 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-function getPreviewAudioUrl(entityId: string, mode: "case" | "email" | "messenger" | "video") {
-  const match = String(entityId || "").match(/(\d+)/);
-  if (!match) {
-    return null;
-  }
-
-  const suffix = match[1].padStart(2, "0");
-  if (mode === "case") {
-    return `/library/audio_case_${suffix}.mp3`;
-  }
-  if (mode === "video") {
-    return `/library/audio_video_${suffix}.mp3`;
-  }
-
-  return null;
-}
-
 function getSystemSoundChannel(key: SystemSoundSettingKey): NotificationChannelKey {
   switch (key) {
     case "callSoundAssetId":
