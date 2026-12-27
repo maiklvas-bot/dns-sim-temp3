@@ -361,10 +361,15 @@ function TalkingAvatarPlayer({
 
         {hasVideoMedia ? (
           <>
-            <div className="absolute inset-x-0 bottom-4 flex items-end justify-between gap-3 px-4">
-              <div className="max-w-[75%] rounded-2xl border border-white/10 bg-[#0d1117]/70 px-4 py-3 backdrop-blur-sm">
-                <div className="text-sm font-bold text-white">{vc.sender}</div>
-                <div className="mt-0.5 text-[13px] text-[#e1ebfa]">{vc.role}</div>
+            <div className={`absolute inset-x-0 flex items-end justify-between gap-3 ${cleanFrame ? "bottom-2.5 px-2.5" : "bottom-4 px-4"}`}>
+              {/* Подпись лежит на кадре и темна в обеих темах. Во время ролика она в одну строку: ниже вшитых подписей. */}
+              <div
+                data-testid="video-sender"
+                className={`max-w-[75%] border border-white/10 backdrop-blur-sm ${cleanFrame ? "flex items-baseline gap-2 rounded-lg px-2.5 py-1" : "rounded-2xl px-4 py-3"}`}
+                style={{ background: "rgba(13,17,23,0.78)", color: "#fff" }}
+              >
+                <div className={cleanFrame ? "text-xs font-bold" : "text-sm font-bold"}>{vc.sender}</div>
+                <div className={cleanFrame ? "text-[11px] opacity-85" : "mt-0.5 text-[13px] opacity-85"}>{vc.role}</div>
               </div>
               {!cleanFrame && (
                 <div className="rounded-full border border-[#f68b1f]/30 bg-[#0d1117]/70 px-3 py-1 text-[11px] font-semibold text-[#FFB36B] backdrop-blur-sm">
