@@ -19,12 +19,18 @@ function withFooter(bodyText: string): string {
   return `${bodyText}\n\n---\n${MANDATORY_FOOTER}`;
 }
 
+/** Снимает кавычки вокруг всего значения; "a","b" и "Имя" <a@b> не трогаются. */
+function unquote(value: string): string {
+  return value.trim().replace(/^(["'])((?:(?!\1).)*)\1$/, "$2").trim();
+}
+
 function getRecipients(): string[] {
-  const raw = process.env.FEEDBACK_RECIPIENTS;
-  if (raw && raw.trim()) {
+  // Кавычки из .env бывают вокруг всего списка или вокруг отдельных адресов.
+  const raw = unquote(process.env.FEEDBACK_RECIPIENTS ?? "");
+  if (raw) {
     return raw
       .split(",")
-      .map((value) => value.trim())
+      .map(unquote)
       .filter(Boolean);
   }
   return DEFAULT_RECIPIENTS;

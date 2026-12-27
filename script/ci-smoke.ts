@@ -1035,6 +1035,22 @@ async function runMailAddressChecks() {
       const header = /^Reply-To: (.*)$/m.exec(message)?.[1] ?? null;
       assertCondition(header === replyTo, `Wrong Reply-To for contact ${contact}: ${header}`);
     }
+    process.env.FEEDBACK_FROM = "sim@example.invalid";
+    for (const recipients of [
+      '"a@example.invalid,b@example.invalid"',
+      "'a@example.invalid, b@example.invalid'",
+      ' "a@example.invalid, b@example.invalid" ',
+      '"a@example.invalid","b@example.invalid"',
+      '"a@example.invalid", b@example.invalid',
+    ]) {
+      process.env.FEEDBACK_RECIPIENTS = recipients;
+      envelope = [];
+      await mail.sendFeedbackMail({ category: "c", message: "hello" });
+      assertCondition(
+        envelope.join(" ") === "MAIL FROM:<sim@example.invalid> RCPT TO:<a@example.invalid> RCPT TO:<b@example.invalid>",
+        `Wrong envelope for FEEDBACK_RECIPIENTS=${recipients}: ${envelope.join(" ")}`,
+      );
+    }
     process.env.FEEDBACK_FROM = '""';
     assertCondition(!mail.isFeedbackMailConfigured(), "An empty quoted FEEDBACK_FROM means mail is not configured");
   } finally {
