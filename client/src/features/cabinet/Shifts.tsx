@@ -120,7 +120,7 @@ export function ShiftsScreen({ workspace, cab, go }: Props) {
           {rows.length === 0 ? <p className="cab-mute">{sessions.length === 0 ? "Смен пока нет. После запуска участники появятся здесь." : "Под фильтр ничего не попало."}</p> : (
             <div className="cab-tbl-wrap">
               <table data-testid="shifts-table">
-                <thead><tr><th>Участник</th><th>Состояние</th><th>Код</th><th>Ход</th><th>Осталось</th><th>Текущий балл</th><th aria-label="Действия" /></tr></thead>
+                <thead><tr><th>Участник</th><th>Состояние</th><th>Код</th><th>Ход</th><th>Осталось</th><th>Средний балл</th><th aria-label="Действия" /></tr></thead>
                 <tbody>
                   {rows.map((session) => (
                     <tr key={session.liveSessionId}>
@@ -198,7 +198,7 @@ export function ResultsScreen({ workspace, cab, go }: Props) {
           {rows.length === 0 ? <p className="cab-mute">{cab.search ? "Никого не нашли." : "Завершённых прохождений пока нет."}</p> : (
             <div className="cab-tbl-wrap">
               <table data-testid="staff-results-table">
-                <thead><tr><th>Участник</th><th>Дата</th><th>Режим</th><th>Решений</th><th>Общий балл</th><th>Оценщик</th><th aria-label="Действия" /></tr></thead>
+                <thead><tr><th>Участник</th><th>Дата</th><th>Режим</th><th>Решений</th><th>Средний балл</th><th>Оценщик</th><th aria-label="Действия" /></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.key}>
