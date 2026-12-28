@@ -186,11 +186,14 @@ export function createHallView(container: HTMLElement, handlers: ViewHandlers): 
     const here = sim.visitors.list.filter((v) => v.arrived);
     for (const [id, e] of Array.from(waitEls))
       if (!here.some((v) => v.id === id)) { e.remove(); waitEls.delete(id); }
+    // карточка внизу закрывает того, кто подошёл: метка не уходит под неё, а встаёт над её краем
+    const cover = here.length ? cardBox.firstElementChild?.getBoundingClientRect() : undefined, frameBox = cover && canvas.getBoundingClientRect();
+    const floor = cover && frameBox ? ((cover.top - frameBox.top) / frameBox.height) * 1080 - 8 : 1080;
     for (const v of here) {
       let e = waitEls.get(v.id);
       if (!e) { e = h("span", { class: "wait" }, "ждёт"); waitEls.set(v.id, e); names.append(e); }
-      placeName(scene, e, v.p);
-      e.style.transform += " translateY(-22px)";
+      const [u, w] = scene.proj(v.p.x, 2.02 - 0.4 * v.p.sw, v.p.z);
+      e.style.transform = `translate(${(u * 1920).toFixed(1)}px,${Math.min(w * 1080 - 22, floor).toFixed(1)}px) translate(-50%,-100%)`;
       e.style.opacity = dep && scene.hidden(v.p) ? "0" : "1";
     }
     const b = sim.bubble;
