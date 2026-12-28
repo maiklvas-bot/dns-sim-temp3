@@ -14,7 +14,11 @@ import { STAFF_ROLE_ACCESS, formatStaffRole } from "../shared/staff-access";
 const read = (relative: string) => fs.readFileSync(path.resolve(relative), "utf8");
 
 const routes = read("server/routes.ts");
-const assessor = read("client/src/features/assessor/AssessorWorkspaceRuntime.tsx");
+// Логика кабинета оценщика вынесена в хук: его читают вместе с видом.
+const assessor = [
+  "client/src/features/assessor/hooks/useAssessorWorkspace.ts",
+  "client/src/features/assessor/AssessorWorkspaceRuntime.tsx",
+].map(read).join("\n");
 const adminRuntime = read("client/src/features/admin/AdminWorkspaceRuntime.tsx");
 const adminTypes = read("client/src/features/admin/admin-types.ts");
 const createScript = read("script/create-staff-account.ts");
