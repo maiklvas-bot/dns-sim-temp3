@@ -84,7 +84,22 @@ export function useZrdLaunch() {
     }
   };
 
+  /** Следующий матч начинается с тех же значений по умолчанию, что и новое окно запуска. */
+  const reset = () => {
+    pickScenario("conquest");
+    setDifficulty(3);
+    setMissionMode("auto");
+    setCustomRaceTarget(false);
+    setRaceTargetKpi("sales_growth");
+    setRaceTargetValue(75);
+    setMinutesPerTick(6);
+    setSeats(RRS_IDS.map((rrsId, i) => ({ rrsId, mode: i === 0 ? "human" : "ai", name: "", aiLevel: 3 as AiLevel })));
+    setError(null);
+    setCreated(null);
+  };
+
   return {
+    reset,
     scenario,
     setScenario,
     difficulty,

@@ -209,6 +209,8 @@ function AssessorClassic({ staffRole, workspace }: { staffRole: "admin" | "evalu
     continueFromComposition,
     confirmChannels,
     validateCurrentSetup,
+    toggleManualCases,
+    toggleChannel,
   } = workspace;
 
   const renderCopyAccessCodeButton = (code: string) => {
@@ -633,15 +635,7 @@ function AssessorClassic({ staffRole, workspace }: { staffRole: "admin" | "evalu
             <span>Ручной выбор кейсов</span>
             <Switch
               checked={manualSelection}
-              onCheckedChange={(value) => {
-                setManualSelection(value);
-                setCompositionConfirmed(false);
-                setChannelReviewDone(false);
-                if (value) {
-                  setShowAdvanced(true);
-                  setSetupMode("expert");
-                }
-              }}
+              onCheckedChange={toggleManualCases}
               data-testid="toggle-manual"
             />
           </div>
@@ -736,7 +730,7 @@ function AssessorClassic({ staffRole, workspace }: { staffRole: "admin" | "evalu
                   key={key}
                   type="button"
                   className={`dns-assessor-v2-channel-card ${checked ? "dns-assessor-v2-channel-card--active" : ""}`}
-                  onClick={() => { markCompositionDirty(); setChannels((current) => ({ ...current, [key]: !current[key] })); }}
+                  onClick={() => toggleChannel(key)}
                   style={{ "--channel-color": color } as any}
                 >
                   <Icon className="h-4 w-4" />

@@ -2,7 +2,7 @@
  * Состояние и действия кабинета оценщика: общие для старого и нового вида.
  * Вызывается один раз в странице; виды получают готовое и сами запросов не делают.
  */
-import { useState, useEffect, useMemo, type FormEvent } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import type { RealisticMetrics } from "@/context/SimulationContext";
@@ -10,7 +10,7 @@ import { CASES_DATA } from "@/data/cases";
 import { EMAIL_CASES } from "@/data/email-cases";
 import { MESSENGER_CASES } from "@/data/messenger-cases";
 import { VIDEO_CASES } from "@/data/video-cases";
-import { apiRequest, getQueryFn, queryClient } from "@/lib/queryClient";
+import { apiRequest, getQueryFn } from "@/lib/queryClient";
 import { getSimulationSettingsSnapshot } from "@/lib/runtime-content";
 import type { SimulationRuntimeSettings } from "@shared/simulation-content";
 import { Mail, MessageSquare, Video, Phone } from "lucide-react";
@@ -22,10 +22,24 @@ import { DEFAULT_METRICS, DIFFICULTY_INFO, SIMULATION_ROLE_CARDS, TIME_PROFILE_R
 import type { AssessorChannelItemIds, AssessorChannels, AssessorDifficulty, AssessorLaunchResult, AssessorPanel, AssessorParticipantConfig, AssessorSetupMode, AssessorSimulationRoleId } from "../assessor-types";
 import { cloneChannelItemIds, cloneMetrics, createAssessorParticipantId, createDefaultParticipantSetup } from "../assessor-utils";
 import { fetchZrdMatchList } from "../../zrd/zrd-match-api";
+import { useStaffExit } from "@/hooks/useStaffExit";
 import { useSetupValidation } from "../hooks/useSetupValidation";
 
 export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
   const [, navigate] = useLocation();
+  const {
+    handleLogout,
+    handleAdminAccess,
+    handleAdminElevation,
+    adminAccessOpen,
+    setAdminAccessOpen,
+    adminPassword,
+    setAdminPassword,
+    adminAccessError,
+    setAdminAccessError,
+    adminAccessLoading,
+    setAdminAccessLoading,
+  } = useStaffExit(staffRole);
   const settings = getSimulationSettingsSnapshot<SimulationRuntimeSettings>();
   const easyCount = Number(settings?.easyAutoCaseCount ?? 6);
   const mediumCount = Number(settings?.mediumAutoCaseCount ?? 10);
@@ -78,10 +92,6 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
   // ── Wiki toggle ──
   const [showWiki, setShowWiki] = useState(false);
   const [wikiProcessOpen, setWikiProcessOpen] = useState(false);
-  const [adminAccessOpen, setAdminAccessOpen] = useState(false);
-  const [adminPassword, setAdminPassword] = useState("");
-  const [adminAccessError, setAdminAccessError] = useState("");
-  const [adminAccessLoading, setAdminAccessLoading] = useState(false);
   const [activePanel, setActivePanel] = useState<AssessorPanel>("participant");
   const [setupMode, setSetupMode] = useState<AssessorSetupMode>("recommended");
   const [scenarioConfirmed, setScenarioConfirmed] = useState(false);
@@ -110,54 +120,6 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     queryKey: ["/api/staff/me"],
     queryFn: getQueryFn<{ username: string; displayName: string; role: "admin" | "evaluator" }>({ on401: "throw" }),
   });
-
-  const handleLogout = async () => {
-    await apiRequest("POST", "/api/staff/logout");
-    queryClient.clear();
-    navigate("/staff-login");
-  };
-
-  const handleAdminAccess = () => {
-    // Сессия уже административная — кабинет откроется без пароля: `useAdminPermissions`
-    // пускает по роли из сессии. Спрашивать пароль здесь бессмысленно — тот же переход
-    // делается прямым адресом #/admin, так что окно только мешало возвращаться.
-    if (staffRole === "admin") {
-      navigate("/admin");
-      return;
-    }
-
-    // Оценщику нужно повышение роли: его проверяет сервер в /api/staff/elevate.
-    setAdminPassword("");
-    setAdminAccessError("");
-    setAdminAccessOpen(true);
-  };
-
-  const handleAdminElevation = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (adminAccessLoading) {
-      return;
-    }
-
-    if (!adminPassword) {
-      setAdminAccessError("Введите пароль администратора.");
-      return;
-    }
-
-    setAdminAccessLoading(true);
-    setAdminAccessError("");
-    try {
-      const response = await apiRequest("POST", "/api/staff/elevate", { password: adminPassword });
-      const principal = await response.json();
-      // После повышения сессия стала административной — обратный переход пароля не потребует.
-      queryClient.setQueryData(["/api/staff/me"], principal);
-      setAdminAccessOpen(false);
-      navigate("/admin");
-    } catch (error: any) {
-      setAdminAccessError(error.message || "Не удалось подтвердить административный доступ.");
-    } finally {
-      setAdminAccessLoading(false);
-    }
-  };
 
   // Auto-set channels based on difficulty
   useEffect(() => {
@@ -735,7 +697,24 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     setActivePanel("review");
   };
 
+  const toggleManualCases = (value: boolean) => {
+    setManualSelection(value);
+    setCompositionConfirmed(false);
+    setChannelReviewDone(false);
+    if (value) {
+      setShowAdvanced(true);
+      setSetupMode("expert");
+    }
+  };
+
+  const toggleChannel = (key: keyof AssessorChannels) => {
+    markCompositionDirty();
+    setChannels((current) => ({ ...current, [key]: !current[key] }));
+  };
+
   return {
+    toggleManualCases,
+    toggleChannel,
     navigate,
     settings,
     easyCount,

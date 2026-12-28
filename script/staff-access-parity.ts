@@ -16,6 +16,7 @@ const read = (relative: string) => fs.readFileSync(path.resolve(relative), "utf8
 const routes = read("server/routes.ts");
 // Логика кабинета оценщика вынесена в хук: его читают вместе с видом.
 const assessor = [
+  "client/src/hooks/useStaffExit.ts",
   "client/src/features/assessor/hooks/useAssessorWorkspace.ts",
   "client/src/features/assessor/AssessorWorkspaceRuntime.tsx",
 ].map(read).join("\n");
