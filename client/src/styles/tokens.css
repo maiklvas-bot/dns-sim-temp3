@@ -333,3 +333,49 @@
   color-scheme: light;
 }
 /* ---- Стол смены на двух мониторах (конец блока) ---- */
+
+/* ---- Кабинеты в новом виде: вход и итоги (начало блока) ----
+ * Стекло общее с залом (--glass-* выше); здесь то, чего у него нет. Область — .cab-scope
+ * (styles/cabinet.css). Значения взяты из принятого образца; акцент действия в обеих темах оранжевый. */
+.cab-scope {
+  --cab-bg: linear-gradient(160deg, #0a1330, #070b1a 55%, #0b0a12);
+  --cab-base: #060a17;
+  --cab-glow-warm: radial-gradient(closest-side, rgba(255, 190, 120, 0.5), rgba(255, 132, 36, 0.36) 22%, rgba(226, 92, 10, 0.16) 48%, transparent);
+  --cab-glow-cool: radial-gradient(closest-side, rgba(110, 168, 255, 0.4), rgba(46, 106, 228, 0.34) 22%, rgba(30, 76, 190, 0.18) 48%, transparent);
+  --cab-photo-filter: blur(64px) saturate(1.3) brightness(0.6);
+  --cab-photo-opacity: 0.26;
+  --cab-ink2: #ced8ee;
+  --cab-fill: rgba(178, 203, 255, 0.105);
+  --cab-fill-hover: rgba(190, 212, 255, 0.2);
+  --cab-opaque: #131b30;
+  --cab-ok: #3fd99a;
+  --cab-warn: #f7cc74;
+  --cab-bad: #ffabab;
+  --cab-ok-fill: rgba(63, 217, 154, 0.16);
+  --cab-warn-fill: rgba(242, 190, 85, 0.15);
+  --cab-bad-fill: rgba(255, 110, 110, 0.17);
+  --cab-veil: rgba(6, 9, 20, 0.62);
+  --cab-on-art: #1d0d00;
+  color-scheme: dark;
+}
+.cab-scope.cab-light {
+  --cab-bg: linear-gradient(160deg, #eef1f7, #dde2ec 60%, #e9e5e2);
+  --cab-base: #e6eaf1;
+  --cab-glow-warm: radial-gradient(closest-side, rgba(255, 176, 96, 0.72), rgba(255, 150, 60, 0.42) 22%, rgba(255, 160, 80, 0.15) 48%, transparent);
+  --cab-glow-cool: radial-gradient(closest-side, #fff, rgba(200, 215, 245, 0.75) 22%, rgba(175, 195, 235, 0.28) 48%, transparent);
+  --cab-photo-filter: blur(44px) grayscale(0.7) brightness(1.9);
+  --cab-photo-opacity: 0.16;
+  --cab-ink2: #414858;
+  --cab-fill: rgba(92, 108, 142, 0.115);
+  --cab-fill-hover: rgba(92, 108, 142, 0.2);
+  --cab-opaque: #ffffff;
+  --cab-ok: #0f5230;
+  --cab-warn: #6b3e00;
+  --cab-bad: #a32020;
+  --cab-ok-fill: rgba(30, 150, 85, 0.15);
+  --cab-warn-fill: rgba(240, 165, 30, 0.2);
+  --cab-bad-fill: rgba(215, 50, 50, 0.13);
+  --cab-veil: rgba(58, 72, 110, 0.35);
+  color-scheme: light;
+}
+/* ---- Кабинеты в новом виде (конец блока) ---- */

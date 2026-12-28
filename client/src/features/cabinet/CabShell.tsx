@@ -1,0 +1,117 @@
+/**
+ * Каркас нового вида кабинетов: фон, боковое меню, прокручиваемая середина.
+ * Подсказки и окна идут порталом и получают тот же класс и тему (useCabScope).
+ */
+import { createContext, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Moon, PanelLeftClose, Sun } from "lucide-react";
+import storeBg from "@assets/store_bg.png";
+import { FloatingCard } from "@/components/floating-card";
+import { useDnsTheme } from "@/components/theme-toggle";
+import { BRAND_ASSETS } from "@/lib/brand-assets";
+import "@/styles/cabinet.css";
+
+const NAV_KEY = "dns-simcenter-cab-nav";
+
+const CabContext = createContext<{ scope: string; light: boolean; toggleTheme: () => void }>({
+  scope: "cab-scope dns-glass-dark",
+  light: false,
+  toggleTheme: () => {},
+});
+
+export const useCabScope = () => useContext(CabContext);
+
+export function CabLogo({ className = "cab-logo" }: { className?: string }) {
+  const { light } = useCabScope();
+  return <img className={className} src={light ? BRAND_ASSETS.logos.dnsSimcenterLight : BRAND_ASSETS.logos.dnsSimcenterDark} alt="DNS SimCenter" />;
+}
+
+/** Кнопка с подсказкой порталом: для значков без подписи и свёрнутого меню. */
+export function TipButton({ tip, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { tip: string; "data-testid"?: string }) {
+  const { scope } = useCabScope();
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const show = (element: HTMLElement) => {
+    const box = element.getBoundingClientRect();
+    setAnchor({ x: box.right - 4, y: box.bottom - 4 });
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={tip}
+        {...props}
+        onMouseEnter={(event) => show(event.currentTarget)}
+        onMouseLeave={() => setAnchor(null)}
+        onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) show(event.currentTarget); }}
+        onBlur={() => setAnchor(null)}
+      >
+        {children}
+      </button>
+      {anchor && (
+        <FloatingCard anchor={anchor} width={220} className={`${scope} cab-tip`}>{tip}</FloatingCard>
+      )}
+    </>
+  );
+}
+
+export interface CabMenuItem {
+  id: string;
+  icon: ReactNode;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+}
+
+function MenuButton({ item, collapsed }: { item: CabMenuItem; collapsed: boolean }) {
+  const content = <>{item.icon}<span className="cab-tx">{item.label}</span></>;
+  const props = {
+    className: `cab-item${item.active ? " cab-on" : ""}`,
+    onClick: item.onClick,
+    "aria-current": item.active ? ("page" as const) : undefined,
+    "data-testid": `cab-menu-${item.id}`,
+  };
+  return collapsed
+    ? <TipButton tip={item.label} {...props}>{content}</TipButton>
+    : <button type="button" {...props}>{content}</button>;
+}
+
+function CabNav({ items, bottom }: { items: CabMenuItem[]; bottom: CabMenuItem[] }) {
+  const { light, toggleTheme } = useCabScope();
+  const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(NAV_KEY) === "collapsed");
+  const toggle = () => {
+    window.localStorage.setItem(NAV_KEY, collapsed ? "open" : "collapsed");
+    setCollapsed(!collapsed);
+  };
+  const theme: CabMenuItem = { id: "theme", icon: light ? <Moon /> : <Sun />, label: light ? "Тёмная тема" : "Светлая тема", onClick: toggleTheme };
+  return (
+    <nav className={`cab-nav${collapsed ? " cab-collapsed" : ""}`} aria-label="Меню">
+      <div className="cab-nav-head">
+        <CabLogo className="" />
+        <TipButton tip={collapsed ? "Развернуть меню" : "Свернуть меню"} className="cab-toggle" onClick={toggle} data-testid="cab-menu-toggle">
+          <PanelLeftClose />
+        </TipButton>
+      </div>
+      {items.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+      <span className="cab-sp" />
+      {[theme, ...bottom].map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+    </nav>
+  );
+}
+
+export function CabShell({ menu, children }: { menu?: { items: CabMenuItem[]; bottom?: CabMenuItem[] }; children: ReactNode }) {
+  const { theme, toggleTheme } = useDnsTheme();
+  const light = theme === "light";
+  const scope = light ? "cab-scope dns-glass-light cab-light" : "cab-scope dns-glass-dark";
+  return (
+    <CabContext.Provider value={{ scope, light, toggleTheme }}>
+      <div className={`cab2 ${scope}`} data-testid="cab2">
+        <div className="cab-scene" aria-hidden="true">
+          <img src={storeBg} alt="" />
+          <i className="cab-glow-cool" />
+          <i className="cab-glow-warm" />
+        </div>
+        {menu && <CabNav items={menu.items} bottom={menu.bottom ?? []} />}
+        {children}
+      </div>
+    </CabContext.Provider>
+  );
+}
