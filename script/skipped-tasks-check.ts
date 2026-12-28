@@ -1,0 +1,68 @@
+/**
+ * Правило оценки 2 (пропущенные задачи): чистые проверки состояний, балла и компетенций.
+ * Запускается из score-authority-check (входит в npm test).
+ */
+import assert from "node:assert/strict";
+import { calculateSimulationScoreSummary } from "../shared/simulation-scoring";
+import {
+  classifyTask,
+  ignoredDecision,
+  possibleGain,
+  type ShiftEnd,
+  type TaskFacts,
+} from "../shared/skipped-tasks";
+
+const timeUp: ShiftEnd = { reason: "time_up", finishedAt: 600_000, elapsed: 600, speed: 1 };
+const manual: ShiftEnd = { ...timeUp, reason: "manual" };
+const shown: TaskFacts = { answered: false, error: false, hasOptions: true, shownAt: 0, shownElapsed: 0, deadlineSeconds: 120 };
+
+assert.equal(classifyTask({ ...shown, answered: true }, timeUp), "answered");
+assert.equal(classifyTask({ ...shown, answered: true, error: true }, timeUp), "answered", "ответ после ошибки засчитан");
+assert.equal(classifyTask(shown, timeUp), "ignored", "срок истёк");
+assert.equal(classifyTask(shown, manual), "ignored");
+assert.equal(classifyTask({ ...shown, deadlineSeconds: null }, manual), "ignored", "сам завершил с открытой задачей");
+assert.equal(classifyTask({ ...shown, deadlineSeconds: null }, timeUp), "not_enough_time", "своего срока нет");
+assert.equal(classifyTask({ ...shown, deadlineSeconds: 900 }, timeUp), "not_enough_time");
+assert.equal(classifyTask(shown, { ...timeUp, reason: "pause_limit" }), "not_enough_time");
+assert.equal(classifyTask(shown, { ...timeUp, reason: null }), "not_enough_time", "обрыв, причина неизвестна");
+assert.equal(classifyTask({ ...shown, shownAt: null }, manual), "not_shown");
+assert.equal(classifyTask({ ...shown, error: true }, manual), "error");
+assert.equal(classifyTask({ ...shown, hasOptions: false }, manual), "error");
+// Время ставит сервер: заявленное клиентом время смены только смягчает.
+assert.equal(classifyTask(shown, { ...timeUp, finishedAt: 60_000 }), "not_enough_time", "по часам сервера прошла минута");
+assert.equal(classifyTask(shown, { ...timeUp, elapsed: 60 }), "not_enough_time", "пауза или закрытая вкладка: смена не шла");
+assert.equal(classifyTask(shown, { ...timeUp, finishedAt: 60_000, speed: 10 }), "ignored", "ускоренная смена");
+
+// Ответы 5, 3, 4, одна игнорирована, одна не показана, одна с ошибкой → сумма 12, средний 3,0.
+const answered = [5, 3, 4].map((score, index) => ({
+  caseId: `M${index}`, sourceType: "main_case", score, competencyScores: { planning: score },
+}));
+const facts: Record<string, TaskFacts> = { skip: shown, unseen: { ...shown, shownAt: null }, broken: { ...shown, error: true } };
+const skipped = Object.entries(facts)
+  .filter(([, task]) => classifyTask(task, timeUp) === "ignored")
+  .map(([id]) => ignoredDecision({
+    contentId: id, sourceType: "main_case",
+    primaryCompetencies: ["planning", "delegation", "communication"],
+    options: [{ score: 5, competencyScores: { planning: 5, communication: 3, stress_resistance: 2 } }],
+  }));
+const summary = calculateSimulationScoreSummary({ decisions: [...answered, ...skipped], difficulty: "medium" });
+assert.equal(summary.totalScore, 12);
+assert.equal(summary.averageScore, 3);
+assert.equal(summary.competencyAverages.planning, 3);
+assert.equal(summary.competencyAverages.communication, 0, "первичная и измеряется вариантом: честный ноль");
+assert.ok(!("delegation" in summary.competencyAverages), "вариантами не измеряется");
+assert.ok(!("stress_resistance" in summary.competencyAverages), "не первичная");
+
+// Вес 0 не влияет никуда.
+const weightless = calculateSimulationScoreSummary({
+  decisions: [...answered, ...skipped], difficulty: "medium", settings: { caseWeights: { skip: 0 } },
+});
+assert.equal(weightless.averageScore, 4);
+assert.ok(!("communication" in weightless.competencyAverages));
+
+assert.equal(possibleGain(
+  [{ contentId: "a", sourceType: "main_case", options: [{ score: 2 }, { score: 4 }] }, { contentId: "b", sourceType: "email", options: [{ score: 5 }] }],
+  { difficulty: "medium", settings: { caseWeights: { a: 50 } } },
+), 7);
+
+console.log("skipped-tasks: проверки правила пройдены");
