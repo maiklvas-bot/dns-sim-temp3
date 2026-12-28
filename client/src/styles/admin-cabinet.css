@@ -28,3 +28,23 @@
   .cab2 .cab-nav.cab-dense button.cab-item { height: 38px; }
   .cab2 .cab-nav.cab-dense button.cab-sub { height: 32px; }
 }
+
+/* Прохождения и сравнение. */
+.cab-scope .adm-check { width: 22px; height: 22px; accent-color: var(--glass-accent-ring); }
+.cab-scope tr.adm-current td { background: var(--cab-fill); }
+.cab-scope td.adm-end { padding-right: 0; text-align: right; }
+.cab-scope .adm-radar { height: 380px; }
+.cab-scope .adm-answer-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.cab-scope .cab-tile .cab-chip { justify-self: start; }
+.cab-scope .adm-people { display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+.cab-scope .adm-people > * { height: 100%; }
+.cab-scope .adm-person { gap: 10px; align-content: start; }
+.cab-scope .adm-person-head { display: flex; align-items: center; gap: 10px; }
+.cab-scope .adm-person-name { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cab-scope .adm-avatar { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--cab-fill); font-weight: 800; }
+.cab-scope .adm-person-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: auto; }
+.cab-scope .adm-person-actions .cab-btn { justify-content: center; gap: 5px; padding: 0 6px; font-size: 14px; }
+.cab-scope .adm-cell { display: grid; grid-template-columns: 34px minmax(40px, 1fr); gap: 8px; align-items: center; }
+.cab-scope .adm-best { color: var(--cab-ok); }
+.cab-scope .adm-ul { margin: 2px 0 0; padding-left: 18px; list-style: disc; }
+.cab-scope .adm-ol { list-style: decimal; }

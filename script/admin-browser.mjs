@@ -3,7 +3,7 @@
 // SHOTS=<папка> сохраняет снимки. База временная, вне репозитория.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -60,6 +60,8 @@ async function startServer(storeScene) {
   await new Promise((resolve) => { first.once("exit", resolve); first.kill("SIGTERM"); });
   const seeded = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "script/seed-simulation-content.ts", "script/bootstrap-content.json"], { env, encoding: "utf8" });
   assert.equal(seeded.status, 0, seeded.stderr);
+  const results = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "script/admin-seed-results.ts"], { env, encoding: "utf8" });
+  assert.equal(results.status, 0, results.stderr);
   const child = await boot();
   return { base, stop: () => { child.kill("SIGTERM"); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } };
 }
@@ -261,11 +263,95 @@ async function newView(browser, base) {
       const admin = await adminPage(browser, base, size, theme);
       await homeUsersLog(admin, tag);
       await settings(admin, tag);
+      await results(admin, tag);
+      if (tag === `${SIZES.at(-1)[0]}-${THEMES.at(-1)}`) await removeResult(admin);
       assert.deepEqual(admin.errors, [], `${tag}\n${admin.errors.join("\n")}`);
       await admin.context.close();
       console.log(`  ${tag}`);
     }
   }
+}
+
+async function results(admin, tag) {
+  const { page } = admin;
+  const id = (value) => page.getByTestId(value);
+  const rows = page.locator("[data-testid=adm-results] tbody tr");
+  await open(page, "results");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 3);
+  assert.equal(await rows.filter({ hasText: "Пробный Ульян" }).locator("input[type=checkbox]").isDisabled(), true, "незавершённое попало в сравнение");
+  await id("adm-results-status").selectOption("in_progress");
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 1);
+  await id("adm-results-status").selectOption("");
+  await id("adm-results-name").fill("Карина");
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 1);
+  await id("adm-results-name").fill("");
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 3);
+  await screen(admin, "results", tag);
+
+  // Выгрузки ограничены сервером (10 за 15 минут), поэтому только в тёмной теме.
+  const download = tag.endsWith("dark");
+  if (download) {
+    const excel = page.waitForEvent("download");
+    await id("adm-results-excel").click();
+    assert.match((await excel).suggestedFilename(), /\.xlsx$/);
+  }
+  await rows.filter({ hasText: "Пробный Алексей" }).getByRole("button", { name: "Открыть" }).click();
+  await id("adm-result-answers").getByText("штраф: -1").waitFor();
+  await screen(admin, "results", `detail-${tag}`);
+  if (download) {
+    const pdf = page.waitForEvent("download");
+    await id("adm-result-pdf").click();
+    // Имя файла с кириллицей Chromium без локали подменяет, проверяется содержимое.
+    assert.equal(readFileSync(await (await pdf).path()).subarray(0, 4).toString(), "%PDF");
+  }
+  await id("adm-result-delete").click();
+  await id("adm-result-confirm").waitFor();
+  await shot(page, `result-confirm-${tag}`);
+  const writes = admin.writes.length;
+  await id("adm-result-keep").click();
+  assert.equal(admin.writes.length, writes, "отмена удаления отправила запрос");
+  await id("adm-result-back").click();
+
+  for (const name of ["Пробный Алексей", "Пробная Карина"]) await rows.filter({ hasText: name }).locator("input[type=checkbox]").check();
+  assert.match(await id("adm-results-compare").innerText(), /Сравнить 2/);
+  await id("adm-results-compare").click();
+  await id("adm-compare-table").waitFor();
+  await page.locator("[data-testid=adm-compare-insights] article").nth(1).waitFor();
+  assert.equal(await page.locator(".adm-person").count(), 2);
+  await screen(admin, "comparison", tag);
+  await id("adm-compare-insights").scrollIntoViewIfNeeded();
+  await shot(page, `comparison-insights-${tag}`);
+  for (const [mode, label] of [["contact", "Отправить письмо"], ["results", "Отправить с PDF"], ["training", "Назначить и уведомить"]]) {
+    await page.locator(`[data-testid^=adm-mail-${mode}-]`).first().click();
+    await id("mail-dialog").getByRole("button", { name: label }).waitFor();
+    await shot(page, `mail-${mode}-${tag}`);
+    await page.keyboard.press("Escape");
+    await id("mail-dialog").waitFor({ state: "detached" });
+  }
+  await page.locator("[data-testid^=adm-compare-remove-]").first().click();
+  assert.equal(await page.locator(".adm-person").count(), 1);
+  await id("adm-compare-clear").click();
+  await id("adm-compare-empty").waitFor();
+  await id("adm-compare-pick").click();
+  await rows.first().waitFor();
+}
+
+/** Удаление результата — один раз за прогон: база общая. */
+async function removeResult(admin) {
+  const { page } = admin;
+  const rows = page.locator("[data-testid=adm-results] tbody tr");
+  await open(page, "results");
+  await rows.filter({ hasText: "Пробный Ульян" }).getByRole("button", { name: "Открыть" }).click();
+  await page.getByTestId("adm-result-delete").click();
+  const answer = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/api/admin/results/"));
+  await page.getByTestId("adm-result-remove").click();
+  assert.ok((await answer).ok(), "удаление результата");
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 2);
+  await page.waitForTimeout(800);
+  // Общий хук до обновления списка успевает снова запросить детали удалённого (так и в прежнем виде).
+  const gone = admin.errors.filter((text) => !/404.*\/api\/staff\/results\/3/.test(text));
+  admin.errors.splice(0, admin.errors.length, ...gone);
 }
 
 /** off или окно уже 1024 px: прежний кабинет. */

@@ -17,13 +17,15 @@ import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 import type { AdminTabKey } from "../admin-types";
 import AdminHome from "./AdminHome";
 import AdminJournal from "./AdminJournal";
+import AdminComparison from "./AdminComparison";
+import AdminResults from "./AdminResults";
 import AdminSettings, { SETTINGS_SECTIONS, type SettingsSection } from "./AdminSettings";
 import AdminUsers from "./AdminUsers";
 import UnsavedDialog from "./UnsavedDialog";
 import "@/styles/admin-cabinet.css";
 
 /** Разделы, у которых уже есть новый экран; остальные пока открываются прежним видом. */
-export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users", "settings"]);
+export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users", "settings", "results", "comparison"]);
 
 export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const [, navigate] = useLocation();
@@ -120,6 +122,8 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
           ) : screen === "log" ? <AdminJournal log={audit} />
             : screen === "users" ? <AdminUsers staff={staff} />
               : screen === "settings" ? <AdminSettings admin={admin} section={section} onSection={setSection} />
+              : screen === "results" ? <AdminResults admin={admin} onCompare={() => open("comparison")} />
+              : screen === "comparison" ? <AdminComparison admin={admin} onPick={() => open("results")} />
               : <AdminHome admin={admin} onOpen={open} />}
         </main>
       </CabShell>

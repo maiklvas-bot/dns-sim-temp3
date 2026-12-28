@@ -91,8 +91,6 @@ import AdminCab, { CAB_TABS } from "./cab/AdminCab";
 import { useStoreScene } from "@/features/simulation/desk/store-scene";
 import {
   MAX_COMPARISON_ITEMS,
-  type ComparisonResultRow,
-  type ComparisonMetricDefinition,
   SETTINGS_FIELD_INFO,
   EXPECTATION_LABELS,
   TIME_PROFILE_CONFIG,
@@ -101,16 +99,14 @@ import {
   formatDifficultyLabel,
   formatScoreValue,
   formatDateTimeLabel,
-  formatDurationBetween,
   getScoreColor,
-  getComparisonMetricColor,
-  formatCompetencyHighlights,
-  getComparisonOverallScore,
   formatComparisonInsightItem,
   buildComparisonInsights,
   buildComparisonGroupConclusion,
   getParticipantInitials,
   createEmptyChat,
+  COMPARISON_CHARACTERISTICS,
+  buildComparisonMetricRows,
 } from "./admin-model";
 import { ChannelInfluencePanel } from "./components/ChannelInfluencePanel";
 
@@ -273,58 +269,7 @@ export default function AdminPage() {
   } = admin;
 
   const activeAdminVisual = ADMIN_VISUALS[tab];
-  const comparisonOverallScores = comparisonRows.map((row) => getComparisonOverallScore(row));
-  const comparisonTotalScores = comparisonRows.map((row) => Number(row.totalScore || 0));
-  const comparisonAnswerCounts = comparisonRows.map((row) => Number(row.answersCount || 0));
-  const minComparisonOverallScore = Math.min(...comparisonOverallScores);
-  const maxComparisonOverallScore = Math.max(...comparisonOverallScores);
-  const minComparisonTotalScore = Math.min(...comparisonTotalScores);
-  const maxComparisonTotalScore = Math.max(...comparisonTotalScores);
-  const minComparisonAnswersCount = Math.min(...comparisonAnswerCounts);
-  const maxComparisonAnswersCount = Math.max(...comparisonAnswerCounts);
-  const comparisonMetricRows: ComparisonMetricDefinition[] = [
-    {
-      label: "Общая оценка",
-      render: (row: ComparisonResultRow) => {
-        if (row.isLoading) return "...";
-        const value = getComparisonOverallScore(row);
-        return renderComparisonMetricValue(formatScoreValue(value), getComparisonMetricColor(value, minComparisonOverallScore, maxComparisonOverallScore));
-      },
-    },
-    {
-      label: "Итоговые баллы",
-      render: (row: ComparisonResultRow) => {
-        if (row.isLoading) return "...";
-        const value = Number(row.totalScore || 0);
-        return renderComparisonMetricValue(String(Math.round(value)), getComparisonMetricColor(value, minComparisonTotalScore, maxComparisonTotalScore));
-      },
-    },
-    {
-      label: "Ответов",
-      render: (row: ComparisonResultRow) => {
-        if (row.isLoading) return "...";
-        const value = Number(row.answersCount || 0);
-        return renderComparisonMetricValue(String(value), getComparisonMetricColor(value, minComparisonAnswersCount, maxComparisonAnswersCount));
-      },
-    },
-    {
-      label: "Сильные компетенции",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "strong"),
-    },
-    {
-      label: "Зоны роста",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "growth"),
-    },
-  ];
-  const comparisonCharacteristicRows = [
-    { label: "Код результата", render: (row: ComparisonResultRow) => `#${row.id}` },
-    { label: "Статус", render: (row: ComparisonResultRow) => formatTechnicalStatus(row.technicalStatus) },
-    { label: "Сложность", render: (row: ComparisonResultRow) => formatDifficultyLabel(row.difficulty) },
-    { label: "Оценщик", render: (row: ComparisonResultRow) => row.evaluatorName || "—" },
-    { label: "Старт", render: (row: ComparisonResultRow) => formatDateTimeLabel(row.startedAt) },
-    { label: "Завершение", render: (row: ComparisonResultRow) => formatDateTimeLabel(row.completedAt) },
-    { label: "Длительность", render: (row: ComparisonResultRow) => formatDurationBetween(row.startedAt, row.completedAt) },
-  ];
+  const comparisonMetricRows = buildComparisonMetricRows(comparisonRows, competencies, renderComparisonMetricValue);
   const comparisonInsights = buildComparisonInsights(comparisonRows, competencies);
   const comparisonGroupConclusion = buildComparisonGroupConclusion(comparisonInsights);
 
@@ -1508,7 +1453,7 @@ export default function AdminPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {comparisonCharacteristicRows.map((metric) => (
+                        {COMPARISON_CHARACTERISTICS.map((metric) => (
                           <tr key={metric.label}>
                             <td>{metric.label}</td>
                             {comparisonRows.map((row) => (

@@ -13,6 +13,7 @@ interface MailProps {
   defaultEmail?: string | null;
   report: unknown;
   onClose: () => void;
+  initialMode?: MailMode;
 }
 
 export default function MailDialog(props: MailProps) {
@@ -23,8 +24,8 @@ export default function MailDialog(props: MailProps) {
   );
 }
 
-function MailForm({ participantName, defaultEmail, report, onClose }: MailProps) {
-  const [mode, setMode] = useState<MailMode>("results");
+function MailForm({ participantName, defaultEmail, report, onClose, initialMode = "results" }: MailProps) {
+  const [mode, setMode] = useState<MailMode>(initialMode);
   const mail = useParticipantMail({ mode, participantName, defaultEmail, report });
 
   return (

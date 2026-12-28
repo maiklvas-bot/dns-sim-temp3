@@ -960,14 +960,8 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     }
   };
 
-  const deleteSelectedResult = async () => {
-    if (!selectedResultId || !resultDetailQuery.data) {
-      return;
-    }
-
-    const participantName = resultDetailQuery.data.session?.participantName || "выбранного участника";
-    const confirmed = window.confirm(`Удалить результат прохождения ${participantName}? Это действие нельзя отменить.`);
-    if (!confirmed) {
+  const removeSelectedResult = async () => {
+    if (!selectedResultId) {
       return;
     }
 
@@ -984,6 +978,20 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     } finally {
       setDeleteResultLoading(false);
     }
+  };
+
+  const deleteSelectedResult = async () => {
+    if (!selectedResultId || !resultDetailQuery.data) {
+      return;
+    }
+
+    const participantName = resultDetailQuery.data.session?.participantName || "выбранного участника";
+    const confirmed = window.confirm(`Удалить результат прохождения ${participantName}? Это действие нельзя отменить.`);
+    if (!confirmed) {
+      return;
+    }
+
+    await removeSelectedResult();
   };
 
   const handleDeleteCurrent = async () => {
@@ -1236,6 +1244,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     exportResultsExcel,
     exportSelectedResultPdf,
     deleteSelectedResult,
+    removeSelectedResult,
     handleDeleteCurrent,
     addOption,
     reorderCase,
