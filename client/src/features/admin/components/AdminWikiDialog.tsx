@@ -34,7 +34,8 @@ export function AdminWikiDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={`max-h-[88vh] max-w-4xl overflow-y-auto border-[#2a3a4e] bg-[#101826] text-white custom-scroll ${className}`}>
-        <DialogHeader>
+        {/* В новом виде крестик крупнее: шапке нужен отступ справа. */}
+        <DialogHeader className={className ? "pr-12" : undefined}>
           <DialogTitle className="flex items-center gap-2 text-xl">
             <BookOpen className="h-5 w-5 text-[#f68b1f]" />
             {w(wiki.title)}

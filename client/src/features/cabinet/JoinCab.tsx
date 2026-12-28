@@ -105,7 +105,7 @@ function JoinBody({ join, briefingHtml, onSubmit, onStaffLogin, onManual, onBack
           <button type="button" className="cab-btn cab-text" onClick={onManual}><Hexagon />Институт ЗРД</button>
           <button type="button" className="cab-btn cab-text" onClick={onStaffLogin}><UserRound />Служебный вход</button>
         </div>
-        <ProductFooter version="v4.2" licenses />
+        <ProductFooter version="v4.3" licenses />
       </div>
       <ArtPanel image={BRAND_ASSETS.heroes.alienWelcome} alt="Помощник DNS приветствует участника" />
     </div>
