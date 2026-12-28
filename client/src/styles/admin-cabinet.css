@@ -1,0 +1,8 @@
+/* Кабинет администратора в новом виде. Дополняет cabinet.css, всё под .cab-scope; цвета из tokens.css. */
+.cab-scope .adm-filter { width: auto; flex: 0 1 230px; height: 46px; }
+.cab-scope .adm-comp { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) 40px; gap: 14px; align-items: center; padding: 4px 0; }
+.cab-scope .adm-comp b { text-align: right; }
+.cab-scope td.adm-wrap { max-width: 320px; overflow-wrap: anywhere; }
+.cab-scope .adm-pre { max-height: 40vh; margin: 6px 0 0; overflow: auto; padding: 12px 14px; border-radius: 14px; background: var(--cab-fill); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Справочник берёт стили прежнего кабинета; фон страницы и высоту во весь экран ему не нужны. */
+.cab-scope .adm-wiki.dns-product-shell { position: static; min-height: 0; overflow: visible; padding: 18px; border-radius: 26px; background: var(--cab-opaque); }

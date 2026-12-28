@@ -87,6 +87,8 @@ import { MASTER_STEP_TITLES } from "./cases/master/case-master-support";
 import { CaseCorrectionsDialog } from "./cases/CaseCorrectionsDialog";
 import { CASE_AUTHORING_WIKI } from "./admin-wiki-content";
 import { useAdminWorkspace } from "./hooks/useAdminWorkspace";
+import AdminCab, { CAB_TABS } from "./cab/AdminCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
 import {
   MAX_COMPARISON_ITEMS,
   type ComparisonResultRow,
@@ -134,6 +136,8 @@ export default function AdminPage() {
     onScroll();
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+  const admin = useAdminWorkspace();
+  const newView = useStoreScene();
   const {
     tab,
     setTab,
@@ -266,7 +270,7 @@ export default function AdminPage() {
     saveChatDraft,
     deleteChatDraft,
     contentLoaded,
-  } = useAdminWorkspace();
+  } = admin;
 
   const activeAdminVisual = ADMIN_VISUALS[tab];
   const comparisonOverallScores = comparisonRows.map((row) => getComparisonOverallScore(row));
@@ -330,6 +334,11 @@ export default function AdminPage() {
 
   if (!contentLoaded) {
     return null;
+  }
+
+  // Новый вид стоит рядом с прежним и берёт то же состояние; запросы делает только хук.
+  if (newView && CAB_TABS.has(tab)) {
+    return <AdminCab admin={admin} />;
   }
 
   return (

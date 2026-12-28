@@ -117,7 +117,7 @@ function Help({ service, screen }: { service: StaffService; screen: CabScreen | 
   );
 }
 
-function Feedback({ service }: { service: StaffService }) {
+export function Feedback({ service }: { service: StaffService }) {
   const form = service.feedback;
   const note = form.status === "sent" ? "Отправлено. Спасибо!"
     : form.status === "notConfigured" ? "Отправка пока не настроена — сообщите администратору."
