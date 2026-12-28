@@ -28,6 +28,7 @@ import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import storeBg from "@assets/store_bg.png";
 import LinkBanner from "@/components/link-banner";
+import AwaitingResult from "@/components/awaiting-result";
 import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
 import { NOTHING_FOUND_YET, ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 
@@ -200,6 +201,14 @@ export default function ResultsPage(props: any) {
           <span className="text-sm">Отправляем…</span>
         </div>
         <LinkBanner />
+      </div>
+    );
+  }
+
+  if (persistedSessionId == null && !results.isReadOnly && report.awaitingServer) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-background text-foreground">
+        <AwaitingResult />
       </div>
     );
   }
@@ -380,7 +389,7 @@ export default function ResultsPage(props: any) {
                       {actual > 0 || report.measuredIds.includes(c.id) ? actual.toFixed(1) : '—'}
                     </span>
                     {/* Статус */}
-                    <span className="text-[10px] w-24 flex-shrink-0 flex items-center gap-1">
+                    <span className="text-xs w-24 flex-shrink-0 flex items-center gap-1">
                       {report.scoringRule === SCORING_RULE && !report.measuredIds.includes(c.id) ? (
                         <span style={{ color: DNS_COLORS.textMuted }}>Недостаточно данных</span>
                       ) : isGood ? (

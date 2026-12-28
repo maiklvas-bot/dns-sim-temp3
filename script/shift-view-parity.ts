@@ -238,6 +238,30 @@ async function main() {
     assert.equal(state.endReason, "pause_limit");
   });
 
+  /** Смена на столе с двумя звонками: второй ждёт в очереди и ещё не показан. */
+  function twoCalls() {
+    engine.setDeskViewFlag(true);
+    const started = engine.reducer(engine.getInitialState(), { type: "START_SIMULATION" });
+    const signal = (caseId: string, arrivedAt: number) => ({ id: `s-${caseId}`, type: "call", caseId, cycle: 1, arrivedAt, isExpired: false, isAcknowledged: false });
+    return { ...started, sessionId: 1, elapsedSeconds: 100, activeSignals: [signal("FIRST", 10), signal("QUEUED", 20)] };
+  }
+  const shownIds = (payload: any) => payload.shown.map((task: any) => task.contentId);
+
+  check("показанное фиксируется в момент конца смены: уход со стола не открывает очередь звонков", () => {
+    const state = engine.reducer(twoCalls(), { type: "COMPLETE_SIMULATION" });
+    engine.setDeskViewFlag(false);
+    assert.deepEqual(shownIds(state.endShown ?? engine.buildShownTasks(state, false)), ["FIRST"]);
+  });
+  check("ответ без связи: причина конца неизвестна, время без возможности ответить передаётся серверу", () => {
+    const pending = { ...twoCalls(), pendingDecision: { body: {}, at: {} } };
+    const ticked = engine.reducer(engine.reducer(pending, { type: "TICK", payload: { stepSeconds: 5 } }), { type: "TICK", payload: { stepSeconds: 5 } });
+    assert.deepEqual(ticked.blockedSpans, [[100, 110]]);
+    const offline = engine.reducer(ticked, { type: "LINK_LOST" });
+    assert.equal(engine.reducer(offline, { type: "COMPLETE_SIMULATION" }).endReason, null);
+    assert.equal(engine.reducer(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }), { type: "LINK_LOST" }).endReason, null);
+    assert.equal(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }).endReason, "manual");
+  });
+
   check("молчаливое открытие не играет запись, ответ на звонок играет", () => {
     const answered = (desk.state.callLog ?? []).filter((c: any) => c.outcome === "answered" && c.caseId && c.cycle === 1);
     const voices = desk.played.filter((src) => src.startsWith("/voice/"));

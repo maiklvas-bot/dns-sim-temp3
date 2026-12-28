@@ -111,7 +111,7 @@ import {
   nextNumber,
   nextOrder,
   COMPARISON_CHARACTERISTICS,
-  getComparisonOverallScore,
+  getComparisonCardScore,
   buildComparisonMetricRows,
 } from "./admin-model";
 import { ChannelInfluencePanel } from "./components/ChannelInfluencePanel";
@@ -1326,7 +1326,7 @@ export default function AdminPage() {
                     style={{ gridTemplateColumns: `repeat(${comparisonRows.length}, minmax(14rem, 1fr))` }}
                   >
                     {comparisonRows.map((row, index) => {
-                      const overallScore = getComparisonOverallScore(row);
+                      const overallScore = getComparisonCardScore(row);
                       const accentColor = ["#00d4aa", "#4a9eff", "#ff9f43", "#ff5e7a", "#a78bfa"][index % 5];
 
                       return (

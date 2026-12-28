@@ -7,6 +7,7 @@ import { calculateSimulationScoreSummary } from "../shared/simulation-scoring";
 import {
   classifyTask,
   ignoredDecision,
+  isHonestZero,
   pickHighlights, possibleGain,
   type ShiftEnd,
   type TaskFacts,
@@ -32,6 +33,19 @@ assert.equal(classifyTask({ ...shown, hasOptions: false }, manual), "error");
 assert.equal(classifyTask(shown, { ...timeUp, finishedAt: 60_000 }), "not_enough_time", "по часам сервера прошла минута");
 assert.equal(classifyTask(shown, { ...timeUp, elapsed: 60 }), "not_enough_time", "пауза или закрытая вкладка: смена не шла");
 assert.equal(classifyTask(shown, { ...timeUp, finishedAt: 60_000, speed: 10 }), "ignored", "ускоренная смена");
+
+// Время, когда ответ висел без связи, в срок задачи не идёт.
+assert.equal(classifyTask(shown, { ...timeUp, blocked: [[50, 550]] }), "not_enough_time", "на задачу оставалось 100 с из 120");
+assert.equal(classifyTask(shown, { ...timeUp, blocked: [[0, 30], [700, 900]] }), "ignored", "570 с без помех");
+assert.equal(classifyTask({ ...shown, shownElapsed: 550, deadlineSeconds: 40 }, { ...timeUp, blocked: [[0, 500]] }), "ignored", "связь вернулась до показа");
+
+// Очистка результатов: у правила 2 ноль при ответах или пропусках — настоящий итог.
+const rule2 = (ignoredCount: number, averageScore = 0) => ({ scoringRule: 2, averageScore, taskReportJson: JSON.stringify({ ignoredCount }) });
+assert.equal(isHonestZero(rule2(1), 0), true);
+assert.equal(isHonestZero(rule2(0), 3), true, "ответы есть, все с нулём");
+assert.equal(isHonestZero(rule2(0), 0), false);
+assert.equal(isHonestZero(rule2(0, 4), 1), false, "обычный отбор по доле ответов остаётся");
+assert.equal(isHonestZero({ ...rule2(1), scoringRule: 1 }, 3), false);
 
 // Ответы 5, 3, 4, одна игнорирована, одна не показана, одна с ошибкой → сумма 12, средний 3,0.
 const answered = [5, 3, 4].map((score, index) => ({
@@ -81,7 +95,7 @@ assert.deepEqual(picked([3, 3, 3], 2), [[], [3, 3]]);
 assert.deepEqual(picked([4.5, 3, 3, 3], 3), [[4.5], [3, 3, 3]]);
 
 // Очередь показа: при обрыве то же уходит ещё раз, повторы не дублируются, отказ по существу не повторяется.
-void (async () => {
+export const reporterChecks = (async () => {
   const sent: string[][] = [];
   let failures: Array<{ status?: number }> = [{}, { status: 503 }];
   const reporter = createTaskReporter(async (payload) => {
@@ -98,6 +112,14 @@ void (async () => {
   reporter.add({ shown: [{ ...task, contentId: "c" }], calls: [] });
   await reporter.drained();
   assert.deepEqual(sent.flat(), ["a", "b"]);
+  // Доступ потерян: очередь остаётся и уходит после нового токена.
+  failures = [{ status: 401 }];
+  reporter.add({ shown: [{ ...task, contentId: "d" }], calls: [] });
+  await assert.rejects(reporter.drained(), { status: 401 });
+  assert.deepEqual(sent.flat(), ["a", "b"]);
+  reporter.add({ shown: [{ ...task, contentId: "d" }], calls: [] });
+  await reporter.drained();
+  assert.deepEqual(sent.flat(), ["a", "b", "d"]);
   reporter.stop();
   console.log("skipped-tasks: проверки правила и очереди пройдены");
 })().catch((error) => {

@@ -621,6 +621,13 @@ export function getComparisonOverallScore(row: ComparisonResultRow) {
   return Number(row.report?.overallAvg ?? row.averageScore ?? 0);
 }
 
+/** Балл на карточке сравнения: у правила 1 нулевая сводка, как и раньше, уступает среднему баллу. */
+export function getComparisonCardScore(row: ComparisonResultRow) {
+  return row.report?.scoringRule === SCORING_RULE
+    ? getComparisonOverallScore(row)
+    : Number(row.report?.overallAvg || row.averageScore || 0);
+}
+
 /** Какие баллы считать измеренными. Прежний вид: только выше нуля. */
 export type KnownScore = (row: ComparisonResultRow, competencyId: string) => boolean;
 const hasScore: KnownScore = (row, id) => (row.report?.scoringRule === SCORING_RULE

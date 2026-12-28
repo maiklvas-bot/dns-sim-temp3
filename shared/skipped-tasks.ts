@@ -25,6 +25,8 @@ export interface ShiftEnd {
   /** секунды смены на момент конца, по часам участника; null — не прислано */
   elapsed: number | null;
   speed: number;
+  /** отрезки смены, когда ответ висел без связи; присылает участник, в старых записях поля нет */
+  blocked?: Array<[number, number]>;
 }
 
 export interface TaskFacts {
@@ -48,9 +50,12 @@ export function classifyTask(task: TaskFacts, end: ShiftEnd): TaskState {
   if (task.deadlineSeconds == null) return "not_enough_time";
   // Сколько секунд смены задача ждала: не больше, чем прошло по часам сервера,
   // и не больше, чем прошло в самой смене (паузы и закрытая вкладка не считаются).
+  // Время, когда решать было нельзя (ответ на другую задачу не уходил), не в счёт.
+  const blocked = (end.blocked ?? []).reduce((sum, [from, to]) =>
+    sum + Math.max(0, Math.min(to, end.elapsed ?? to) - Math.max(from, task.shownElapsed ?? from)), 0);
   const byServer = Math.max(0, (end.finishedAt - task.shownAt) / 1000) * Math.max(1, end.speed);
   const byShift = end.elapsed == null || task.shownElapsed == null ? byServer : Math.max(0, end.elapsed - task.shownElapsed);
-  return Math.min(byServer, byShift) > task.deadlineSeconds ? "ignored" : "not_enough_time";
+  return Math.min(byServer, byShift) - blocked > task.deadlineSeconds ? "ignored" : "not_enough_time";
 }
 
 export interface SkippableTask {
@@ -91,7 +96,7 @@ export interface SkippedTaskEntry {
   contentId: string;
   cycle: number;
   title: string;
-  state: "ignored" | "error" | "not_enough_time";
+  state: "ignored" | "error" | "not_enough_time" | "no_weight";
   /** время показа по часам смены, например «10:24»; пусто, если не показывалась */
   shownSimTime: string;
   shownAt: string;
@@ -112,6 +117,7 @@ export const TASK_STATE_TITLES: Record<SkippedTaskEntry["state"], string> = {
   ignored: "Пропущено, учтено нулём",
   error: "Ошибка кейса, не учтено",
   not_enough_time: "Не хватило времени, не учтено",
+  no_weight: "Пропущено, вес кейса 0: на итог не влияет",
 };
 
 /** Строка участнику: только число и баллы, без названий. */
@@ -124,10 +130,14 @@ export function skippedNotice(skipped: { count: number; possibleGain: number } |
 
 export const SKIPPED_EXPLANATION = "Непройденное снижает средний балл.";
 
-/** Результат правила 2 с игнорированными задачами: низкий и нулевой балл у него настоящий. */
-export function isHonestZero(result: { scoringRule?: number | null; taskReportJson?: string | null } | null | undefined) {
+/** Очистка результатов не трогает: у правила 2 пропуски или ноль при ответах — настоящий итог. */
+export function isHonestZero(
+  result: { scoringRule?: number | null; averageScore?: number | string | null; taskReportJson?: string | null } | null | undefined,
+  answers: number,
+) {
   if (result?.scoringRule !== SCORING_RULE) return false;
-  return Number((JSON.parse(result.taskReportJson || "{}") as Partial<TaskReport>).ignoredCount || 0) > 0;
+  if (Number((JSON.parse(result.taskReportJson || "{}") as Partial<TaskReport>).ignoredCount || 0) > 0) return true;
+  return answers > 0 && Number(result.averageScore) === 0;
 }
 
 /** Звонки, на которые участник не ответил сразу: наблюдение оценщику, не оценка. */
@@ -142,7 +152,7 @@ export function unansweredCalls(calls: Array<{ key?: string; kind: string; outco
 
 /** Разделы списка оценщика: порядок тот же на экране, в PDF и Excel. */
 export function skippedSections(report: TaskReport | null | undefined) {
-  return (["ignored", "error", "not_enough_time"] as const)
+  return (["ignored", "no_weight", "error", "not_enough_time"] as const)
     .map((state) => ({ state, title: TASK_STATE_TITLES[state], tasks: (report?.tasks ?? []).filter((task) => task.state === state) }))
     .filter((section) => section.tasks.length > 0);
 }

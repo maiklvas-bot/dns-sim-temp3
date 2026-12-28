@@ -27,6 +27,7 @@ export type SimulationAction =
   | { type: "SNOOZE_SIGNAL"; payload: string }
   | { type: "SUBMIT_DECISION"; payload: DecisionSubmit }
   | { type: "RESOLVE_DECISION"; payload: DecideResponse }
+  | { type: "LINK_LOST" }
   | { type: "DROP_DECISION" }
   | { type: "SELECT_OPTION"; payload: { option: AnsweredOption; signal: ActiveSignal; at?: DecisionMoment } }
   | { type: "DISMISS_CONSEQUENCE" }

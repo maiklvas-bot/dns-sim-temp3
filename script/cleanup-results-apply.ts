@@ -22,9 +22,9 @@ for (const s of sessions) {
   let selected: unknown[] = [];
   try { selected = JSON.parse(s.selectedCaseIdsJson || "[]"); } catch { selected = []; }
   const total = Array.isArray(selected) ? selected.length : 0;
-  // Честный ноль правила 2 (игнорированные задачи) — результат, а не мусор.
-  if (isHonestZero(resultBySession.get(s.id))) continue;
+  // Честный ноль правила 2 (пропуски или ответы с нулём) — результат, а не мусор.
   const answers = answerCountBySession.get(s.id) || 0;
+  if (isHonestZero(resultBySession.get(s.id), answers)) continue;
   const avg = resultBySession.get(s.id) ? Number(resultBySession.get(s.id)!.averageScore) : 0;
   const lowProgress = total > 0 && (answers / total) * 100 < 10;
   if (lowProgress || avg === 0) toDelete.push(s.id);

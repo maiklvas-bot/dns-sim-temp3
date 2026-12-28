@@ -23,9 +23,9 @@ for (const s of sessions) {
   let selected: unknown[] = [];
   try { selected = JSON.parse(s.selectedCaseIdsJson || "[]"); } catch { selected = []; }
   const total = Array.isArray(selected) ? selected.length : 0;
-  // Честный ноль правила 2 (игнорированные задачи) — результат, а не мусор.
-  if (isHonestZero(resultBySession.get(s.id))) continue;
+  // Честный ноль правила 2 (пропуски или ответы с нулём) — результат, а не мусор.
   const answers = answerCountBySession.get(s.id) || 0;
+  if (isHonestZero(resultBySession.get(s.id), answers)) continue;
   const result = resultBySession.get(s.id);
   const avg = result ? Number(result.averageScore) : 0;
   const ratio = total > 0 ? (answers / total) * 100 : 0;

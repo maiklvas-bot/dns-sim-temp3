@@ -300,6 +300,12 @@ export interface SimulationState {
   callLog?: CallRecord[];
   /** Чем кончилась смена: от этого зависит судьба открытых задач. */
   endReason?: "manual" | "time_up" | "pause_limit" | "auto" | null;
+  /** Показанное на момент конца смены: повторы отправки итога шлют то же самое. */
+  endShown?: TaskEventsPayload | null;
+  /** Отрезки смены [с, по], когда ответ висел без подтверждения и решать было нельзя. */
+  blockedSpans?: Array<[number, number]>;
+  /** Отправка выбора не проходит из-за связи. */
+  linkLost?: boolean;
   /** Итог, посчитанный сервером. */
   serverResult?: ServerResultSummary | null;
 }
@@ -1099,6 +1105,13 @@ export function buildShownTasks(state: SimulationState, deskView: boolean): Task
   };
 }
 
+/** Соседние отрезки склеиваются: список остаётся коротким. */
+function addBlockedSpan(spans: Array<[number, number]> | undefined, from: number, to: number): Array<[number, number]> {
+  const list = spans ?? [];
+  const last = list[list.length - 1];
+  return last && last[1] >= from ? [...list.slice(0, -1), [last[0], to]] : [...list, [from, to]];
+}
+
 function buildSessionResultPayload(state: SimulationState): SessionResultPayload {
   const summary = buildAdjustedSessionSummary(state);
 
@@ -1120,6 +1133,7 @@ function buildSessionResultPayload(state: SimulationState): SessionResultPayload
     pauses: state.pauses,
     endReason: state.endReason ?? null,
     elapsedSeconds: Math.round(state.elapsedSeconds),
+    blocked: (state.blockedSpans ?? []).slice(-500).map(([from, to]) => [Math.round(from), Math.round(to)] as [number, number]),
     decisions: state.decisions.map((decision) => ({
       sourceType: decision.sourceType,
       contentId: decision.caseId,
@@ -1478,10 +1492,26 @@ function applyDecision(state: SimulationState, response: DecideResponse): Simula
       : sourceType === "messenger"
         ? { type: "ANSWER_MESSENGER", payload: { msgId: contentId, option, at } }
         : { type: "ANSWER_VIDEO", payload: { videoId: contentId, option, at } });
-  return { ...next, pendingDecision: null };
+  return { ...next, pendingDecision: null, linkLost: false };
 }
 
+/**
+ * Что было показано и чем кончилась смена, фиксируется один раз в момент конца: повторы
+ * отправки итога не зависят от того, в каком виде участник смотрит отчёт.
+ */
 export function reducer(state: SimulationState, action: Action): SimulationState {
+  const next = applyAction(state, action);
+  if (action.type === "RESTORE_STATE" || !next.isCompleted || state.isCompleted) return next;
+  // Ответ так и не ушёл из-за связи: участник не мог решать, пропуски не наказываются.
+  const offline = Boolean(next.pendingDecision && next.linkLost);
+  return {
+    ...next,
+    ...(offline ? { endReason: null } : {}),
+    endShown: buildShownTasks(next, isDeskViewActive()),
+  };
+}
+
+function applyAction(state: SimulationState, action: Action): SimulationState {
   switch (action.type) {
     case "SET_CONFIG":
       return normalizeSimulationState({
@@ -1539,7 +1569,13 @@ export function reducer(state: SimulationState, action: Action): SimulationState
       return applyDecision(state, action.payload);
 
     case "DROP_DECISION":
-      return { ...state, pendingDecision: null };
+      return { ...state, pendingDecision: null, linkLost: false };
+
+    case "LINK_LOST":
+      // Отправка не удалась уже после конца смены: итог ещё не ушёл, причину не называем.
+      return state.pendingDecision
+        ? { ...state, linkLost: true, ...(state.isCompleted ? { endReason: null } : {}) }
+        : state;
 
     case "START_SIMULATION": {
       const selectedCases = getOrderedSelectedCases(state.selectedCaseIds);
@@ -1583,6 +1619,9 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         pauses: [],
         callLog: [],
         endReason: null,
+        endShown: null,
+        blockedSpans: [],
+        linkLost: false,
         serverResult: null,
         arrivedEmailIds: [],
         answeredEmailIds: [],
@@ -1702,6 +1741,10 @@ export function reducer(state: SimulationState, action: Action): SimulationState
       const newElapsed = state.elapsedSeconds + tickStep;
       const newRemaining = Math.max(0, state.timeRemaining - tickStep);
       const newSimTime = getSimTimeFromElapsed(newElapsed, state.timeLimit * 60);
+      // Пока ответ не принят, решать нельзя: это время не идёт в срок других задач.
+      const blockedSpans = state.pendingDecision
+        ? addBlockedSpan(state.blockedSpans, state.elapsedSeconds, newElapsed)
+        : state.blockedSpans;
 
       if (newRemaining <= 0) {
         stopCurrentAudio();
@@ -1726,6 +1769,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
           endReason: state.endReason ?? "time_up",
           timeRemaining: 0,
           elapsedSeconds: newElapsed,
+          blockedSpans,
           simDateTime: newSimTime,
           pauseStartedAt: null,
           pauses: finalizedPauses,
@@ -1741,6 +1785,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         ...state,
         timeRemaining: newRemaining,
         elapsedSeconds: newElapsed,
+        blockedSpans,
         simDateTime: newSimTime,
         metrics: normalizedMetrics,
         zones: normalizedMetrics === state.metrics ? state.zones : computeZones(normalizedMetrics),
@@ -2491,6 +2536,8 @@ interface SimContextType {
   canDecide: boolean;
   linkProblem: LinkProblem | null;
   retryLink: () => void;
+  /** Почему итог смены ещё не получен; null — отправляется или уже получен. */
+  resultProblem: string | null;
   /** Открыт стол с двумя мониторами: движок не звонит сам. */
   setDeskView: (active: boolean) => void;
 }
@@ -2514,6 +2561,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   const stateRef = useRef(state);
   const [monitorState, setMonitorState] = useState<SimulationState | null>(null);
   const [resultRetry, setResultRetry] = useState(0);
+  const [resultProblem, setResultProblem] = useState<string | null>(null);
   const [livePresence, setLivePresence] = useState<LiveSimulationPresence>({
     assessorConnected: false,
     studentConnected: false,
@@ -3043,7 +3091,9 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         if (isCurrent()) setLinkProblem({ kind: "access", message: "Смена открыта в другом окне." });
       },
       onOffline: () => {
-        if (isCurrent()) setLinkProblem({ kind: "offline", message: "Нет связи. Отправим ответ ещё раз." });
+        if (!isCurrent()) return;
+        setLinkProblem({ kind: "offline", message: "Нет связи. Отправим ответ ещё раз." });
+        dispatch({ type: "LINK_LOST" });
       },
     });
   }, [credentialVersion, dispatch, pendingDecision, retryCount, state.sessionId]);
@@ -3120,8 +3170,16 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     return reporterRef.current.reporter;
   };
   useEffect(() => () => reporterRef.current?.reporter.stop(), []);
+  const shiftEndedRef = useRef(false);
   useEffect(() => {
+    if (state.isCompleted) shiftEndedRef.current = true;
     if (isReadOnly || !state.sessionId || !hasCredential || state.isCompleted) return;
+    // Смену вернули в работу в той же вкладке: сервер забыл показы, сообщаем их заново.
+    if (shiftEndedRef.current) {
+      shiftEndedRef.current = false;
+      reporterRef.current?.reporter.stop();
+      reporterRef.current = null;
+    }
     getReporter(state.sessionId).add(buildShownTasks(state, isDeskViewActive()));
   }, [
     credentialVersion,
@@ -3183,13 +3241,15 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     const violatesPauseLimits = state.pauses.length > MAX_PAUSE_COUNT || totalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
 
     const reporter = getReporter(sessionId);
-    if (!isReadOnly) reporter.add(buildShownTasks(state, isDeskViewActive()));
+    // Черновик, завершённый прежней версией, списка не хранит: очередь звонков в нём не считается показанной.
+    if (!isReadOnly) reporter.add(state.endShown ?? buildShownTasks(state, true));
 
     (async () => {
       try {
         // Сначала показ: после итога сервер его уже не примет.
         await reporter.drained();
         const saved = await savePersistedResult(sessionId, resultPayload);
+        setResultProblem(null);
         dispatch({ type: "SERVER_RESULT", payload: { sessionId, result: saved } });
         await updatePersistedSession(sessionId, {
           technicalStatus: violatesPauseLimits ? "interrupted" : "completed",
@@ -3200,7 +3260,12 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       } catch (error) {
         console.error("Failed to sync simulation result", error);
         // Обрыв связи: без итога пропуски не учтутся, поэтому повторяем.
-        if (classifyDecisionError(error) === "retry") {
+        const kind = classifyDecisionError(error);
+        setResultProblem(kind === "retry"
+          ? "Нет связи. Ответы сохранены и отправятся, когда связь появится. Не закрывайте вкладку."
+          : kind === "access" ? "Смена открыта в другом окне: итог здесь не получен."
+          : `Итог не получен. ${(error as Error).message}`);
+        if (kind === "retry") {
           window.setTimeout(() => setResultRetry((value) => value + 1), RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 2] * 1000);
         }
       } finally {
@@ -3538,6 +3603,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         canDecide: isReadOnly || (effectiveState.sessionId != null && !effectiveState.pendingDecision),
         linkProblem,
         retryLink,
+        resultProblem,
         setDeskView,
       }}
     >

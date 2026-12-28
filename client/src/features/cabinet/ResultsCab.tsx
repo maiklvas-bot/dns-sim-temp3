@@ -1,6 +1,7 @@
 /** Итоги в новом виде: пять вкладок, предпросмотр, PDF и Excel. Данные и действия — из useResultsReport. */
 import { AlertTriangle, ArrowLeft, Download, FileText, Loader2, Mail, RotateCcw } from "lucide-react";
 import LinkBanner from "@/components/link-banner";
+import AwaitingResult from "@/components/awaiting-result";
 import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
 import { ruleLabel } from "@shared/skipped-tasks";
 import type { ResultsReport } from "@/hooks/useResultsReport";
@@ -63,6 +64,16 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
             <div className="cab-row" role="status"><Loader2 className="cab-spin" /><span>Отправляем…</span></div>
             <LinkBanner />
           </div>
+        </main>
+      </CabShell>
+    );
+  }
+
+  if (persistedSessionId == null && !results.isReadOnly && report.awaitingServer) {
+    return (
+      <CabShell>
+        <main className="cab-main">
+          <div className="cab-center"><AwaitingResult /></div>
         </main>
       </CabShell>
     );

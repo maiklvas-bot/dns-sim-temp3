@@ -13,6 +13,7 @@ import {
   formatDifficultyLabel,
   formatScoreValue,
   formatTechnicalStatus,
+  getComparisonCardScore,
   getComparisonOverallScore,
   getParticipantInitials,
   type KnownScore,
@@ -63,7 +64,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
         <>
           <div className="adm-people" data-testid="adm-compare-people">
             {comparisonRows.map((row) => {
-              const score = getComparisonOverallScore(row);
+              const score = getComparisonCardScore(row);
               return (
                 <section key={row.id} className="cab-pn adm-person">
                   <div className="adm-person-head">

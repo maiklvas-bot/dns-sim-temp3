@@ -1,4 +1,5 @@
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { taskKey } from "@shared/skipped-tasks";
 import {
   participants,
   sessionAnswers,
@@ -113,7 +114,8 @@ export class SessionStorage {
     return db.select().from(sessionTaskEvents).where(eq(sessionTaskEvents.sessionId, sessionId)).all();
   }
 
-  addCall(sessionId: number, callKey: string, payload: unknown) {
+  addCall(sessionId: number, callKey: string, payload: unknown, limit: number) {
+    if (this.getCallLog(sessionId).length >= limit) return;
     db.insert(sessionCallLog).values({ sessionId, callKey, payloadJson: JSON.stringify(payload), createdAt: new Date().toISOString() })
       .onConflictDoNothing().run();
   }
@@ -122,6 +124,17 @@ export class SessionStorage {
     return db.select().from(sessionCallLog).where(eq(sessionCallLog.sessionId, sessionId)).all()
       .map((row) => parseJsonObject(row.payloadJson, {}) as Record<string, any>)
       .sort((left, right) => Number(left.elapsed || 0) - Number(right.elapsed || 0));
+  }
+
+  /** Смену вернули в работу: неотвеченное покажут заново, прежний конец смены недействителен. */
+  reopenShift(sessionId: number) {
+    const answered = new Set(this.getSessionAnswers(sessionId)
+      .map((answer) => taskKey(answer.sourceType, answer.contentId, answer.cycle)));
+    for (const event of this.getTaskEvents(sessionId)) {
+      if (answered.has(event.taskKey)) continue;
+      db.delete(sessionTaskEvents).where(eq(sessionTaskEvents.id, event.id)).run();
+    }
+    db.update(sessionResults).set({ shiftEndJson: null }).where(eq(sessionResults.sessionId, sessionId)).run();
   }
 
   updateSessionResultScores(

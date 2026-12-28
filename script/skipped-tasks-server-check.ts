@@ -3,6 +3,7 @@
  * Запускается из score-authority-check.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 
 type Call = (method: string, pathname: string, body?: unknown, headers?: Record<string, string>) =>
   Promise<{ status: number; body: any }>;
@@ -163,6 +164,67 @@ export async function skippedTaskServerChecks({ check, call, sqlite, contentStor
     assert.deepEqual(ignoredAfter(301), ["email", "main_case", "messenger"]);
     assert.deepEqual(ignoredAfter(501), ["email", "main_case", "messenger", "video"]);
     assert.deepEqual(ignoredAfter(301, 2), ["email", "main_case", "messenger"], "секунды смены, а не часов");
+  });
+
+  await check("восстановленная смена: показ принимается заново, старая причина конца не остаётся", async () => {
+    const session = await start(["SKIP1"]);
+    await session.show("SKIP1", 1);
+    assert.equal((await session.finish("pause_limit", 900)).status, 200);
+    assert.equal((await session.show("SKIP1", 2)).status, 409);
+    const first = () => sqlite.prepare("SELECT created_at FROM session_task_events WHERE session_id = ? AND task_key = 'main_case:SKIP1:1'").get(session.id)?.created_at;
+    const before = first();
+    assert.equal((await call("POST", `/api/live-sessions/recover/${session.id}`, {}, staffWrite)).status, 200);
+    assert.equal(first(), undefined, "показ неотвеченной задачи удалён");
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal((await session.show("SKIP1", 1)).status, 200);
+    assert.notEqual(first(), before);
+    assert.equal((await session.finish("manual", 30)).body.skipped.count, 1, "причина конца — новая");
+  });
+
+  await check("журнал звонков: ключ строит сервер, на смену не больше 200 записей", async () => {
+    const session = await start(["SKIP1"]);
+    const record = (key: string, elapsed: number) => ({ key, kind: "call", caseId: "SKIP1", cycle: 1, outcome: "missed", afterSeconds: 1, simTime: "09:10", elapsed, hall: [] });
+    const send = (calls: unknown[]) => call("POST", `/api/sessions/${session.id}/tasks`, { calls }, session.auth);
+    await send([record("a", 1), record("b", 1), record("c", 1)]);
+    const count = () => sqlite.prepare("SELECT COUNT(*) AS n FROM session_call_log WHERE session_id = ?").get(session.id).n;
+    assert.equal(count(), 1, "тот же звонок под другими ключами клиента");
+    await send(Array.from({ length: 200 }, (_, index) => record("x", index + 2)));
+    await send(Array.from({ length: 200 }, (_, index) => record("x", index + 500)));
+    assert.equal(count(), 200);
+  });
+
+  await check("вес кейса 0: пропуск не входит в число и баллы, оценщику — отдельная пометка", async () => {
+    const session = await start(["SKIP1", "SKIP2"]);
+    sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = json_set(scoring_snapshot_json, '$.settings.caseWeights.SKIP2', 0) WHERE id = ?").run(session.id);
+    await session.show("SKIP1", 1);
+    await session.show("SKIP2", 1);
+    assert.deepEqual((await session.finish()).body.skipped, { count: 1, possibleGain: 5 });
+    const tasks = (await session.details()).result.taskReport.tasks;
+    assert.deepEqual(tasks.map((task: any) => [task.taskKey, task.state]), [["main_case:SKIP1:1", "ignored"], ["main_case:SKIP2:1", "no_weight"]]);
+  });
+
+  await check("очистка результатов: честный ноль правила 2 остаётся, записи смены удаляются каскадом", async () => {
+    const skipped = await start(["SKIP1"]);
+    await skipped.show("SKIP1", 1);
+    await skipped.finish();
+    const zero = await start(["SKIP1"]);
+    await zero.decide("SKIP1", 1, option("SKIP1", 1, 3));
+    await zero.finish();
+    sqlite.prepare("UPDATE session_results SET average_score = 0, total_score = 0 WHERE session_id = ?").run(zero.id);
+    const empty = await start(["SKIP1"]);
+    await empty.show("SKIP1", 1);
+    await call("POST", `/api/sessions/${empty.id}/tasks`, { calls: [{ key: "k", kind: "call", caseId: "SKIP1", cycle: 1, outcome: "missed", afterSeconds: 1, simTime: "09:10", elapsed: 1, hall: [] }] }, empty.auth);
+    await empty.finish(null);
+    const script = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "script/cleanup-results-apply.ts"], { encoding: "utf8" });
+    assert.equal(script.status, 0, script.stderr);
+    const rows = (table: string, column: string, id: number) =>
+      sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`).get(id).n;
+    assert.equal(rows("simulation_sessions", "id", skipped.id), 1, "пропуски");
+    assert.equal(rows("simulation_sessions", "id", zero.id), 1, "ответы с нулём");
+    assert.equal(rows("simulation_sessions", "id", empty.id), 0, "ни ответов, ни пропусков");
+    for (const table of ["session_task_events", "session_call_log", "session_results"]) {
+      assert.equal(rows(table, "session_id", empty.id), 0, table);
+    }
   });
 
   await check("смена без поля scoringRule считается по прежнему правилу", async () => {

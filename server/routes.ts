@@ -392,6 +392,8 @@ function scoreSession(sessionId: number, snapshot: ScoringSnapshot, refs: Decisi
   };
 }
 
+const MAX_CALLS_PER_SHIFT = 200;
+
 /** Конец смены, уже записанный вместе с итогом. */
 function storedShiftEnd(result: { shiftEndJson?: string | null } | undefined): ShiftEnd | null {
   return result?.shiftEndJson ? JSON.parse(result.shiftEndJson) as ShiftEnd : null;
@@ -1320,7 +1322,8 @@ export async function registerRoutes(
         res.status(403).json({ message: "Показ принимается только от участника смены", code: "SIMULATION_TOKEN_REQUIRED" });
         return;
       }
-      if (session.technicalStatus === "completed" || sessionStorage.getSessionResult(session.id)) {
+      // Закрывает конец смены, а не наличие результата: восстановленная смена показывает задачи заново.
+      if (session.technicalStatus === "completed" || storedShiftEnd(sessionStorage.getSessionResult(session.id))) {
         res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
         return;
       }
@@ -1341,10 +1344,13 @@ export async function registerRoutes(
         : assigned("video", call.contentId ?? "", 1)));
       for (const call of calls) {
         const item = snapshot.items[call.caseId ? `main_case:${call.caseId}` : `video:${call.contentId}`];
-        sessionStorage.addCall(session.id, call.key, {
+        // Ключ строит сервер: выдуманные ключи не плодят записи об одном звонке.
+        const key = `${call.kind}:${call.caseId ?? call.contentId}:${call.cycle ?? 1}:${call.elapsed}`;
+        sessionStorage.addCall(session.id, key, {
           ...call,
+          key,
           title: item.tasks?.[(call.cycle ?? 1) - 1]?.title ?? "",
-        });
+        }, MAX_CALLS_PER_SHIFT);
       }
       res.json({ shown: shown.length, calls: calls.length });
     } catch (error) {
@@ -1405,6 +1411,7 @@ export async function registerRoutes(
           : {
               reason: body.endReason,
               elapsed: body.elapsedSeconds,
+              blocked: body.blocked,
               finishedAt: Date.now(),
               speed: req.simulationSession!.speedMultiplier,
             };
@@ -1568,6 +1575,7 @@ export async function registerRoutes(
       const recovered = liveSessionService.getSessionById(config.liveSessionId);
 
       const scoring = parseScoringSnapshot(sessionStorage.getSimulationSession(sessionId)?.scoringSnapshotJson);
+      sessionStorage.reopenShift(sessionId);
       sessionStorage.updateSimulationSession(sessionId, {
         technicalStatus: "in_progress",
         completedAt: null,

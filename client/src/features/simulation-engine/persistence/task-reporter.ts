@@ -11,14 +11,14 @@ export function createTaskReporter(
 ) {
   const known = new Set<string>();
   const queue: Array<{ kind: "shown" | "calls"; value: any }> = [];
-  let idle: Array<() => void> = [];
+  let idle: Array<{ resolve: () => void; reject: (error: unknown) => void }> = [];
   let sending = false;
   let stopped = false;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
 
-  const settle = () => {
-    idle.forEach((resolve) => resolve());
+  const settle = (error?: unknown) => {
+    idle.forEach(({ resolve, reject }) => (error ? reject(error) : resolve()));
     idle = [];
   };
 
@@ -35,8 +35,14 @@ export function createTaskReporter(
       queue.splice(0, batch.length);
       attempt = 0;
     } catch (error) {
-      // Отказ по существу (смена завершена, доступ потерян): повтор вернёт то же самое.
-      if (classifyDecisionError(error) === "retry") {
+      const kind = classifyDecisionError(error);
+      // Доступ потерян: очередь ждёт следующего add — он придёт с новым токеном.
+      if (kind === "access") {
+        sending = false;
+        return settle(error);
+      }
+      // Отказ по существу (смена завершена): повтор вернёт то же самое.
+      if (kind === "retry") {
         sending = false;
         if (!stopped) timeoutId = setTimeout(() => { timeoutId = undefined; void run(); }, delayMs(attempt++));
         return;
@@ -59,11 +65,11 @@ export function createTaskReporter(
       // Пока ждём повтора после обрыва, новые записи уйдут вместе со старыми.
       if (timeoutId === undefined) void run();
     },
-    /** Всё отправлено или отклонено по существу. */
+    /** Всё отправлено или отклонено по существу; без доступа — отказ с этой ошибкой. */
     drained() {
-      return new Promise<void>((resolve) => {
+      return new Promise<void>((resolve, reject) => {
         if (stopped || (!queue.length && !sending)) return resolve();
-        idle.push(resolve);
+        idle.push({ resolve, reject });
       });
     },
     stop() {

@@ -3,6 +3,7 @@
  * сохранённых ответов и записей о показе; от участника — только факт показа и секунда смены.
  */
 import { extractScenarioDeadline, getSimTimeFromElapsed } from "@shared/simulation-timing";
+import { getCaseWeightRatio } from "@shared/simulation-scoring";
 import {
   classifyTask,
   ignoredDecision,
@@ -53,14 +54,17 @@ export function buildTaskReport(
           ? extractScenarioDeadline(info.texts, simTime, shownElapsed, Number(session.timeLimit))?.totalSeconds ?? null
           : null)
         ?? info?.boundarySeconds ?? null;
-      const state = classifyTask({
+      const classified = classifyTask({
         answered: answered.has(id),
         hasOptions: options.length > 0,
         shownAt: show ? Date.parse(show.createdAt) : null,
         shownElapsed,
         deadlineSeconds,
       }, end);
-      if (state === "answered" || state === "not_shown") return;
+      if (classified === "answered" || classified === "not_shown") return;
+      // Вес кейса 0: пропуск ничего не меняет в итоге и участнику не считается.
+      const state = classified === "ignored" && getCaseWeightRatio(contentId, sourceType, snapshot.settings) === 0
+        ? "no_weight" : classified;
       if (state === "ignored") {
         ignored.push({ contentId, sourceType, primaryCompetencies: item.primaryCompetencies, options });
       }

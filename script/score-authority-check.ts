@@ -17,12 +17,13 @@ import {
   type CompetencyTotals,
 } from "../shared/simulation-scoring";
 import nodemailer from "nodemailer";
-import "./skipped-tasks-check";
+import { reporterChecks } from "./skipped-tasks-check";
 import { skippedTaskServerChecks } from "./skipped-tasks-server-check";
 import * as React from "react";
 import { setSimulationContentSnapshot } from "@/lib/runtime-content";
 import { getLearningBenefit } from "@/components/development-plan";
 import { buildPdfPayloadFromReport, buildReportFromSessionDetails, buildReportFromState } from "@/lib/report-data";
+import { getComparisonCardScore } from "@/features/admin/admin-model";
 
 // В report-data есть разметка значков, а tsx компилирует JSX по классической схеме.
 (globalThis as any).React = React;
@@ -877,6 +878,35 @@ async function main() {
       assert.deepEqual(assessor.redFlags, []);
     });
 
+    await check("пока сервер не посчитал итог, отчёт участника помечен как ожидающий", () => {
+      const state = {
+        decisions: [], competencyTotals: {}, difficulty: "medium", timeLimit: 30, timeRemaining: 0, pauses: [], metrics: {},
+        sessionId: 1, isCompleted: true,
+      };
+      const waiting = (extra: object) => buildReportFromState({ ...state, ...extra } as never, () => 0, baseContent.settings).awaitingServer;
+      assert.equal(waiting({}), true);
+      assert.equal(waiting({ serverResult: { scoringRule: 2 } }), false);
+      assert.equal(waiting({ sessionId: null }), false);
+    });
+
+    await check("правило 2 без измеренных компетенций: крупный балл и PDF показывают средний, как вердикт", () => {
+      const report = buildReportFromSessionDetails({
+        session: { id: 1, difficulty: "medium" },
+        answers: [{ caseId: "CASE-1", sourceType: "main_case", caseTitle: "Один", score: 3, competencyScores: {}, rawEffects: {} }],
+        result: { totalScore: 3, averageScore: 3, competencyAverages: {}, scoreSource: "server", scoringRule: 2 },
+      }, baseContent.settings);
+      assert.equal(report.overallAvg, 3);
+      assert.equal(buildPdfPayloadFromReport(report).avgScore, 3);
+    });
+
+    await check("карточки сравнения: у правила 1 нулевая сводка уступает среднему баллу, как раньше", () => {
+      const row = (scoringRule: number, overallAvg: number, measuredIds: string[]) =>
+        ({ averageScore: 3, report: { scoringRule, overallAvg, measuredIds } }) as never;
+      assert.equal(getComparisonCardScore(row(1, 0, [])), 3);
+      assert.equal(getComparisonCardScore(row(2, 0, ["planning"])), 0);
+      assert.equal(getComparisonCardScore(row(2, 0, [])), 3);
+    });
+
     await check("«Что даст» в плане развития не опускает аббревиатуры в нижний регистр", () => {
       const text = getLearningBenefit("legal_basics", "Без своего описания", "Знание ЗоЗПП, ТК РФ и регламентов DNS.");
       assert.equal(text, "Поддержит развитие компетенции: знание ЗоЗПП, ТК РФ и регламентов DNS.");
@@ -892,6 +922,12 @@ async function main() {
       const pdf = await buildPdf({ caseTitle, optionText: "вариант" });
       assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
       assert.equal((await session.answer(answerBody(d, { caseTitle: "т".repeat(401) }))).status, 400);
+    });
+
+    await check("PDF строится при полном журнале звонков", async () => {
+      const calls = Array.from({ length: 200 }, (_, index) => ({ time: "09:10", title: `Звонок: кейс ${index}`, outcome: "Пропущен" }));
+      const pdf = await buildPdf({ caseTitle: "Кейс", optionText: "вариант" }, { scoringRule: 2, calls });
+      assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
     });
 
     await check("PDF строится с вариантом в 5000 знаков", async () => {
@@ -948,6 +984,7 @@ async function main() {
     rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
+  await reporterChecks;
   console.log(`\nscore authority: passed ${passed}, failed ${failures.length}`);
   if (failures.length > 0) process.exit(1);
 }

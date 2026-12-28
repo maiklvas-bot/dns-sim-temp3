@@ -187,6 +187,11 @@ function buildCompetencyRows(source: Record<string, number>, measured: Record<st
   };
 }
 
+/** Крупный балл отчёта: у правила 2 без измеренных компетенций это средний, как и в вердикте. */
+function overallScore(rule: number, rows: ReturnType<typeof buildCompetencyRows>, averageScore: number) {
+  return rule === SCORING_RULE && rows.measuredIds.length === 0 ? averageScore : rows.overallAvg;
+}
+
 /** Вердикт по правилу смены. Правило 2 различает «ноль» и «нечего оценивать». */
 function verdictFor(rule: number, rows: ReturnType<typeof buildCompetencyRows>, averageScore: number, hasData: boolean) {
   if (rule !== SCORING_RULE) return null;
@@ -262,6 +267,9 @@ export function buildReportFromState(
     sessionId: state.sessionId || 0,
     expectedCompScoresMap,
     ...competencyRows,
+    overallAvg: overallScore(rule, competencyRows, avgScore),
+    // Итог смены считает сервер: пока его нет, местные числа по прежнему правилу не показываются.
+    awaitingServer: Boolean(state.isCompleted && state.sessionId != null && !server),
   };
 }
 
@@ -349,6 +357,8 @@ export function buildReportFromSessionDetails(
     completedAt: session.completedAt || "",
     expectedCompScoresMap,
     ...competencyRows,
+    overallAvg: overallScore(rule, competencyRows, averageScore),
+    awaitingServer: false,
   };
 }
 

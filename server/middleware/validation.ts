@@ -276,6 +276,7 @@ export const upsertSessionResultSchema = z.object({
   /** правило 2: чем кончилась смена и на какой её секунде */
   endReason: z.enum(["manual", "time_up", "pause_limit", "auto"]).nullable().optional().default(null),
   elapsedSeconds: z.number().int().min(0).max(1_000_000).nullable().optional().default(null),
+  blocked: z.array(z.tuple([z.number().int().min(0).max(1_000_000), z.number().int().min(0).max(1_000_000)])).max(500).optional().default([]),
 });
 
 const shiftSecond = z.number().int().min(0).max(1_000_000);
