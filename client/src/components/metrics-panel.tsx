@@ -74,12 +74,18 @@ function formatClientRating(value: number) {
   });
 }
 
+/** Пульс смены: одно число из конверсии, настроя, выдачи и оценки клиентов. */
+export function getStorePulse(m: { conversion: number; teamMorale: number; pickupSpeed: number; nps: number }) {
+  const clientRatingPct = ((m.nps - 1) / 4) * 100;
+  return Math.round((m.conversion + m.teamMorale * 10 + Math.max(0, 100 - m.pickupSpeed * 3) + clientRatingPct) / 4);
+}
+
 export default function MetricsPanel() {
   const { state } = useSimulation();
   const m = state.metrics;
   const criticalTimers = getActiveTimerSnapshots(state).slice(0, 3);
   const clientRatingPct = ((m.nps - 1) / 4) * 100;
-  const storePulse = Math.round((m.conversion + m.teamMorale * 10 + Math.max(0, 100 - m.pickupSpeed * 3) + clientRatingPct) / 4);
+  const storePulse = getStorePulse(m);
 
   const convColor = m.conversion >= 55 ? "#00d4aa" : m.conversion >= 40 ? "#ffc107" : "#ff4444";
   const npsColor = m.nps >= 4.2 ? "#00d4aa" : m.nps >= 3.4 ? "#ffc107" : m.nps >= 2.6 ? "#ff9f43" : "#ff4444";

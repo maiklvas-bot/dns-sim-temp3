@@ -32,3 +32,24 @@ export function getSignalTypeLabel(type: string): string {
     default: return "Уведомление";
   }
 }
+
+export type CallKind = "call" | "video";
+export type CallOutcome = "answered" | "message" | "missed";
+
+/** Чем закончился звонок в смене на двух мониторах. На балл, сроки и расписание не влияет. */
+export interface CallRecord {
+  key: string;
+  kind: CallKind;
+  caseId?: string;
+  cycle?: number;
+  contentId?: string;
+  outcome: CallOutcome;
+  message?: string;
+  /** Через сколько настоящих секунд звонка случился исход. */
+  afterSeconds: number;
+  simTime: string;
+  /** секунды смены */
+  elapsed: number;
+  /** до трёх меток зала в этот момент */
+  hall: string[];
+}

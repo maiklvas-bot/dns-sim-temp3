@@ -1,5 +1,6 @@
 import type { DecideResponse, SessionSourceType } from "@shared/simulation-content";
 import type { ActiveSignal, AnsweredOption, DecisionMoment, SimulationState } from "./SimulationProvider";
+import type { CallRecord } from "./simulation-types";
 
 /** Выбор участника до ответа сервера. */
 export interface DecisionSubmit {
@@ -20,7 +21,9 @@ export type SimulationAction =
   | { type: "TOGGLE_PAUSE" }
   | { type: "TICK"; payload?: { stepSeconds?: number } }
   | { type: "FIRE_SIGNAL" }
-  | { type: "SELECT_SIGNAL"; payload: string }
+  /** silent: открыть без записи голоса (пропущенный звонок, повторное открытие) */
+  | { type: "SELECT_SIGNAL"; payload: string; silent?: boolean }
+  | { type: "LOG_CALL"; payload: CallRecord }
   | { type: "SNOOZE_SIGNAL"; payload: string }
   | { type: "SUBMIT_DECISION"; payload: DecisionSubmit }
   | { type: "RESOLVE_DECISION"; payload: DecideResponse }

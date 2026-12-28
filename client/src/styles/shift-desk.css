@@ -1,0 +1,223 @@
+/* Стол смены на двух мониторах. Всё под классом .sd; цвета из блока токенов в tokens.css.
+   Монитор рисуется в 1920×1080 и масштабируется целиком, поэтому размеры здесь постоянные. */
+.sd { position: fixed; inset: 0; z-index: 1; overflow: hidden; overflow: clip; color: var(--sd-ink); font-size: 19px; line-height: 1.45; --sd-move: 0.62s cubic-bezier(0.3, 0.75, 0.2, 1); }
+.sd * { box-sizing: border-box; min-width: 0; }
+.sd h1, .sd h2, .sd h3, .sd p, .sd ul { margin: 0; padding: 0; }
+.sd h1 { font-size: 34px; font-weight: 900; line-height: 1.1; }
+.sd h2 { font-size: 25px; font-weight: 700; line-height: 1.2; }
+.sd h3 { font-size: 20px; font-weight: 700; line-height: 1.25; }
+.sd small { font-size: 17px; line-height: 1.35; color: var(--sd-ink2); }
+.sd button { font: inherit; color: inherit; border: 0; cursor: pointer; text-align: left; }
+.sd button:disabled { cursor: default; }
+.sd button:focus-visible { outline: 3px solid var(--sd-accent); outline-offset: 2px; }
+.sd svg { width: 21px; height: 21px; flex: none; }
+.sd .sd-row { display: flex; align-items: center; gap: 14px; }
+.sd .sd-grow { flex: 1; }
+.sd .sd-n { font-variant-numeric: tabular-nums; }
+.sd .sd-ok { color: var(--sd-ok); }
+.sd .sd-warn { color: var(--sd-warn); }
+.sd .sd-bad { color: var(--sd-bad); }
+.sd .sd-mute { color: var(--sd-ink2); }
+.sd .sd-tr { display: grid; gap: 2px; }
+.sd .sd-end { text-align: right; }
+
+.sd .sd-btn, .sd .dns-theme-toggle { height: 54px; padding: 0 22px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: none; white-space: nowrap; font-weight: 700; background: var(--sd-raised); box-shadow: var(--sd-raised-shadow); color: var(--sd-ink); border: 0; transition: transform 0.16s, filter 0.16s; }
+.sd .sd-btn:hover:not(:disabled), .sd .dns-theme-toggle:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.sd .sd-btn.sd-primary { background: var(--sd-accent-grad); color: var(--sd-on-accent); }
+.sd .sd-btn.sd-danger { color: var(--sd-bad); }
+.sd .sd-btn:disabled { background: var(--sd-fill); color: var(--sd-ink2); box-shadow: none; }
+.sd .sd-btn.sd-square { width: 54px; padding: 0; }
+
+.sd .sd-ln { display: block; position: relative; height: 7px; flex: none; border-radius: 6px; background: var(--sd-sunk); box-shadow: var(--sd-sunk-shadow); }
+.sd .sd-ln.sd-grow { flex: 1; }
+.sd .sd-ln i { display: block; height: 100%; border-radius: 6px; background: var(--sd-ink2); }
+.sd .sd-ln.sd-late i { background: var(--sd-bad); }
+
+.sd .sd-glass { background: var(--sd-glass); box-shadow: var(--sd-glass-shadow); border-radius: 28px; -webkit-backdrop-filter: blur(20px) saturate(1.8) brightness(var(--sd-brightness)); backdrop-filter: blur(20px) saturate(1.8) brightness(var(--sd-brightness)); color: var(--sd-ink); }
+
+/* ── Стол и мониторы ── */
+.sd .sd-scene { position: absolute; inset: 0; background: url("../assets/live-store/img/desk-split-d.jpg") 50% 100% / cover; transition: opacity 0.5s; }
+.sd .sd-scene-front { background-image: url("../assets/live-store/img/desk-front-d.jpg"); opacity: 0; }
+.sd.sd-one .sd-scene-front { opacity: 1; }
+.sd.sd-light .sd-scene-split { background-image: url("../assets/live-store/img/desk-split-l.jpg"); }
+.sd.sd-light .sd-scene-front { background-image: url("../assets/live-store/img/desk-front-l.jpg"); }
+.sd .sd-mon { position: absolute; left: 0; top: 0; width: 1944px; height: 1104px; transform-origin: 0 0; transition: transform var(--sd-move); z-index: 1; }
+.sd .sd-mon.sd-front { z-index: 2; }
+.sd .sd-stand { position: absolute; left: 50%; top: 1100px; width: 300px; height: 150px; margin-left: -150px; background: var(--sd-stand); clip-path: polygon(18% 0, 82% 0, 86% 100%, 14% 100%); }
+.sd .sd-foot { position: absolute; left: 50%; top: 1240px; width: 760px; height: 34px; margin-left: -380px; border-radius: 20px 20px 10px 10px; background: var(--sd-foot); box-shadow: var(--sd-foot-shadow); }
+.sd .sd-front .sd-stand, .sd .sd-front .sd-foot { opacity: 0; }
+.sd .sd-body { position: absolute; inset: 0; border-radius: 30px; padding: 12px; background: var(--sd-bezel); box-shadow: var(--sd-bezel-shadow); transition: transform var(--sd-move); }
+.sd .sd-screen { position: relative; width: 1920px; height: 1080px; overflow: hidden; overflow: clip; border-radius: 19px; background: linear-gradient(var(--sd-screen-veil), var(--sd-screen-veil)), var(--sd-screen) url("../assets/live-store/img/desk-front-d.jpg") 50% 50% / cover; }
+.sd.sd-light .sd-screen { background-image: linear-gradient(var(--sd-screen-veil), var(--sd-screen-veil)), url("../assets/live-store/img/desk-front-l.jpg"); }
+.sd .sd-shadow { position: absolute; inset: 0; border-radius: 30px; opacity: 0; pointer-events: none; box-shadow: 0 0 calc(60px * var(--u)) calc(16px * var(--u)) var(--sd-alarm), 0 0 calc(16px * var(--u)) calc(2px * var(--u)) var(--sd-alarm); }
+.sd .sd-hot .sd-shadow { opacity: 0.6; animation: sd-pulse 2.2s ease-in-out infinite; }
+@keyframes sd-pulse { 0%, 100% { opacity: 0.18; } 50% { opacity: 0.6; } }
+.sd .sd-cover { position: absolute; inset: 0; border-radius: 30px; background: transparent; }
+.sd .sd-cover:hover { background: var(--sd-cover-hover); box-shadow: inset 0 0 0 calc(2.5px * var(--u)) var(--sd-ring); }
+
+/* ── Подписи, панель кнопок ── */
+.sd .sd-cap { position: absolute; left: 0; top: 0; z-index: 3; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-radius: 20px; overflow: hidden; transition: transform var(--sd-move), opacity 0.3s; }
+.sd .sd-cap b { display: flex; flex: none; align-items: center; gap: 10px; font-size: 20px; line-height: 1.2; }
+.sd .sd-cap b i { width: 12px; height: 12px; border-radius: 50%; background: var(--sd-calm-dot); }
+.sd .sd-cap.sd-busy b i { background: var(--sd-alarm-dot); }
+.sd .sd-cap span { font-size: 17px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd .sd-cap.sd-gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.sd.sd-one .sd-cap { flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; padding: 0 16px; }
+.sd.sd-one .sd-cap span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; font-size: 16px; }
+.sd .sd-dock { position: absolute; left: 0; top: 0; z-index: 5; display: flex; gap: 8px; padding: 8px; border-radius: 24px; }
+.sd .sd-dock button { position: relative; display: grid; place-items: center; width: 60px; height: 48px; padding: 0; border-radius: 16px; background: transparent; }
+.sd .sd-dock button:hover:not(:disabled) { background: var(--sd-fill); }
+.sd .sd-dock button.sd-on { background: var(--sd-accent-grad); color: var(--sd-on-accent); }
+.sd .sd-dock button:disabled { opacity: 0.45; }
+.sd .sd-dock svg { width: 29px; height: 29px; }
+.sd .sd-dock u { position: absolute; right: 7px; top: 5px; display: none; width: 11px; height: 11px; border-radius: 50%; background: var(--sd-alarm-dot); }
+.sd .sd-dock .sd-hot u { display: block; }
+.sd .sd-sep { width: 1px; margin: 8px 6px; background: currentColor; opacity: 0.25; }
+.sd.sd-one .sd-dock { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 7px; }
+.sd.sd-one .sd-dock button { width: 52px; height: 44px; }
+.sd.sd-one .sd-sep { display: none; }
+
+/* ── Магазин ── */
+.sd .sd-hall-host { position: absolute; inset: 0; }
+.sd .sd-clock { font-weight: 900; font-size: 44px; line-height: 1; }
+
+/* ── Дашборд ── */
+.sd .sd-dash { position: relative; width: 1920px; height: 1080px; display: flex; flex-direction: column; }
+.sd .sd-top, .sd .sd-panel { position: relative; background: var(--sd-panel); box-shadow: var(--sd-panel-shadow); -webkit-backdrop-filter: blur(22px) saturate(1.8) brightness(var(--sd-brightness)); backdrop-filter: blur(22px) saturate(1.8) brightness(var(--sd-brightness)); }
+.sd .sd-top::before, .sd .sd-panel::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.3px; background: var(--sd-edge); -webkit-mask: linear-gradient(var(--sd-mask) 0 0) content-box, linear-gradient(var(--sd-mask) 0 0); -webkit-mask-composite: xor; mask: linear-gradient(var(--sd-mask) 0 0) content-box exclude, linear-gradient(var(--sd-mask) 0 0); pointer-events: none; }
+.sd .sd-top { display: flex; flex: none; align-items: center; gap: 20px; height: 78px; margin: 16px 26px 0; padding: 0 12px 0 24px; border-radius: 24px; }
+.sd .sd-day { flex: 1; display: grid; gap: 7px; }
+.sd .sd-day .sd-ln { height: 10px; }
+.sd .sd-day .sd-ln i { background: var(--sd-accent-grad); }
+.sd .sd-day > .sd-row > span { white-space: nowrap; }
+.sd .sd-name { flex: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.sd .sd-tag { flex: none; padding: 3px 10px; border-radius: 9px; background: var(--sd-fill); font-size: 17px; font-weight: 700; white-space: nowrap; }
+.sd .sd-banner { position: absolute; left: 26px; right: 26px; top: 100px; z-index: 4; }
+.sd .sd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: 344px minmax(0, 1fr) minmax(0, 1.4fr) 312px; gap: 24px; padding: 22px 26px 24px; }
+.sd .sd-work:has(.sd-video) { grid-template-columns: 344px minmax(0, 1.25fr) minmax(0, 1.1fr) 312px; }
+.sd .sd-panel { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; padding: 24px; border-radius: 26px; }
+.sd .sd-wide { grid-column: 2 / 4; }
+.sd .sd-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; scrollbar-color: var(--sd-line) transparent; }
+.sd .sd-scroll > * { flex: none; }
+.sd .sd-event { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--sd-line) transparent; }
+.sd .sd-event > * { flex: none; }
+.sd .sd-empty { align-items: center; justify-content: center; text-align: center; }
+.sd .sd-empty img { height: 330px; }
+.sd .sd-empty p { max-width: 52ch; }
+
+.sd .sd-channels { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+.sd .sd-channels button { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-content: center; height: 78px; padding: 11px 14px; border-radius: 16px; background: var(--sd-raised); box-shadow: var(--sd-raised-shadow); font-size: 16.5px; font-weight: 700; }
+.sd .sd-channels button.sd-on { background: var(--sd-accent-grad); color: var(--sd-on-accent); }
+.sd .sd-channels b { justify-self: end; font-size: 19px; }
+.sd .sd-channels span { grid-column: 1 / 3; }
+.sd .sd-task { display: grid; grid-template-columns: 42px 1fr auto; gap: 3px 12px; align-items: start; width: 100%; padding: 14px; border-radius: 18px; background: transparent; }
+.sd .sd-task:hover { background: var(--sd-fill); }
+.sd .sd-task.sd-on { background: var(--sd-fill); box-shadow: inset 0 1px 0 var(--sd-edge-light); }
+.sd .sd-ic { grid-row: 1 / 4; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--sd-raised); box-shadow: var(--sd-raised-shadow); }
+.sd .sd-task.sd-on .sd-ic { background: var(--sd-accent-grad); color: var(--sd-on-accent); }
+.sd .sd-task b { grid-column: 2 / 4; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.2; }
+.sd .sd-task > .sd-n { grid-column: 2 / 4; font-weight: 700; line-height: 1.2; }
+.sd .sd-task small { grid-column: 2 / 4; font-size: 16px; line-height: 1.25; }
+.sd .sd-task small.sd-bad { color: var(--sd-bad); }
+.sd .sd-task .sd-ln { grid-column: 2 / 4; height: 5px; margin-top: 5px; }
+
+.sd .sd-av { display: grid; flex: none; place-items: center; width: 46px; height: 46px; border-radius: 16px; background: var(--sd-raised); box-shadow: var(--sd-raised-shadow); font-weight: 900; }
+.sd .sd-person b, .sd .sd-person small { display: block; }
+.sd .sd-person b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; }
+.sd .sd-listen { align-self: flex-start; }
+.sd .sd-photo { display: block; width: 100%; max-height: 200px; object-fit: cover; border-radius: 20px; box-shadow: var(--sd-photo-shadow); }
+.sd .sd-title { align-items: flex-start; justify-content: space-between; }
+.sd .sd-say { padding: 18px 20px; border-radius: 22px 22px 22px 8px; background: var(--sd-fill); box-shadow: inset 0 1px 0 var(--sd-edge-light); font-size: 19px; line-height: 1.45; white-space: pre-line; }
+.sd .sd-say .sd-photo { margin-top: 12px; max-height: 260px; }
+.sd .sd-quote { font-weight: 700; }
+.sd .sd-letter { white-space: pre-line; font-size: 18px; line-height: 1.5; }
+.sd .sd-cst { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 18px; background: var(--sd-missed-bg); box-shadow: inset 0 0 0 1.5px var(--sd-missed-line); }
+.sd .sd-cst.sd-msg { background: var(--sd-reply-bg); box-shadow: inset 0 0 0 1.5px var(--sd-reply-line); }
+.sd .sd-cst svg { width: 26px; height: 26px; }
+.sd .sd-cst b, .sd .sd-cst small { display: block; line-height: 1.3; }
+
+.sd .sd-video { display: grid; gap: 14px; }
+.sd .sd-frame { position: relative; aspect-ratio: 16 / 9; max-height: 320px; width: 100%; overflow: hidden; border-radius: 22px; background: var(--sd-screen); }
+.sd .sd-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sd .sd-muted { position: absolute; right: 14px; top: 14px; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px; background: var(--sd-glass-strong); font-size: 17px; font-weight: 700; }
+
+.sd .sd-due { font-size: 22px; }
+.sd .sd-options { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 2px; scrollbar-width: thin; scrollbar-color: var(--sd-line) transparent; }
+.sd .sd-option { display: grid; flex: none; grid-template-columns: 36px 1fr; gap: 15px; align-items: start; width: 100%; padding: 13px 16px; border-radius: 18px; background: var(--sd-raised); box-shadow: var(--sd-raised-shadow); font-size: 18px; line-height: 1.38; }
+.sd .sd-option:hover:not(:disabled) { filter: brightness(1.12); }
+.sd .sd-option s { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--sd-fill); font-weight: 700; text-decoration: none; }
+.sd .sd-option.sd-on { background: var(--sd-picked-bg); box-shadow: inset 0 0 0 2px var(--sd-ring), var(--sd-picked-shadow); }
+.sd .sd-option.sd-on s { background: var(--sd-accent-grad); color: var(--sd-on-accent); }
+.sd .sd-sending { display: block; margin-top: 4px; font-size: 17px; }
+.sd .sd-actions { padding-top: 4px; }
+.sd .sd-actions { gap: 10px; }
+.sd .sd-actions small { flex: none; white-space: nowrap; }
+/* С роликом колонка решения уже: подсказка про клавиши не помещается. */
+.sd .sd-work:has(.sd-video) .sd-actions .sd-keys { display: none; }
+.sd .sd-change small { display: block; }
+
+.sd .sd-metrics { gap: 4px; }
+.sd .sd-zone { display: grid; grid-template-columns: 24px 1fr auto; gap: 2px 12px; align-items: center; padding: 11px 10px; margin: 0 -10px; border-radius: 16px; }
+.sd .sd-zone svg { grid-row: 1 / 3; }
+.sd .sd-zone b { font-size: 19px; }
+.sd .sd-v { font-size: 22px; font-weight: 900; text-align: right; white-space: nowrap; }
+.sd .sd-zone small { font-size: 16.5px; white-space: nowrap; }
+.sd .sd-zone small:last-child { text-align: right; font-weight: 700; }
+.sd .sd-zone small.sd-ok { color: var(--sd-ok); }
+.sd .sd-zone small.sd-warn { color: var(--sd-warn); }
+.sd .sd-zone small.sd-bad { color: var(--sd-bad); }
+.sd .sd-zone.sd-changed { background: var(--sd-fill); }
+.sd .sd-zone.sd-changed small:last-child { grid-column: 2 / 4; }
+.sd .sd-bottom { padding-top: 14px; border-top: 1px solid var(--sd-line); }
+.sd .sd-bottom b { font-size: 21px; }
+
+/* ── Звонок и окна поверх обоих мониторов ── */
+.sd .sd-call-wrap { position: absolute; left: 0; right: 0; top: 18px; z-index: 12; display: grid; justify-items: center; pointer-events: none; }
+.sd .sd-call { position: relative; display: flex; align-items: center; gap: 18px; max-width: calc(100vw - 32px); overflow: hidden; padding: 18px 22px; pointer-events: auto; background: var(--sd-glass-strong); animation: sd-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+@keyframes sd-in { from { transform: translateY(-30px); opacity: 0; } }
+.sd .sd-call.sd-off { opacity: 0.5; }
+.sd .sd-ava { display: grid; flex: none; place-items: center; width: 62px; height: 62px; border-radius: 50%; background: var(--sd-ring-call); color: var(--sd-on-call); animation: sd-ring 1.1s ease-out infinite; }
+.sd .sd-ava svg { width: 30px; height: 30px; }
+@keyframes sd-ring { 0% { box-shadow: 0 0 0 0 var(--sd-calm-pulse); } 100% { box-shadow: 0 0 0 20px var(--sd-calm-clear); } }
+.sd .sd-who { display: grid; margin-right: 8px; line-height: 1.25; }
+.sd .sd-who b { font-size: 21px; white-space: nowrap; }
+.sd .sd-who small { font-size: 16px; white-space: nowrap; }
+.sd .sd-call .sd-btn { height: 52px; padding: 0 20px; }
+.sd .sd-msgs { display: flex; align-items: center; gap: 10px; padding-left: 18px; border-left: 1px solid var(--sd-line); }
+.sd .sd-call .sd-ln { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 0; }
+.sd .sd-call .sd-ln i { background: var(--sd-calm-dot); transition: width 0.3s linear; }
+
+.sd .sd-veil { position: absolute; inset: 0; z-index: 9; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 20px; background: var(--sd-veil); }
+.sd .sd-dialog { display: grid; gap: 18px; width: min(720px, 100%); max-height: 100%; overflow: auto; padding: 34px 38px; background: var(--sd-glass-strong); }
+.sd .sd-dialog p, .sd .sd-dialog li { font-size: 18px; line-height: 1.45; }
+.sd .sd-dialog ul { display: grid; gap: 14px; list-style: none; }
+.sd .sd-dialog li { display: grid; grid-template-columns: 44px 1fr; gap: 16px; align-items: center; }
+.sd .sd-dialog li svg { width: 36px; height: 36px; }
+.sd .sd-dialog li s { justify-self: center; width: 34px; height: 24px; border-radius: 7px; background: var(--sd-screen); box-shadow: 0 0 16px 5px var(--sd-alarm); }
+.sd .sd-dialog .sd-row { flex-wrap: wrap; gap: 12px; }
+.sd .sd-dialog.sd-summary { display: flex; flex-direction: column; overflow: hidden; }
+.sd .sd-summary > * { flex: none; }
+.sd .sd-summary > .sd-lists { display: grid; flex: 0 1 auto; align-content: start; gap: 18px; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--sd-line) transparent; }
+.sd .sd-nums { display: flex; gap: 40px; }
+.sd .sd-nums b { display: block; font-size: 32px; }
+.sd .sd-calls { display: grid; gap: 10px; }
+.sd .sd-calls > div { display: grid; grid-template-columns: 64px 1fr; gap: 12px; }
+.sd .sd-calls b, .sd .sd-calls small { display: block; line-height: 1.35; }
+
+@media (max-width: 1200px) {
+  .sd .sd-cap { gap: 10px; padding: 0 14px; }
+  .sd .sd-cap b { font-size: 17px; }
+  .sd .sd-cap span, .sd.sd-one .sd-cap span { font-size: 15px; }
+  .sd .sd-dock { gap: 5px; padding: 6px; }
+  .sd .sd-dock button { width: 48px; height: 42px; }
+  .sd.sd-one .sd-dock button { width: 44px; height: 38px; }
+  .sd .sd-call { gap: 12px; padding: 14px 16px; }
+  .sd .sd-call .sd-btn { padding: 0 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd *, .sd *::before { animation: none !important; transition: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sd .sd-panel, .sd .sd-top, .sd .sd-glass { background: var(--sd-screen); }
+  .sd.sd-light .sd-panel, .sd.sd-light .sd-top, .sd.sd-light .sd-glass { background: hsl(var(--background)); }
+}

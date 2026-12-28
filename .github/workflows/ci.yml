@@ -58,6 +58,9 @@ jobs:
       - name: Browser acceptance
         run: npm run test:browser
 
+      - name: Shift desk acceptance
+        run: npm run test:desk
+
       - name: Verify Docker data safety
         run: node script/check-docker-safety.mjs
 

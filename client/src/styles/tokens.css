@@ -238,3 +238,76 @@
   --glass-warn-text: #5a3300;
   --glass-bad-text: #931616;
 }
+
+/* ---- Стол смены на двух мониторах (начало блока) ----
+ * Стекло общее с залом (--glass-* выше); здесь только то, чего у зала нет.
+ * Действует внутри .sd (styles/shift-desk.css). Акцент стола в обеих темах оранжевый: решение владельца. */
+.sd {
+  --sd-line: var(--glass-track);
+  --sd-raised: var(--glass-up);
+  --sd-raised-shadow: var(--glass-up-shadow);
+  --sd-sunk: var(--glass-down);
+  --sd-sunk-shadow: var(--glass-down-shadow);
+  --sd-glass-shadow: var(--glass-shadow);
+  --sd-brightness: var(--glass-brightness);
+  --sd-ink: var(--glass-ink);
+  --sd-warn: var(--glass-warn-text);
+  --sd-bad: var(--glass-bad-text);
+  --sd-accent: var(--glass-accent);
+  --sd-accent-grad: var(--glass-accent-fill);
+  --sd-on-accent: var(--glass-accent-ink);
+  --sd-ring: var(--glass-accent-ring);
+  --sd-panel: linear-gradient(135deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.045) 42%, rgba(255, 255, 255, 0.1)), rgba(14, 22, 48, 0.4);
+  --sd-fill: rgba(255, 255, 255, 0.085);
+  --sd-panel-shadow: inset 0 1.2px 0 rgba(255, 255, 255, 0.42), inset 0 0 26px rgba(255, 255, 255, 0.05), 0 30px 60px -22px rgba(0, 3, 14, 0.75), 0 8px 20px -10px rgba(0, 3, 14, 0.5);
+  --sd-edge: linear-gradient(145deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.1) 62%, rgba(255, 255, 255, 0.45));
+  --sd-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05) 45%), rgba(18, 25, 48, 0.62);
+  --sd-glass-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.06) 45%), rgba(18, 25, 48, 0.82);
+  --sd-ink2: #dee6f7;
+  --sd-ok: #6ff0b8;
+  --sd-screen: #0b1020;
+  --sd-screen-veil: rgba(11, 16, 32, 0.35);
+  --sd-bezel: linear-gradient(160deg, #3a404d, #14171e 40%, #0c0e13);
+  --sd-bezel-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.2), 0 50px 90px -30px rgba(0, 0, 0, 0.7);
+  --sd-stand: linear-gradient(90deg, #15181f, #4b515f 30%, #2b303b 62%, #12151b);
+  --sd-foot: linear-gradient(180deg, #646b7a, #20242d);
+  --sd-foot-shadow: 0 30px 50px 6px rgba(0, 0, 0, 0.45);
+  --sd-cover-hover: rgba(255, 255, 255, 0.07);
+  --sd-edge-light: rgba(255, 255, 255, 0.16);
+  --sd-photo-shadow: 0 16px 30px -16px rgba(0, 3, 14, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --sd-picked-shadow: 0 16px 34px -14px rgba(255, 130, 30, 0.6);
+  --sd-mask: #000;
+  --sd-alarm: rgba(255, 48, 40, 0.75);
+  --sd-alarm-dot: #ff5a4e;
+  --sd-calm-dot: #46d68c;
+  --sd-calm-pulse: rgba(70, 214, 140, 0.6);
+  --sd-calm-clear: rgba(70, 214, 140, 0);
+  --sd-ring-call: linear-gradient(180deg, #5be39a, #1fa863);
+  --sd-on-call: #06200f;
+  --sd-missed-bg: rgba(255, 90, 78, 0.16);
+  --sd-missed-line: rgba(255, 90, 78, 0.45);
+  --sd-reply-bg: rgba(255, 178, 94, 0.16);
+  --sd-reply-line: rgba(255, 178, 94, 0.5);
+  --sd-picked-bg: linear-gradient(150deg, rgba(255, 158, 69, 0.32), rgba(255, 140, 40, 0.1));
+  --sd-veil: rgba(6, 9, 20, 0.42);
+  color-scheme: dark;
+}
+
+.sd.sd-light {
+  --sd-panel: linear-gradient(135deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.42) 45%, rgba(255, 255, 255, 0.58));
+  --sd-fill: rgba(255, 255, 255, 0.5);
+  --sd-panel-shadow: inset 0 1.2px 0 rgba(255, 255, 255, 0.42), inset 0 0 26px rgba(255, 255, 255, 0.05), 0 30px 54px -24px rgba(58, 72, 110, 0.42), 0 6px 16px -8px rgba(58, 72, 110, 0.22);
+  --sd-edge: linear-gradient(145deg, #fff, rgba(255, 255, 255, 0.6) 40%, rgba(255, 255, 255, 0.4) 62%, #fff);
+  --sd-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.55));
+  --sd-glass-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.82));
+  --sd-ink2: #343b4a;
+  --sd-ok: #0f5230;
+  /* за стеклом дашборда спокойная подложка: предметы стола не должны светить цветными пятнами */
+  --sd-screen-veil: rgba(228, 233, 242, 0.9);
+  --sd-stand: linear-gradient(90deg, #9aa1ae, #eef1f6 30%, #c9ced8 62%, #8d94a1);
+  --sd-foot: linear-gradient(180deg, #f7f9fc, #a9b0bd);
+  --sd-missed-bg: rgba(215, 50, 50, 0.13);
+  --sd-reply-bg: rgba(240, 165, 30, 0.2);
+  color-scheme: light;
+}
+/* ---- Стол смены на двух мониторах (конец блока) ---- */

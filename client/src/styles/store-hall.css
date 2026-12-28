@@ -174,14 +174,16 @@
   -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(calc(var(--glass-brightness) * 0.86));
   backdrop-filter: blur(26px) saturate(1.8) brightness(calc(var(--glass-brightness) * 0.86));
 }
-.store-hall.zd .hall-card > .who { left: 28px; margin-left: 0; width: 1200px; }
+/* личное обращение: ширина по ответам, чтобы каждый помещался в строку */
+.store-hall .hall-card > .who[role="alertdialog"] { left: 0; right: 0; margin: 0 auto; width: max-content; min-width: 980px; max-width: 1560px; }
+.store-hall.zd .hall-card > .who { left: 28px; right: auto; margin: 0; width: 1200px; min-width: 0; }
 .store-hall .who > img, .store-hall .who > .ini { width: 220px; height: 227px; object-fit: cover; border-radius: 26px; }
 .store-hall .who > .ini { display: grid; place-items: center; font-size: 84px; font-weight: 900; background: var(--glass-tile); }
 .store-hall .wt { display: grid; gap: 14px; align-content: center; }
 .store-hall .who .q { font-size: 29px; line-height: 1.2; }
 .store-hall .who .say { height: 38px; padding: 0 14px; font-size: 15px; margin-left: 12px; vertical-align: middle; }
-.store-hall .who .qa { display: grid; gap: 10px; grid-template-columns: repeat(3, auto); }
-.store-hall .who .qa .op { align-items: center; }
+.store-hall .who .qa { display: flex; flex-wrap: wrap; gap: 10px; }
+.store-hall .who .qa .op { align-items: center; width: auto; flex: 1 0 auto; grid-template-columns: 36px auto; white-space: nowrap; }
 .store-hall .who .free { opacity: 0.8; font-size: 15px; }
 
 .store-hall.nogl .hall-names, .store-hall.nogl .zin .tg:not(.cur) { display: none; }
