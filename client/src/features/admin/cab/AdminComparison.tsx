@@ -15,6 +15,7 @@ import {
   formatTechnicalStatus,
   getParticipantInitials,
 } from "../admin-model";
+import { measured } from "./words";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 
 const bar = (value: number) => (
@@ -23,7 +24,7 @@ const bar = (value: number) => (
 
 export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspaceApi; onPick: () => void }) {
   const { comparisonRows, comparisonSelection, setComparisonSelection, completedResults, competencies, mailDialog, setMailDialog } = admin;
-  const metrics = buildComparisonMetricRows(comparisonRows, competencies, (value) => <b className="cab-n">{value}</b>);
+  const metrics = buildComparisonMetricRows(comparisonRows, competencies, (value) => (value !== formatScoreValue(0) ? <b className="cab-n">{value}</b> : <span className="adm-none">не измерялось</span>));
   const insights = buildComparisonInsights(comparisonRows, competencies);
   const conclusion = buildComparisonGroupConclusion(insights);
   const mailRow = mailDialog && comparisonRows.find((row) => row.id === mailDialog.rowId);
@@ -53,8 +54,8 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                     <div className="adm-person-name"><b>{row.participantName}</b><small>#{row.id} · {formatDifficultyLabel(row.difficulty)}</small></div>
                     <TipButton tip="Убрать из сравнения" className="cab-btn cab-square" onClick={() => setComparisonSelection((current) => current.filter((id) => id !== row.id))} data-testid={`adm-compare-remove-${row.id}`}><X /></TipButton>
                   </div>
-                  <div className="cab-row"><b className="adm-score cab-n">{row.isLoading ? "…" : formatScoreValue(score)}</b><span className="cab-chip">{row.isLoading ? "Загрузка" : formatTechnicalStatus(row.technicalStatus)}</span></div>
-                  {bar(score)}
+                  <div className="cab-row">{row.isLoading || measured(score) ? <b className="adm-score cab-n">{row.isLoading ? "…" : formatScoreValue(score)}</b> : <span className="adm-none">не измерялось</span>}<span className="cab-chip">{row.isLoading ? "Загрузка" : formatTechnicalStatus(row.technicalStatus)}</span></div>
+                  {measured(score) && bar(score)}
                   {row.isError && <p className="cab-note cab-note-bad" role="alert">Детали результата не загрузились.</p>}
                   <div className="adm-person-actions">
                     <button type="button" className="cab-btn" onClick={() => setMailDialog({ rowId: row.id, mode: "contact" })} data-testid={`adm-mail-contact-${row.id}`}><Mail />Письмо</button>
@@ -83,9 +84,9 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                         <td>{competency.name}</td>
                         {comparisonRows.map((row, index) => (
                           <td key={row.id}>
-                            {row.isLoading && values[index] === 0 ? "…" : (
+                            {!measured(values[index]) ? <span className="adm-none">{row.isLoading ? "…" : "не измерялось"}</span> : (
                               <span className="adm-cell">
-                                <b className={`cab-n${values[index] > 0 && values[index] === best ? " adm-best" : ""}`}>{formatScoreValue(values[index])}</b>
+                                <b className={`cab-n${values[index] === best ? " adm-best" : ""}`}>{formatScoreValue(values[index])}</b>
                                 {bar(values[index])}
                               </span>
                             )}
@@ -119,7 +120,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
             <div className="adm-people">
               {insights.map((insight) => (
                 <article key={insight.rowId} className="cab-tile">
-                  <div className="adm-answer-head"><b>{insight.participantName}</b><b className="cab-n">{formatScoreValue(insight.overallScore)}</b></div>
+                  <div className="adm-answer-head"><b>{insight.participantName}</b><b className="cab-n">{measured(insight.overallScore) ? formatScoreValue(insight.overallScore) : "—"}</b></div>
                   <span>{insight.summary}</span>
                   {([["Сильные стороны", insight.strongCompetencies], ["Слабые зоны", insight.weakCompetencies]] as const).map(([title, items]) => (
                     <div key={title}>
