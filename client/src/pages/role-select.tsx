@@ -22,21 +22,11 @@ import {
 } from "@/components/ui/dialog";
 import { BRAND_ASSETS, hideMissingBrandAsset } from "@/lib/brand-assets";
 import { clearLiveSimulationRole, resetLiveSimulation } from "@/lib/live-session";
-import {
-  getSimulationContentSnapshot,
-  getSimulationSettingsSnapshot,
-  resolveSimulationBriefingHtml,
-} from "@/lib/runtime-content";
-import type { SimulationRuntimeSettings } from "@shared/simulation-content";
+import { useBriefingHtml } from "@/hooks/useBriefingHtml";
 
 export default function RoleSelectPage() {
   const [, navigate] = useLocation();
-  const settings = getSimulationSettingsSnapshot<SimulationRuntimeSettings>();
-  const briefingHtml = resolveSimulationBriefingHtml({
-    instructionHtml: settings?.preSimulationInstructionHtml,
-    instructionVideoAssetId: settings?.preSimulationInstructionVideoAssetId,
-    assets: getSimulationContentSnapshot().assets,
-  });
+  const briefingHtml = useBriefingHtml();
 
   const handleStudentRoute = () => {
     clearLiveSimulationRole();
