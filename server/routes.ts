@@ -1581,6 +1581,16 @@ export async function registerRoutes(
     res.json(liveSessionService.listSessions());
   });
 
+  // Чтение смены без отметки присутствия: итоги берут отсюда журнал звонков, это не наблюдение.
+  app.get("/api/staff/live-sessions/:id", requireStaff, validateParams(liveSessionIdParamSchema), (req, res) => {
+    const { id } = req.validatedParams as z.infer<typeof liveSessionIdParamSchema>;
+    const session = liveSessionService.getSessionById(id);
+    if (!session) {
+      return res.status(404).json({ message: "Live session not found" });
+    }
+    res.json(session);
+  });
+
   // Матчи ЗРД — отдельный листинг (у матча может быть до 4 кодов вместо одного)
   app.get("/api/staff/zrd-matches", requireStaff, (_req, res, next) => {
     try {

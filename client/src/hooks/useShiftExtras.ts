@@ -15,7 +15,8 @@ export function useShiftExtras(sessionId: number | null, enabled: boolean) {
   });
   const liveSessionId = list.data?.find((item) => item.runtimeSessionId === sessionId)?.liveSessionId;
   const detail = useQuery({
-    queryKey: [`/api/live-sessions/${liveSessionId}`],
+    // Прежний GET /api/live-sessions/:id отмечает оценщика на связи, этот — нет.
+    queryKey: [`/api/staff/live-sessions/${liveSessionId}`],
     queryFn: getQueryFn<LiveSimulationSessionState>({ on401: "returnNull" }),
     enabled: enabled && Boolean(liveSessionId),
   });

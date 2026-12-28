@@ -713,6 +713,22 @@ async function main() {
       for (const row of rows) assertNoSnapshot(row, `аудит ${row.action}`);
     });
 
+    await check("служебное чтение снимка смены не отмечает оценщика присутствующим", async () => {
+      const session = await createSession("medium", ["M1"]);
+      const recovered = await call("POST", `/api/live-sessions/recover/${session.id}`, {}, {
+        ...staffHeaders, "X-CSRF-Token": login.body.csrfToken,
+      });
+      const id = recovered.body.config.liveSessionId;
+      const quiet = await call("GET", `/api/staff/live-sessions/${id}`, undefined, staffHeaders);
+      assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
+      assert.equal(quiet.body.config.liveSessionId, id);
+      assert.equal(quiet.body.presence.assessorConnected, false);
+      assert.equal((await call("GET", `/api/staff/live-sessions/${id}`)).status, 401);
+      // Наблюдение идёт прежним маршрутом и присутствие отмечает, как раньше.
+      const observed = await call("GET", `/api/live-sessions/${id}`, undefined, staffHeaders);
+      assert.equal(observed.body.presence.assessorConnected, true);
+    });
+
     await check("details и rawEffects ответа: большой честный проходит, мусорный отклоняется", async () => {
       const [d] = playClient(baseContent, "medium", [basePicks[0]]).decisions;
       const session = await createSession();
