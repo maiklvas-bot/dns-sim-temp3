@@ -4,10 +4,18 @@ import { BrandAccessShell, BrandMiniHeader } from "@/components/brand-access-she
 import { ProductFooter } from "@/components/product-footer";
 import { getStaffBrandHero, hideMissingBrandAsset } from "@/lib/brand-assets";
 import { useStaffLogin } from "@/hooks/useStaffLogin";
+import StaffLoginCab from "@/features/cabinet/StaffLoginCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
 
 export default function StaffLoginPage() {
   const [, navigate] = useLocation();
-  const { role, setRole, username, setUsername, password, setPassword, fieldErrors, setFieldErrors, error, setError, loading, handleSubmit } = useStaffLogin();
+  const login = useStaffLogin();
+  const { role, setRole, username, setUsername, password, setPassword, fieldErrors, setFieldErrors, error, setError, loading, handleSubmit } = login;
+  const newView = useStoreScene();
+
+  if (newView) {
+    return <StaffLoginCab login={login} onBack={() => navigate("/")} />;
+  }
 
   return (
     <BrandAccessShell className="flex items-center justify-center">

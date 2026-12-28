@@ -11,13 +11,30 @@ import {
 } from "@/components/ui/dialog";
 import { BrandAccessShell, BrandMiniHeader } from "@/components/brand-access-shell";
 import { BRAND_ASSETS, hideMissingBrandAsset } from "@/lib/brand-assets";
+import JoinCab from "@/features/cabinet/JoinCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
 import { useBriefingHtml } from "@/hooks/useBriefingHtml";
 import { useJoinByCode } from "@/hooks/useJoinByCode";
 
 export default function StudentJoinPage() {
   const [, navigate] = useLocation();
   const briefingHtml = useBriefingHtml();
-  const { accessCode, setAccessCode, participantEmail, setParticipantEmail, joinError, isJoining, handleJoin } = useJoinByCode();
+  const newView = useStoreScene();
+  const join = useJoinByCode();
+  const { accessCode, setAccessCode, participantEmail, setParticipantEmail, joinError, isJoining, handleJoin } = join;
+
+  if (newView) {
+    return (
+      <JoinCab
+        join={join}
+        briefingHtml={briefingHtml}
+        onSubmit={() => void handleJoin()}
+        onStaffLogin={() => navigate("/staff-login")}
+        onManual={() => navigate("/zrd/manual")}
+        onBack={() => navigate("/")}
+      />
+    );
+  }
 
   return (
     <BrandAccessShell className="flex flex-col items-center justify-center">

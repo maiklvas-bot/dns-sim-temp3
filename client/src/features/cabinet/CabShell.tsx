@@ -97,13 +97,13 @@ function CabNav({ items, bottom }: { items: CabMenuItem[]; bottom: CabMenuItem[]
   );
 }
 
-export function CabShell({ menu, children }: { menu?: { items: CabMenuItem[]; bottom?: CabMenuItem[] }; children: ReactNode }) {
+export function CabShell({ menu, entry = false, children }: { entry?: boolean; menu?: { items: CabMenuItem[]; bottom?: CabMenuItem[] }; children: ReactNode }) {
   const { theme, toggleTheme } = useDnsTheme();
   const light = theme === "light";
   const scope = light ? "cab-scope dns-glass-light cab-light" : "cab-scope dns-glass-dark";
   return (
     <CabContext.Provider value={{ scope, light, toggleTheme }}>
-      <div className={`cab2 ${scope}`} data-testid="cab2">
+      <div className={`cab2 ${scope}${entry ? " cab-entry" : ""}`} data-testid="cab2">
         <div className="cab-scene" aria-hidden="true">
           <img src={storeBg} alt="" />
           <i className="cab-glow-cool" />
