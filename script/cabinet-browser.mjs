@@ -1108,8 +1108,15 @@ async function results(browser, base) {
   await view.goto(`${base}/#/results/999999`);
   await view.getByText("Не удалось загрузить результат").waitFor();
   await shot(view, "res-staff-error");
+  // Ответ контента после выхода задержан: прежний вход не должен мелькать, пока он идёт.
+  let release = () => {};
+  const held = new Promise((resolve) => { release = resolve; });
+  await view.route("**/api/simulation-content", async (route) => { await held; await route.continue(); });
   await view.getByTestId("cab-menu-logout").click();
   await view.waitForURL(/#\/staff-login/);
+  await view.getByTestId("staff-login-username").waitFor();
+  assert.equal(await view.locator(".dns-ios-login").count(), 0, "после выхода мелькает прежний вход");
+  release();
   assert.deepEqual(staff.errors, [], "ошибка загрузки и выход");
   await staff.context.close();
   return saved.id;

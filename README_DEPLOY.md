@@ -89,7 +89,7 @@ sudo bash ./restart.sh
 
 Новый вид включён по умолчанию (`STORE_SCENE=on`), он открывается в окне шириной от 1024 px.
 
-Вернуть прежний вид: задать в `/opt/dns-simcenter/.env` строку `STORE_SCENE=off` и выполнить `sudo bash ./restart.sh`.
+Вернуть прежний вид: задать в `/opt/dns-simcenter/.env` строку `STORE_SCENE=off` и выполнить `sudo bash ./restart.sh`. При запуске с `docker-compose.prod.yml` или `docker-compose.staging.yml` ту же строку можно задать в `.env.prod` или `.env.staging`: она сильнее `.env`.
 
 Если `.env` создан из старого `.env.example`, в нём уже может стоять `STORE_SCENE=off`: такая установка останется на прежнем виде после обновления. `update.sh` файл `.env` не меняет, поэтому замените значение на `on` или удалите строку и перезапустите.
 
