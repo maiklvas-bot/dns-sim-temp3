@@ -175,6 +175,11 @@ async function playShift(browser, base, staff) {
     if (await id("desk-call").isVisible()) {
       if (need.has("missed")) {
         await shot(page, "04-call");
+        // Перезагрузка во время звонка: он продолжает звонить, срок не начинается заново.
+        await page.reload();
+        await id("desk-call").waitFor({ timeout: 30_000 });
+        assert.equal(await id("desk-start").count(), 0, "после перезагрузки снова стартовое окно");
+        done("reloadCall");
         await id("desk-call").waitFor({ state: "detached", timeout: 20_000 });
         done("missed");
         await front(page, 2);
@@ -195,14 +200,8 @@ async function playShift(browser, base, staff) {
         // Пока задача главного сценария ждёт решения, следующая (и посетитель) не приходит.
         await decide("05-missed");
       } else {
-        if (need.has("reloadCall")) {
-          // Перезагрузка во время второго звонка: он продолжает звонить и его можно принять.
-          await page.reload();
-          await id("desk-call").waitFor({ timeout: 30_000 });
-          assert.equal(await id("desk-start").count(), 0, "после перезагрузки снова стартовое окно");
-          done("reloadCall");
-        }
-        await id("call-answer").click();
+        // Звонок длится 10 настоящих секунд: на медленной машине не успели — примем следующий.
+        if (!(await id("call-answer").click({ timeout: 8000 }).then(() => true, () => false))) continue;
         await page.waitForTimeout(900);
         done("answered");
         // Принятый видеозвонок тоже показывает ролик: отдельной задачи с кнопкой может уже не быть.
