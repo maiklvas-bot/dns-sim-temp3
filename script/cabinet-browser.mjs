@@ -197,6 +197,14 @@ async function joinScreens(browser, base, scene) {
       await page.waitForURL(/#\/$/);
 
       await page.goto(`${base}/#/staff-login`);
+      if (scene === "on") {
+        const evaluator = page.getByRole("tab", { name: "Оценщик" });
+        await evaluator.press("ArrowRight");
+        const admin = page.getByRole("tab", { name: "Администратор" });
+        assert.equal(await admin.getAttribute("aria-selected"), "true", "роли: стрелка вправо");
+        await admin.press("ArrowRight");
+        assert.equal(await evaluator.getAttribute("aria-selected"), "true", "роли: по кругу");
+      }
       await page.getByTestId("staff-login-submit").click();
       await page.getByText("Введите логин и пароль").waitFor();
       expected.push(["/api/staff/login", 401]);
@@ -320,9 +328,11 @@ async function lostDecision(browser, base) {
   // Кнопка чужого компонента сохраняет свою заливку внутри нового вида.
   assert.notEqual(await retry.evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "«Повторить» без заливки");
   await shot(page, "res-participant-sending");
+  // «Повторить» отправляет ответ сразу; связь ещё не вернулась, поэтому итога по-прежнему нет.
+  await Promise.all([page.waitForRequest("**/decide", { timeout: 2_000 }), retry.click()]);
   await page.unroute("**/decide");
-  await retry.click();
-  await page.getByRole("tab", { name: "Вывод" }).waitFor({ timeout: 30_000 });
+  // Связь вернулась: тот же ответ уходит повторной отправкой, и открывается итог.
+  await page.getByRole("tab", { name: "Вывод" }).waitFor({ timeout: 60_000 });
   assert.deepEqual(errors, [], "обрыв ответа на последнее решение");
   await context.close();
 }
@@ -427,6 +437,42 @@ async function exportErrors(page, expected) {
   }
 }
 
+/** Узкое окно подменяет вид: вкладка, выбранный план и черновик письма обязаны пережить переход туда и обратно. */
+async function keepsStateOnResize(page) {
+  const resize = async (width) => {
+    await page.setViewportSize({ width, height: 950 });
+    await page.getByTestId("cab2").waitFor({ state: width < 1024 ? "detached" : "attached" });
+  };
+  await page.getByRole("tab", { name: "План развития" }).click();
+  const picks = page.locator(".cab-split .cab-tile[aria-pressed]");
+  assert.ok(await picks.count() > 1, "для проверки нужно два плана");
+  await picks.nth(1).click();
+  await page.getByRole("button", { name: "Написать участнику" }).click();
+  await page.getByRole("button", { name: "Письмо", exact: true }).click();
+  const message = page.getByTestId("mail-dialog").locator("textarea");
+  await message.fill("Черновик, который нельзя потерять");
+  await resize(1000);
+  assert.equal(await message.inputValue(), "Черновик, который нельзя потерять", "черновик письма в узком окне");
+  await resize(1920);
+  assert.equal(await message.inputValue(), "Черновик, который нельзя потерять", "черновик письма после возврата");
+  await page.getByRole("button", { name: "Отмена" }).click();
+  assert.equal(await page.getByRole("tab", { name: "План развития" }).getAttribute("aria-selected"), "true", "вкладка после смены ширины");
+  assert.equal(await picks.nth(1).getAttribute("aria-pressed"), "true", "выбранный план после смены ширины");
+
+  // Вкладки с клавиатуры: стрелки, Home и End, содержимое связано с вкладкой.
+  await page.getByRole("tab", { name: "План развития" }).press("Home");
+  const first = page.getByRole("tab", { name: "Вывод" });
+  assert.equal(await first.getAttribute("aria-selected"), "true", "Home");
+  await first.press("ArrowRight");
+  const second = page.getByRole("tab", { name: "Компетенции" });
+  assert.equal(await second.getAttribute("aria-selected"), "true", "стрелка вправо");
+  assert.ok(await second.evaluate((node) => node === document.activeElement), "фокус не перешёл на вкладку");
+  assert.equal(await page.getByRole("tabpanel").getAttribute("aria-labelledby"), await second.getAttribute("id"), "панель не связана с вкладкой");
+  await second.press("ArrowLeft");
+  await first.press("End");
+  assert.equal(await page.getByRole("tab", { name: "План развития" }).getAttribute("aria-selected"), "true", "End");
+}
+
 async function walkResults(page, label) {
   for (const [width, height] of SIZES) {
     for (const theme of THEMES) {
@@ -509,6 +555,7 @@ async function results(browser, base) {
   await view.locator(".cab-tip").waitFor();
   await shot(view, "res-staff-collapsed-tip");
   await view.getByTestId("cab-menu-toggle").click();
+  await keepsStateOnResize(view);
   await compareViews(view, "оценщик", true);
   await view.getByTestId("button-restart").click();
   await view.waitForURL(/#\/evaluator/);

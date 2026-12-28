@@ -1,11 +1,10 @@
 /** Итоги в новом виде: пять вкладок, предпросмотр, PDF и Excel. Данные и действия — из useResultsReport. */
-import { useState } from "react";
 import { AlertTriangle, ArrowLeft, BarChart3, Download, FileText, LayoutDashboard, Loader2, LogOut, Mail, RotateCcw } from "lucide-react";
 import LinkBanner from "@/components/link-banner";
 import type { ResultsReport } from "@/hooks/useResultsReport";
 import type { useShiftExtras } from "@/hooks/useShiftExtras";
-import { CabShell, TipButton, type CabMenuItem } from "./CabShell";
-import MailDialog from "./MailDialog";
+import type { useResultsViewState } from "@/hooks/useResultsViewState";
+import { CabShell, onTabKeys, TipButton, type CabMenuItem } from "./CabShell";
 import * as P from "./results-parts";
 
 const TABS = ["Вывод", "Компетенции", "Решения", "Магазин и сроки", "План развития"];
@@ -14,18 +13,17 @@ const DIFFICULTY: Record<string, string> = { easy: "Лёгкий", hard: "Сло
 export interface ResultsCabProps {
   results: ResultsReport;
   extras: ReturnType<typeof useShiftExtras>;
+  view: ReturnType<typeof useResultsViewState>;
   onCabinet: () => void;
   onLogout: () => void;
 }
 
-export default function ResultsCab({ results, extras, onCabinet, onLogout }: ResultsCabProps) {
+export default function ResultsCab({ results, extras, view, onCabinet, onLogout }: ResultsCabProps) {
   const {
     persistedSessionId, persistedResultQuery, state, isReadOnly, report, activeTab, setActiveTab,
     pdfLoading, pdfError, excelLoading, excelError, handleRestart, handleExportPdf, handleExportExcel,
   } = results;
-  const [tab, setTab] = useState(0);
-  const [plan, setPlan] = useState("");
-  const [mail, setMail] = useState(false);
+  const { tab, setTab, plan, setPlan, setMail } = view;
   const staff = persistedSessionId != null || isReadOnly;
   const menu: { items: CabMenuItem[]; bottom: CabMenuItem[] } | undefined = staff
     ? {
@@ -123,8 +121,10 @@ export default function ResultsCab({ results, extras, onCabinet, onLogout }: Res
 
         <div className="cab-sg" role="tablist" aria-label="Разделы итогов">
           {TABS.map((label, index) => (
-            <button key={label} type="button" role="tab" aria-selected={!preview && tab === index} className={!preview && tab === index ? "cab-on" : undefined}
-              onClick={() => openTab(index)} data-testid={index === 0 ? "tab-results" : `tab-results-${index}`}>
+            <button key={label} type="button" role="tab" id={`res-tab-${index}`} aria-controls="res-panel" aria-selected={!preview && tab === index}
+              tabIndex={tab === index ? 0 : -1} className={!preview && tab === index ? "cab-on" : undefined}
+              onClick={() => openTab(index)} onKeyDown={(event) => onTabKeys(event, index, TABS.length, openTab)}
+              data-testid={index === 0 ? "tab-results" : `tab-results-${index}`}>
               {label}
             </button>
           ))}
@@ -145,49 +145,45 @@ export default function ResultsCab({ results, extras, onCabinet, onLogout }: Res
             <P.Registry {...part} />
             <P.AllPlans {...part} />
           </div>
-        ) : tab === 0 ? (
-          <div className="cab-stack cab-gap">
-            <P.RedFlags {...part} />
-            <div className="cab-split">
-              <div className="cab-stack cab-gap"><P.Verdict {...part} /><P.Impactful {...part} /></div>
-              <div className="cab-stack cab-gap"><P.Numbers {...part} /><P.Strengths {...part} /><P.Patterns {...part} /></div>
-            </div>
-          </div>
-        ) : tab === 1 ? (
-          <div className="cab-stack cab-gap">
-            <P.RedFlags {...part} />
-            <div className="cab-split">
-              <P.Competencies {...part} />
-              <div className="cab-stack cab-gap">
-                <P.Unmeasured {...part} />
-                <P.Recommendations {...part} onPick={(id) => { setPlan(id); setTab(4); }} />
-              </div>
-            </div>
-            <P.Radar {...part} />
-          </div>
-        ) : tab === 2 ? (
-          <P.Registry {...part} />
-        ) : tab === 3 ? (
-          <div className="cab-split cab-stack-narrow">
-            <P.StoreMetrics {...part} initial={extras.initialMetrics} />
-            <div className="cab-stack cab-gap">
-              {staff && <P.Timers {...part} />}
-              <P.Pauses {...part} />
-              {staff && <P.CallLog calls={persistedSessionId != null ? extras.callLog : state.callLog} />}
-            </div>
-          </div>
         ) : (
-          <P.PlanPicker {...part} picked={plan} onPick={setPlan} />
+          <div role="tabpanel" id="res-panel" aria-labelledby={`res-tab-${tab}`}>
+            {tab === 0 ? (
+              <div className="cab-stack cab-gap">
+                <P.RedFlags {...part} />
+                <div className="cab-split">
+                  <div className="cab-stack cab-gap"><P.Verdict {...part} /><P.Impactful {...part} /></div>
+                  <div className="cab-stack cab-gap"><P.Numbers {...part} /><P.Strengths {...part} /><P.Patterns {...part} /></div>
+                </div>
+              </div>
+            ) : tab === 1 ? (
+              <div className="cab-stack cab-gap">
+                <P.RedFlags {...part} />
+                <div className="cab-split">
+                  <P.Competencies {...part} />
+                  <div className="cab-stack cab-gap">
+                    <P.Unmeasured {...part} />
+                    <P.Recommendations {...part} onPick={(id) => { setPlan(id); setTab(4); }} />
+                  </div>
+                </div>
+                <P.Radar {...part} />
+              </div>
+            ) : tab === 2 ? (
+              <P.Registry {...part} />
+            ) : tab === 3 ? (
+              <div className="cab-split cab-stack-narrow">
+                <P.StoreMetrics {...part} initial={extras.initialMetrics} />
+                <div className="cab-stack cab-gap">
+                  {staff && <P.Timers {...part} />}
+                  <P.Pauses {...part} />
+                  {staff && <P.CallLog calls={persistedSessionId != null ? extras.callLog : state.callLog} />}
+                </div>
+              </div>
+            ) : (
+              <P.PlanPicker {...part} picked={plan} onPick={setPlan} />
+            )}
+          </div>
         )}
       </main>
-      {mail && (
-        <MailDialog
-          participantName={participantName}
-          defaultEmail={persistedResultQuery.data?.session?.participantEmail}
-          report={report}
-          onClose={() => setMail(false)}
-        />
-      )}
     </CabShell>
   );
 }

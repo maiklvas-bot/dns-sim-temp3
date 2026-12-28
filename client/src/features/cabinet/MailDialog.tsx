@@ -2,16 +2,28 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useParticipantMail, type MailMode } from "@/hooks/useParticipantMail";
 import { CabDialog, Segmented } from "./CabDialog";
+import { CabTheme } from "./CabShell";
+import "@/styles/cabinet.css";
 
 const MODES = [["contact", "Письмо"], ["results", "Итог с PDF"], ["training", "Назначить обучение"]] as const;
 const CTA: Record<MailMode, string> = { contact: "Отправить письмо", results: "Отправить с PDF", training: "Назначить и уведомить" };
 
-export default function MailDialog({ participantName, defaultEmail, report, onClose }: {
+interface MailProps {
   participantName: string;
   defaultEmail?: string | null;
   report: unknown;
   onClose: () => void;
-}) {
+}
+
+export default function MailDialog(props: MailProps) {
+  return (
+    <CabTheme>
+      <MailForm {...props} />
+    </CabTheme>
+  );
+}
+
+function MailForm({ participantName, defaultEmail, report, onClose }: MailProps) {
   const [mode, setMode] = useState<MailMode>("results");
   const mail = useParticipantMail({ mode, participantName, defaultEmail, report });
 

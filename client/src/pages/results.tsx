@@ -14,6 +14,8 @@ import { getLearningRecommendation } from "@/lib/learning-recommendations";
 import { useResultsReport } from "@/hooks/useResultsReport";
 import { useShiftExtras } from "@/hooks/useShiftExtras";
 import ResultsCab from "@/features/cabinet/ResultsCab";
+import MailDialog from "@/features/cabinet/MailDialog";
+import { useResultsViewState } from "@/hooks/useResultsViewState";
 import { useStoreScene } from "@/features/simulation/desk/store-scene";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
@@ -100,6 +102,7 @@ export default function ResultsPage(props: any) {
   const results = useResultsReport(persistedSessionId);
   const newView = useStoreScene();
   const extras = useShiftExtras(persistedSessionId, newView);
+  const viewState = useResultsViewState();
   const {
     persistedResultQuery, state, report, reportDecisions, reportPauses, getReportCompetencyAverage,
     sortedWeaknesses, excellentDecisions, weakDecisions, activeTab, setActiveTab,
@@ -111,11 +114,13 @@ export default function ResultsPage(props: any) {
     weakForPlan, redFlags, patterns, finalMetrics,
   } = report;
 
+  const renderView = () => {
   if (newView) {
     return (
       <ResultsCab
         results={results}
         extras={extras}
+        view={viewState}
         onCabinet={() => navigate("/evaluator")}
         onLogout={async () => {
           await apiRequest("POST", "/api/staff/logout");
@@ -960,5 +965,21 @@ export default function ResultsPage(props: any) {
         )}
       </div>
     </div>
+  );
+  };
+
+  // Окно письма стоит рядом с видом, а не внутри него: смена ширины не сбрасывает черновик.
+  return (
+    <>
+      {renderView()}
+      {viewState.mail && (
+        <MailDialog
+          participantName={participantName}
+          defaultEmail={persistedResultQuery.data?.session?.participantEmail}
+          report={report}
+          onClose={() => viewState.setMail(false)}
+        />
+      )}
+    </>
   );
 }

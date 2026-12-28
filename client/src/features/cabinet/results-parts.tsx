@@ -1,4 +1,5 @@
 /** Блоки итогов нового вида: из них собраны пять вкладок и предпросмотр. */
+import { BookOpen } from "lucide-react";
 import CompetencyRadar from "@/components/competency-radar";
 import { EXTENDED_IPR, TYPE_ICONS, getLearningBenefit } from "@/components/development-plan";
 import { getSimulationContentSnapshot } from "@/lib/runtime-content";
@@ -408,10 +409,10 @@ function PlanCard({ id, name, score }: { id: string; name: string; score: number
       <h3>Рекомендуемые материалы</h3>
       <div className="cab-equal cab-col2">
         {plan.resources.map((resource) => {
-          const Icon = TYPE_ICONS[resource.type];
+          const Icon = TYPE_ICONS[resource.type] || BookOpen;
           return (
             <div key={resource.title} className="cab-tile">
-              <div className="cab-row">{Icon && <Icon />}<b className="cab-sp">{resource.title}</b></div>
+              <div className="cab-row"><Icon /><b className="cab-sp">{resource.title}</b></div>
               <small>{resource.type} · Что даст: {benefit(resource.title)}</small>
             </div>
           );

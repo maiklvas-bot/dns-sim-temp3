@@ -2,7 +2,7 @@
  * Каркас нового вида кабинетов: фон, боковое меню, прокручиваемая середина.
  * Подсказки и окна идут порталом и получают тот же класс и тему (useCabScope).
  */
-import { createContext, useContext, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createContext, useContext, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Moon, PanelLeftClose, Sun } from "lucide-react";
 import storeBg from "@assets/store_bg.png";
 import { FloatingCard } from "@/components/floating-card";
@@ -19,6 +19,26 @@ const CabContext = createContext<{ scope: string; light: boolean; toggleTheme: (
 });
 
 export const useCabScope = () => useContext(CabContext);
+
+/** Тема нового вида: для самой страницы и для окон, которые живут вне неё. */
+export function useCabTheme() {
+  const { theme, toggleTheme } = useDnsTheme();
+  const light = theme === "light";
+  return { scope: `cab-scope ${light ? "dns-glass-light cab-light" : "dns-glass-dark"}`, light, toggleTheme };
+}
+
+export function CabTheme({ children }: { children: ReactNode }) {
+  return <CabContext.Provider value={useCabTheme()}>{children}</CabContext.Provider>;
+}
+
+/** Вкладки с клавиатуры: стрелки по кругу, Home и End; фокус идёт за выбором. */
+export function onTabKeys(event: KeyboardEvent<HTMLElement>, index: number, count: number, select: (index: number) => void) {
+  const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  select(next);
+  (event.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
+}
 
 export function CabLogo({ className = "cab-logo" }: { className?: string }) {
   const { light } = useCabScope();
@@ -98,11 +118,10 @@ function CabNav({ items, bottom }: { items: CabMenuItem[]; bottom: CabMenuItem[]
 }
 
 export function CabShell({ menu, entry = false, children }: { entry?: boolean; menu?: { items: CabMenuItem[]; bottom?: CabMenuItem[] }; children: ReactNode }) {
-  const { theme, toggleTheme } = useDnsTheme();
-  const light = theme === "light";
-  const scope = light ? "cab-scope dns-glass-light cab-light" : "cab-scope dns-glass-dark";
+  const cab = useCabTheme();
+  const { scope } = cab;
   return (
-    <CabContext.Provider value={{ scope, light, toggleTheme }}>
+    <CabContext.Provider value={cab}>
       <div className={`cab2 ${scope}${entry ? " cab-entry" : ""}`} data-testid="cab2">
         <div className="cab-scene" aria-hidden="true">
           <img src={storeBg} alt="" />

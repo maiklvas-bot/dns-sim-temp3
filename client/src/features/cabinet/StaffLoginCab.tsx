@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { ProductFooter } from "@/components/product-footer";
 import { BRAND_ASSETS } from "@/lib/brand-assets";
 import type { useStaffLogin } from "@/hooks/useStaffLogin";
-import { CabLogo, CabShell } from "./CabShell";
+import { CabLogo, CabShell, onTabKeys } from "./CabShell";
 import { ArtPanel } from "./JoinCab";
 
 const ROLES = [["evaluator", "Оценщик"], ["admin", "Администратор"]] as const;
@@ -19,13 +19,14 @@ export default function StaffLoginCab({ login, onBack }: { login: ReturnType<typ
             <h1>Служебный вход</h1>
             <p className="cab-mute">{role === "evaluator" ? "Оценщик сопровождает запуск сессии." : "Администратор поддерживает рабочую среду."}</p>
             <div className="cab-sg" role="tablist" aria-label="Роль доступа">
-              {ROLES.map(([id, label]) => (
-                <button key={id} type="button" role="tab" aria-selected={role === id} className={role === id ? "cab-on" : undefined} onClick={() => setRole(id)} disabled={loading}>
+              {ROLES.map(([id, label], index) => (
+                <button key={id} type="button" role="tab" id={`role-tab-${id}`} aria-controls="role-panel" aria-selected={role === id} tabIndex={role === id ? 0 : -1}
+                  onKeyDown={(event) => onTabKeys(event, index, ROLES.length, (next) => setRole(ROLES[next][0]))} className={role === id ? "cab-on" : undefined} onClick={() => setRole(id)} disabled={loading}>
                   {label}
                 </button>
               ))}
             </div>
-            <form className="cab-stack" onSubmit={handleSubmit} noValidate>
+            <form className="cab-stack" onSubmit={handleSubmit} noValidate role="tabpanel" id="role-panel" aria-labelledby={`role-tab-${role}`}>
               <label className="cab-label">
                 <span>Логин</span>
                 <input
