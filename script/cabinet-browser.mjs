@@ -78,6 +78,10 @@ async function openPage(browser, { width, height }, theme, storage) {
     if (expected.some(([part]) => message.location().url.includes(part))) return;
     // Отказ по неверному коду приложение само пишет в консоль.
     if (expected.length && message.text().startsWith("Failed to join live session")) return;
+    // Отказ выгрузки, который сценарий подстроил сам.
+    if (expected.some(([, code]) => code === 500) && /(PDF|Excel) export failed/.test(message.text())) return;
+    // Обрыв отправки решения сценарий тоже подстраивает сам.
+    if (expected.some(([part]) => part === "/decide") && message.text().startsWith("Failed to send decision")) return;
     errors.push(`console: ${message.text()} ${message.location().url}`);
   });
   return { context, page, errors, expected };
@@ -180,6 +184,18 @@ async function joinScreens(browser, base, scene) {
         await page.getByRole("dialog").waitFor({ state: "detached" });
       }
 
+      await page.goto(`${base}/#/student`);
+      await page.getByTestId("student-live-access-code").waitFor();
+      assert.equal(await page.getByTestId("cab2").count(), scene === "on" ? 1 : 0, `вид /student при STORE_SCENE=${scene}`);
+      assert.equal(await page.getByTestId("back-to-role-select").count(), 1, "на /student нет возврата на главную");
+      if (scene === "on") {
+        await assertNoSideScroll(page, `/student ${tag}`);
+        await shot(page, `student-${tag}`);
+        await assertReadable(page, browser, `/student ${tag}`);
+      }
+      await page.getByTestId("back-to-role-select").click();
+      await page.waitForURL(/#\/$/);
+
       await page.goto(`${base}/#/staff-login`);
       await page.getByTestId("staff-login-submit").click();
       await page.getByText("Введите логин и пароль").waitFor();
@@ -201,7 +217,7 @@ async function joinScreens(browser, base, scene) {
 }
 
 /** Смена на двух мониторах: пара решений и один вызов, затем досрочное завершение. */
-async function playShift(browser, base, name) {
+async function openShift(browser, base, name) {
   const login = await browser.newContext();
   const auth = await login.request.post(`${base}/api/staff/login`, { data: { role: "evaluator", username: "evaluator", password } });
   assert.ok(auth.ok(), `вход оценщика: ${auth.status()}`);
@@ -229,6 +245,12 @@ async function playShift(browser, base, name) {
   await page.getByTestId("student-join-live-session").click();
   await page.getByTestId("desk-start").click({ timeout: 90_000 });
 
+  return { ...player, staffState, csrfToken };
+}
+
+async function playShift(browser, base, name) {
+  const player = await openShift(browser, base, name);
+  const { page } = player;
   const id = (value) => page.getByTestId(value);
   let decisions = 0;
   let calls = 0;
@@ -264,7 +286,45 @@ async function playShift(browser, base, name) {
   await id("desk-results").click();
   await page.waitForURL(/#\/results/);
   await id("cab2").waitFor();
-  return { ...player, staffState, csrfToken };
+  return player;
+}
+
+/** Ответ на последнее решение не дошёл: итога нет, есть «Отправляем…» и «Повторить». */
+async function lostDecision(browser, base) {
+  const { page, errors, expected, context } = await openShift(browser, base, "Обрыв Связи");
+  const id = (value) => page.getByTestId(value);
+  expected.push(["/decide", 0]);
+  await page.route("**/decide", (route) => route.abort());
+  const deadline = Date.now() + 120_000;
+  for (;;) {
+    assert.ok(Date.now() < deadline, "за смену не появилось решение");
+    await page.waitForTimeout(400);
+    if (await id("desk-call").isVisible()) { await id("call-message-0").click(); continue; }
+    if ((await id("desk-front-2").getAttribute("aria-pressed")) !== "true") { await id("desk-front-2").click(); continue; }
+    if ((await id("option-0").isVisible()) && (await id("option-0").isEnabled())) {
+      await id("option-0").click();
+      await id("desk-send").click();
+      break;
+    }
+    const task = page.locator(".sd-task:not([disabled])").first();
+    if (await task.isVisible()) await task.click({ timeout: 2000 }).catch(() => undefined);
+  }
+  await page.getByTestId("link-problem").first().waitFor({ timeout: 30_000 });
+  await page.evaluate(() => { location.hash = "#/results"; });
+  await id("cab2").waitFor();
+  await page.getByText("Отправляем…").waitFor();
+  assert.equal(await page.getByRole("tab").count(), 0, "итог показан до приёма последнего выбора");
+  const retry = id("link-problem-action");
+  await retry.waitFor();
+  assert.equal(await retry.innerText(), "Повторить");
+  // Кнопка чужого компонента сохраняет свою заливку внутри нового вида.
+  assert.notEqual(await retry.evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)", "«Повторить» без заливки");
+  await shot(page, "res-participant-sending");
+  await page.unroute("**/decide");
+  await retry.click();
+  await page.getByRole("tab", { name: "Вывод" }).waitFor({ timeout: 30_000 });
+  assert.deepEqual(errors, [], "обрыв ответа на последнее решение");
+  await context.close();
 }
 
 const TABS = ["Вывод", "Компетенции", "Решения", "Магазин и сроки", "План развития"];
@@ -351,6 +411,22 @@ async function compareViews(page, where, staff) {
   }
 }
 
+/** Отказ сервера при выгрузке показывается строкой, кнопка снова доступна. */
+async function exportErrors(page, expected) {
+  await page.getByRole("tab", { name: "Вывод" }).click();
+  for (const [endpoint, button] of [["/api/export-pdf", "button-export-pdf"], ["/api/export-xlsx", "button-export-excel"]]) {
+    const message = `Отказ ${endpoint}`;
+    expected.push([endpoint, 500]);
+    await page.route(`**${endpoint}`, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: message, message }) }));
+    await page.getByTestId(button).click();
+    // Строка отказа называет именно эту выгрузку: прежняя строка другой кнопки не в счёт.
+    await page.locator(".cab-note-bad[role=alert]").filter({ hasText: message }).waitFor();
+    assert.equal(await page.getByTestId(button).isEnabled(), true, `кнопка ${button} осталась занятой`);
+    await shot(page, `res-error-${button}`);
+    await page.unroute(`**${endpoint}`);
+  }
+}
+
 async function walkResults(page, label) {
   for (const [width, height] of SIZES) {
     for (const theme of THEMES) {
@@ -392,6 +468,7 @@ async function results(browser, base) {
   await walkResults(page, "participant");
   await page.getByRole("tab", { name: "Вывод" }).click();
   await compareViews(page, "участник", false);
+  await exportErrors(page, expected);
   assert.deepEqual(errors, [], "итоги участника");
   // Перезапуск: live-сессию участник закрыть не может (маршрут только для служебных), это старое поведение.
   expected.push(["/api/live-sessions/", 401]);
@@ -457,6 +534,8 @@ try {
         console.log(`Вход при STORE_SCENE=${scene}: проверен.`);
       }
       if (scene === "on" && process.env.ONLY !== "join") {
+        await lostDecision(browser, server.base);
+        console.log("Обрыв ответа на последнее решение: проверен.");
         await results(browser, server.base);
         console.log("Итоги участника и оценщика: проверены.");
       }
