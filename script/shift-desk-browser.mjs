@@ -176,6 +176,16 @@ async function playShift(browser, base, staff) {
         await front(page, 2);
         await page.locator(".sd-task", { hasText: "Пропущенный" }).first().click();
         await id("desk-call-banner").waitFor();
+        // Пропущенное видео показывает кадр, но само не играет.
+        const clip = page.locator(".sd-video video");
+        if (await clip.count()) {
+          await page.waitForFunction(() => {
+            const video = document.querySelector(".sd-video video");
+            return video && video.readyState >= 2 && !video.seeking && video.currentTime > 0;
+          });
+          assert.ok(await clip.evaluate((video) => video.paused), "пропущенное видео запустилось само");
+          await page.waitForTimeout(300);
+        }
         await shot(page, "05-missed");
       } else {
         await id("call-answer").click();

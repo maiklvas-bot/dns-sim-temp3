@@ -21,6 +21,12 @@ export default function VideoClip({ src, poster, autoPlay, frozen, muted, onPlay
     if (video) setView({ playing: !video.paused && !video.ended, time: video.currentTime, total: video.duration || 0 });
   };
   const play = () => ref.current?.play().catch(() => undefined);
+  /** Без запуска ролика кадр не рисуется: сдвиг на долю секунды показывает первый. */
+  const showFirstFrame = () => {
+    const video = ref.current;
+    if (video && !autoPlay && video.paused && video.currentTime === 0) video.currentTime = 0.1;
+    update();
+  };
 
   useEffect(() => {
     const video = ref.current;
@@ -47,7 +53,7 @@ export default function VideoClip({ src, poster, autoPlay, frozen, muted, onPlay
   return (
     <div className="sd-video">
       <div className="sd-frame">
-        <video ref={ref} src={src} poster={poster} muted={muted} playsInline preload="auto" onPlay={update} onPause={update} onEnded={update} onTimeUpdate={update} onLoadedMetadata={update} />
+        <video ref={ref} src={src} poster={poster} muted={muted} playsInline preload="metadata" onPlay={update} onPause={update} onEnded={update} onTimeUpdate={update} onLoadedMetadata={showFirstFrame} />
         {muted && <span className="sd-muted"><VolumeX />Звук выключен</span>}
       </div>
       <div className="sd-row">
