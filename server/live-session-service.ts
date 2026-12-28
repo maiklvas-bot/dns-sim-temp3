@@ -4,6 +4,7 @@ import type { IncomingMessage, Server } from "http";
 import path from "path";
 import type Database from "better-sqlite3";
 import { WebSocketServer, type WebSocket } from "ws";
+import { calculateSimulationScoreSummary, type SimulationScoringSettings } from "@shared/simulation-scoring";
 import { sqlite as defaultSqlite } from "./db";
 import { authorizeLiveSocket, type LiveSocketContext } from "./live-socket-auth";
 import type {
@@ -720,6 +721,17 @@ export class LiveSessionService {
     };
   }
 
+  private scoringSettings(runtimeSessionId: number | undefined): SimulationScoringSettings | null {
+    if (runtimeSessionId == null) return null;
+    try {
+      const row = this.sqlite.prepare("SELECT scoring_snapshot_json AS json FROM simulation_sessions WHERE id = ?")
+        .get(runtimeSessionId) as { json: string | null } | undefined;
+      return row?.json ? (JSON.parse(row.json) as { settings?: SimulationScoringSettings }).settings ?? null : null;
+    } catch {
+      return null;
+    }
+  }
+
   private toMonitorSummary(session: LiveSessionRecord): LiveSimulationMonitorSummary {
     this.refreshPresence(session);
     const snapshotState = (session.snapshot?.state || null) as Record<string, any> | null;
@@ -733,8 +745,12 @@ export class LiveSessionService {
       : null;
     const endedAt = session.completedAt || (snapshotState?.isCompleted ? session.updatedAt : null);
     const decisions = Array.isArray(snapshotState?.decisions) ? snapshotState!.decisions as Array<Record<string, any>> : [];
-    const scoreSum = decisions.reduce((sum, decision) => sum + Number(decision?.score || 0), 0);
-    const currentAverageScore = decisions.length > 0 ? Math.round((scoreSum / decisions.length) * 10) / 10 : 0;
+    // Общая формула сервера: веса кейсов и влияние времени из снимка смены.
+    const currentAverageScore = calculateSimulationScoreSummary({
+      decisions,
+      difficulty: session.config.difficulty,
+      settings: this.scoringSettings(session.runtimeSessionId),
+    }).averageScore;
 
     return {
       liveSessionId: session.config.liveSessionId,

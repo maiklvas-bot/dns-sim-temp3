@@ -17,6 +17,8 @@ import {
   type CompetencyTotals,
 } from "../shared/simulation-scoring";
 import nodemailer from "nodemailer";
+import "./skipped-tasks-check";
+import { skippedTaskServerChecks } from "./skipped-tasks-server-check";
 import * as React from "react";
 import { setSimulationContentSnapshot } from "@/lib/runtime-content";
 import { getLearningBenefit } from "@/components/development-plan";
@@ -937,6 +939,8 @@ async function main() {
         if (saved.from === undefined) delete process.env.FEEDBACK_FROM; else process.env.FEEDBACK_FROM = saved.from;
       }
     });
+
+    await skippedTaskServerChecks({ check, call, sqlite, contentStorage, staff: staffHeaders, staffWrite, mainCase });
   } finally {
     stopServer(server.child);
     await new Promise((resolve) => setTimeout(resolve, 300));

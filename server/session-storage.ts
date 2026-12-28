@@ -2,6 +2,8 @@ import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
   participants,
   sessionAnswers,
+  sessionCallLog,
+  sessionTaskEvents,
   sessionMetrics,
   sessionResults,
   simulationSessions,
@@ -16,6 +18,10 @@ import { parseJsonArray, parseJsonObject } from "./data-utils";
 export interface SessionListFilters {
   status?: string;
   participantName?: string;
+}
+
+function ruleOfSnapshot(json: string | null): number {
+  return Number((parseJsonObject(json || "{}", {}) as { scoringRule?: number }).scoringRule) || 1;
 }
 
 function escapeLikePattern(value: string): string {
@@ -97,9 +103,30 @@ export class SessionStorage {
     }).returning().get();
   }
 
+  /** Повтор ничего не меняет: остаётся время первого сообщения. */
+  addTaskEvent(sessionId: number, taskKey: string, kind: "shown" | "error", shownElapsed: number | null) {
+    db.insert(sessionTaskEvents).values({ sessionId, taskKey, kind, shownElapsed, createdAt: new Date().toISOString() })
+      .onConflictDoNothing().run();
+  }
+
+  getTaskEvents(sessionId: number) {
+    return db.select().from(sessionTaskEvents).where(eq(sessionTaskEvents.sessionId, sessionId)).all();
+  }
+
+  addCall(sessionId: number, callKey: string, payload: unknown) {
+    db.insert(sessionCallLog).values({ sessionId, callKey, payloadJson: JSON.stringify(payload), createdAt: new Date().toISOString() })
+      .onConflictDoNothing().run();
+  }
+
+  getCallLog(sessionId: number) {
+    return db.select().from(sessionCallLog).where(eq(sessionCallLog.sessionId, sessionId)).all()
+      .map((row) => parseJsonObject(row.payloadJson, {}) as Record<string, any>)
+      .sort((left, right) => Number(left.elapsed || 0) - Number(right.elapsed || 0));
+  }
+
   updateSessionResultScores(
     sessionId: number,
-    scores: Pick<InsertSessionResult, "totalScore" | "averageScore" | "competencyAveragesJson" | "scoreSource">,
+    scores: Pick<InsertSessionResult, "totalScore" | "averageScore" | "competencyAveragesJson" | "scoreSource" | "taskReportJson">,
   ) {
     db.update(sessionResults).set(scores).where(eq(sessionResults.sessionId, sessionId)).run();
   }
@@ -156,6 +183,8 @@ export class SessionStorage {
       averageScore: result?.averageScore || 0,
       // По записанным компетенциям список отличает настоящий ноль от «не считали».
       competencyAverages: parseJsonObject(result?.competencyAveragesJson || "{}", {}) as Record<string, number>,
+      scoringRule: result?.scoringRule ?? ruleOfSnapshot(session.scoringSnapshotJson),
+      ignoredCount: Number((parseJsonObject(result?.taskReportJson || "{}", {}) as { ignoredCount?: number }).ignoredCount || 0),
     }));
   }
 
@@ -177,6 +206,7 @@ export class SessionStorage {
     const { scoringSnapshotJson, ...rest } = session;
     const publicSession = {
       ...rest,
+      scoringRule: result?.scoringRule ?? ruleOfSnapshot(scoringSnapshotJson),
       /** Пусто у смен, начатых до перемешивания вариантов. */
       optionOrder: (parseJsonObject(scoringSnapshotJson, {}) as { optionOrder?: string }).optionOrder ?? null,
     };
@@ -185,9 +215,11 @@ export class SessionStorage {
       session: publicSession,
       answers,
       metrics,
+      calls: this.getCallLog(sessionId),
       result: result
         ? {
             ...result,
+            taskReport: parseJsonObject(result.taskReportJson || "null", null) as unknown,
             competencyAverages: parseJsonObject(result.competencyAveragesJson, {}),
             finalMetrics: parseJsonObject(result.finalMetricsJson, {}),
             timers: parseJsonArray(result.timersJson, []),

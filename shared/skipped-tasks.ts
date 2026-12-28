@@ -126,3 +126,9 @@ export function skippedNotice(skipped: { count: number; possibleGain: number } |
 }
 
 export const SKIPPED_EXPLANATION = "Непройденное снижает средний балл.";
+
+/** Результат правила 2 с игнорированными задачами: низкий и нулевой балл у него настоящий. */
+export function isHonestZero(result: { scoringRule?: number | null; taskReportJson?: string | null } | null | undefined) {
+  if (result?.scoringRule !== SCORING_RULE) return false;
+  return Number((JSON.parse(result.taskReportJson || "{}") as Partial<TaskReport>).ignoredCount || 0) > 0;
+}

@@ -2,6 +2,7 @@ import "../server/load-env";
 import { sql } from "drizzle-orm";
 import { db } from "../server/db";
 import { simulationSessions, sessionResults, sessionAnswers } from "../shared/schema";
+import { isHonestZero } from "../shared/skipped-tasks";
 
 // DRY-RUN: ничего не удаляет. Показывает результаты-кандидаты на удаление по критерию:
 //   ответов участника < 10% от числа кейсов сессии  ИЛИ  averageScore = 0 (нулевой результат).
@@ -22,6 +23,8 @@ for (const s of sessions) {
   let selected: unknown[] = [];
   try { selected = JSON.parse(s.selectedCaseIdsJson || "[]"); } catch { selected = []; }
   const total = Array.isArray(selected) ? selected.length : 0;
+  // Честный ноль правила 2 (игнорированные задачи) — результат, а не мусор.
+  if (isHonestZero(resultBySession.get(s.id))) continue;
   const answers = answerCountBySession.get(s.id) || 0;
   const result = resultBySession.get(s.id);
   const avg = result ? Number(result.averageScore) : 0;

@@ -23,14 +23,20 @@ import {
   parseScoringSnapshot,
   resolveDecision,
   scoreDecisions,
+  type DecisionRef,
   type ScoringSnapshot,
 } from "./session-scoring";
+import { buildTaskReport } from "./task-report";
+import { SCORING_RULE, taskKey, type ShiftEnd, type TaskReport } from "@shared/skipped-tasks";
+import type { SessionResult, SimulationSession } from "@shared/schema";
 import { decide } from "./decide";
 import {
   createSimulationSessionToken,
   hashSimulationSessionToken,
   requireSimulationAccess,
+  SIMULATION_TOKEN_HEADER,
   toPublicSimulationSession,
+  verifySimulationSessionToken,
 } from "./simulation-session-access";
 import { staffStorage } from "./staff-storage";
 import { zrdStorage } from "./zrd-storage";
@@ -66,6 +72,7 @@ import {
   adminCaseReorderSchema,
   adminSettingsSchema,
   createLiveSessionSchema,
+  taskEventsSchema,
   createSimulationSessionSchema,
   createZrdSessionSchema,
   decideSchema,
@@ -362,14 +369,66 @@ function toResultScoreColumns(score: ReturnType<typeof scoreDecisions>) {
   };
 }
 
+/**
+ * Итог по снимку. У правила 2 к решениям добавляются нули за игнорированные задачи —
+ * для этого нужно знать, чем кончилась смена.
+ */
+function scoreSession(sessionId: number, snapshot: ScoringSnapshot, refs: DecisionRef[], end: ShiftEnd) {
+  if (snapshot.scoringRule !== SCORING_RULE) {
+    return toResultScoreColumns(scoreDecisions(snapshot, refs));
+  }
+  const { report, ignored } = buildTaskReport(
+    snapshot,
+    sessionStorage.getSimulationSession(sessionId)!,
+    sessionStorage.getSessionAnswers(sessionId),
+    sessionStorage.getTaskEvents(sessionId),
+    end,
+  );
+  return {
+    ...toResultScoreColumns(scoreDecisions(snapshot, refs, ignored)),
+    scoringRule: SCORING_RULE,
+    taskReportJson: JSON.stringify(report),
+    shiftEndJson: JSON.stringify(end),
+  };
+}
+
+/** Конец смены, уже записанный вместе с итогом. */
+function storedShiftEnd(result: { shiftEndJson?: string | null } | undefined): ShiftEnd | null {
+  return result?.shiftEndJson ? JSON.parse(result.shiftEndJson) as ShiftEnd : null;
+}
+
+/** Участнику из разбора задач — только число и баллы: ни названий, ни состояний. */
+function toParticipantResult(result: SessionResult) {
+  const { taskReportJson, shiftEndJson: _shiftEndJson, ...rest } = result;
+  const report = taskReportJson ? JSON.parse(taskReportJson) as TaskReport : null;
+  return { ...rest, skipped: report ? { count: report.ignoredCount, possibleGain: report.possibleGain } : null };
+}
+
+/**
+ * Сервер отклонил ответ из-за содержимого: у этапа нет такого варианта. Задача не идёт
+ * в итог. Вариант другой задачи этой же смены ошибкой кейса не считается.
+ */
+function recordContentError(session: SimulationSession, request: DecideRequest) {
+  const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
+  if (snapshot?.scoringRule !== SCORING_RULE) return;
+  const foreign = Object.values(snapshot.items).some((item) =>
+    item.cycles.some((options) => options.some((option) => option.publicId === request.optionId)));
+  if (!foreign) {
+    sessionStorage.addTaskEvent(session.id, taskKey(request.sourceType, request.contentId, request.cycle), "error", null);
+  }
+}
+
 /** Пересчитать по ответам результат, присланный без списка решений раньше последнего ответа. */
 function refreshResultFromAnswers(sessionId: number, snapshot: ScoringSnapshot) {
   if (!snapshot.resultFromAnswers) return;
   const answers = sessionStorage.getSessionAnswers(sessionId);
-  sessionStorage.updateSessionResultScores(
-    sessionId,
-    toResultScoreColumns(scoreDecisions(snapshot, decisionsFromAnswers(answers))),
-  );
+  const end = storedShiftEnd(sessionStorage.getSessionResult(sessionId));
+  // Итога правила 2 ещё нет — пересчитывать нечего: его посчитает приём результата.
+  if (snapshot.scoringRule === SCORING_RULE && !end) return;
+  const { scoringRule: _rule, shiftEndJson: _end, ...scores } = scoreSession(
+    sessionId, snapshot, decisionsFromAnswers(answers), end as ShiftEnd,
+  ) as ReturnType<typeof scoreSession> & { scoringRule?: number; shiftEndJson?: string };
+  sessionStorage.updateSessionResultScores(sessionId, scores);
 }
 
 export async function registerRoutes(
@@ -1238,7 +1297,9 @@ export async function registerRoutes(
   app.post("/api/sessions/:id/decide", validateParams(sessionIdParamSchema), requireSessionAccess, validateBody(decideSchema), (req, res, next) => {
     try {
       const session = req.simulationSession!;
-      const result = decide(session, req.validatedBody as DecideRequest);
+      const request = req.validatedBody as DecideRequest;
+      const result = decide(session, request);
+      if (result.status === 404) recordContentError(session, request);
       if (result.status === 200 && result.answer) {
         const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
         if (snapshot) refreshResultFromAnswers(session.id, snapshot);
@@ -1260,6 +1321,49 @@ export async function registerRoutes(
       res.status(result.status).json(result.body);
     } catch (error) {
       next(internalApiError("SIMULATION_ANSWER_SAVE_FAILED", "Не удалось сохранить ответ участника.", error));
+    }
+  });
+
+  /**
+   * Что участнику показано и чем кончились звонки. Только с токеном этой смены (вход
+   * сотрудника не заменяет) и только для задач из её снимка; повтор ничего не меняет.
+   */
+  app.post("/api/sessions/:id/tasks", validateParams(sessionIdParamSchema), requireSessionAccess, validateBody(taskEventsSchema), (req, res, next) => {
+    try {
+      const session = req.simulationSession!;
+      if (!verifySimulationSessionToken(req.get(SIMULATION_TOKEN_HEADER) || "", session.participantTokenHash)) {
+        res.status(403).json({ message: "Показ принимается только от участника смены", code: "SIMULATION_TOKEN_REQUIRED" });
+        return;
+      }
+      if (session.technicalStatus === "completed" || sessionStorage.getSessionResult(session.id)) {
+        res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
+        return;
+      }
+      const body = req.validatedBody as z.infer<typeof taskEventsSchema>;
+      const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
+      if (snapshot?.scoringRule !== SCORING_RULE) {
+        res.json({ shown: 0, calls: 0 });
+        return;
+      }
+      const assigned = (sourceType: string, contentId: string, cycle: number) =>
+        Boolean(snapshot.items[`${sourceType}:${contentId}`]?.cycles[cycle - 1]);
+      const shown = body.shown.filter((task) => assigned(task.sourceType, task.contentId, task.cycle));
+      for (const task of shown) {
+        sessionStorage.addTaskEvent(session.id, taskKey(task.sourceType, task.contentId, task.cycle), "shown", task.elapsed);
+      }
+      const calls = body.calls.filter((call) => (call.caseId
+        ? assigned("main_case", call.caseId, call.cycle ?? 1)
+        : assigned("video", call.contentId ?? "", 1)));
+      for (const call of calls) {
+        const item = snapshot.items[call.caseId ? `main_case:${call.caseId}` : `video:${call.contentId}`];
+        sessionStorage.addCall(session.id, call.key, {
+          ...call,
+          title: item.tasks?.[(call.cycle ?? 1) - 1]?.title ?? "",
+        });
+      }
+      res.json({ shown: shown.length, calls: calls.length });
+    } catch (error) {
+      next(internalApiError("SIMULATION_TASKS_SAVE_FAILED", "Не удалось сохранить показ задач.", error));
     }
   });
 
@@ -1300,7 +1404,7 @@ export async function registerRoutes(
       const stored = req.simulationSession!.technicalStatus === "completed"
         ? sessionStorage.getSessionResult(sessionId)
         : null;
-      let scoreColumns = {
+      let scoreColumns: ReturnType<typeof scoreSession> = {
         totalScore: body.totalScore || 0,
         averageScore: body.averageScore || 0,
         competencyAveragesJson: JSON.stringify(body.competencyAverages || {}),
@@ -1309,11 +1413,28 @@ export async function registerRoutes(
       if (snapshot) {
         // В новых сменах итог считается только по решениям, принятым сервером.
         const submitted = snapshot.version === 2 ? undefined : body.decisions;
-        const score = scoreDecisions(
+        // Первый присланный конец смены остаётся, пока смена не продолжилась дальше него.
+        const known = storedShiftEnd(sessionStorage.getSessionResult(sessionId));
+        const end: ShiftEnd = known && (stored || Number(body.elapsedSeconds ?? 0) <= Number(known.elapsed ?? 0))
+          ? known
+          : {
+              reason: body.endReason,
+              elapsed: body.elapsedSeconds,
+              finishedAt: Date.now(),
+              speed: req.simulationSession!.speedMultiplier,
+            };
+        scoreColumns = scoreSession(
+          sessionId,
           snapshot,
           submitted ?? decisionsFromAnswers(sessionStorage.getSessionAnswers(sessionId)),
+          end,
         );
-        scoreColumns = toResultScoreColumns(score);
+        const score = {
+          totalScore: scoreColumns.totalScore,
+          averageScore: scoreColumns.averageScore,
+          competencyAverages: JSON.parse(scoreColumns.competencyAveragesJson) as Record<string, number>,
+          unmatched: scoreColumns.scoreSource === "unverified" ? 1 : 0,
+        };
         if (!stored) {
           sessionStorage.updateSimulationSession(sessionId, {
             scoringSnapshotJson: JSON.stringify({ ...snapshot, resultFromAnswers: !submitted }),
@@ -1342,7 +1463,7 @@ export async function registerRoutes(
           res.status(409).json({ message: "Смена уже завершена", code: "SESSION_COMPLETED" });
           return;
         }
-        res.json(stored);
+        res.json(toParticipantResult(stored));
         return;
       }
       const result = sessionStorage.upsertSessionResult({
@@ -1362,7 +1483,7 @@ export async function registerRoutes(
         after: result,
         metadata: { sessionId: Number(id) },
       });
-      res.json(result);
+      res.json(toParticipantResult(result));
     } catch (error) {
       next(internalApiError(
         "SIMULATION_RESULT_SAVE_FAILED",

@@ -273,6 +273,34 @@ export const upsertSessionResultSchema = z.object({
   exportedAt: utcDateTimeSchema.nullable().optional().default(null),
   /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
   decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
+  /** правило 2: чем кончилась смена и на какой её секунде */
+  endReason: z.enum(["manual", "time_up", "pause_limit", "auto"]).nullable().optional().default(null),
+  elapsedSeconds: z.number().int().min(0).max(1_000_000).nullable().optional().default(null),
+});
+
+const shiftSecond = z.number().int().min(0).max(1_000_000);
+
+/** Что участнику показано и чем кончились звонки. Баллов здесь нет. */
+export const taskEventsSchema = z.object({
+  shown: z.array(z.object({
+    sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+    contentId: z.string().min(1).max(200),
+    cycle: z.number().int().min(1).max(100).default(1),
+    elapsed: shiftSecond,
+  })).max(500).optional().default([]),
+  calls: z.array(z.object({
+    key: z.string().min(1).max(300),
+    kind: z.enum(["call", "video"]),
+    caseId: z.string().max(200).optional(),
+    contentId: z.string().max(200).optional(),
+    cycle: z.number().int().min(1).max(100).optional(),
+    outcome: z.enum(["answered", "message", "missed"]),
+    message: z.string().max(200).optional(),
+    afterSeconds: z.number().min(0).max(10_000),
+    simTime: z.string().max(20),
+    elapsed: shiftSecond,
+    hall: z.array(z.string().max(200)).max(3).default([]),
+  })).max(200).optional().default([]),
 });
 
 /**
