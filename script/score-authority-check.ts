@@ -19,6 +19,7 @@ import {
 import nodemailer from "nodemailer";
 import * as React from "react";
 import { setSimulationContentSnapshot } from "@/lib/runtime-content";
+import { getLearningBenefit } from "@/components/development-plan";
 import { buildPdfPayloadFromReport, buildReportFromSessionDetails, buildReportFromState } from "@/lib/report-data";
 
 // В report-data есть разметка значков, а tsx компилирует JSX по классической схеме.
@@ -831,6 +832,12 @@ async function main() {
         };
       };
       assert.deepEqual(pick(participant), pick(assessor));
+    });
+
+    await check("«Что даст» в плане развития не опускает аббревиатуры в нижний регистр", () => {
+      const text = getLearningBenefit("legal_basics", "Без своего описания", "Знание ЗоЗПП, ТК РФ и регламентов DNS.");
+      assert.equal(text, "Поддержит развитие компетенции: знание ЗоЗПП, ТК РФ и регламентов DNS.");
+      assert.equal(getLearningBenefit("x", "y", "KPI магазина и DNS."), "Поддержит развитие компетенции: KPI магазина и DNS.");
     });
 
     await check("название письма в 300 знаков с префиксом принимается в ответе и экспорте PDF", async () => {
