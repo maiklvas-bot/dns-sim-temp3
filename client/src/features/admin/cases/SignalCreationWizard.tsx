@@ -20,6 +20,7 @@ import {
   STORE_ZONE_OPTIONS,
 } from "./case-editor-support";
 import { StructuredOptionsEditor } from "./StructuredOptionsEditor";
+import { useCaseWords } from "./words-context";
 
 export function SignalCreationWizard({
   open,
@@ -59,6 +60,7 @@ export function SignalCreationWizard({
   /** Окно живёт порталом: новый вид передаёт сюда свои классы темы. */
   className?: string;
 }) {
+  const w = useCaseWords();
   const competencyOptions = competencies.map((competency) => ({
     value: competency.id,
     label: competency.name,
@@ -90,7 +92,7 @@ export function SignalCreationWizard({
         <DialogHeader>
           <DialogTitle>{wizardConfig.title}</DialogTitle>
           <DialogDescription className="text-[#8aa2c4]">
-            {wizardConfig.description}
+            {w(wizardConfig.description)}
           </DialogDescription>
         </DialogHeader>
 

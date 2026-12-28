@@ -373,6 +373,10 @@ async function results(admin, tag) {
     await page.waitForFunction((count) => document.querySelectorAll(".adm-person").length === count
       && !document.querySelector("[data-testid=adm-compare-table]")?.textContent.includes("..."), index + 1);
     await screen(admin, "comparison", `${index + 1}-${tag}`);
+    const tight = await page.locator(".adm-person-actions button").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent));
+    assert.deepEqual(tight, [], "подпись вылезла из кнопки");
+    const widths = await id("adm-compare-table").locator("thead th").evaluateAll((nodes) => nodes.slice(1).map((node) => Math.round(node.getBoundingClientRect().width)));
+    assert.ok(Math.max(...widths) - Math.min(...widths) <= 2, `столбцы разной ширины: ${widths}`);
     await id("adm-compare-pick").click();
     await rows.first().waitFor();
   }
@@ -445,6 +449,7 @@ async function channels(admin, tag) {
   const parts = page.getByRole("group", { name: "Раздел редактора" });
   await parts.getByRole("button", { name: /Ответы/ }).click();
   await screen(admin, "channels", `email-options-${tag}`);
+  await assertStyled(id("adm-signal-editor"), "варианты ответа");
   await parts.getByRole("button", { name: "Сроки и звук" }).click();
   await screen(admin, "channels", `email-timing-${tag}`);
   await parts.getByRole("button", { name: "Что увидит участник" }).click();
@@ -453,9 +458,12 @@ async function channels(admin, tag) {
   await id("adm-signal-new").click();
   const wizard = page.getByRole("dialog");
   await wizard.locator("input").first().fill(`Проба ${tag}`);
+  await assertStyled(page.getByRole("dialog"), "мастер сигнала");
+  await assertCentered(page);
   await shot(page, `wizard-${tag}`);
   await wizard.getByRole("button", { name: "Далее" }).click();
   await wizard.getByRole("button", { name: "Далее" }).click();
+  await assertCentered(page);
   await shot(page, `wizard-time-${tag}`);
   await save(admin, wizard.getByRole("button", { name: "Создать и сохранить" }), "/api/admin/email-cases");
   await wizard.waitFor({ state: "detached" });
@@ -510,6 +518,8 @@ async function cases(admin, tag) {
   await id(`adm-case-open-${first}`).click();
   await id("adm-case-master").waitFor();
   await screen(admin, "cases", `editor-${tag}`);
+  await assertStyled(id("adm-case-master"), "карточка кейса");
+  if (await page.locator(".adm-editor > .adm-tree").isVisible()) await assertTreeReadable(page.locator(".adm-editor > .adm-tree"));
   const steps = id("adm-case-master").getByRole("button", { name: /^\d\. / });
   const total = await steps.count();
   assert.ok(total >= 5, "этапы мастера не видны");
@@ -517,9 +527,10 @@ async function cases(admin, tag) {
     await steps.nth(index).click();
     await screen(admin, "cases", `step${index + 1}-${tag}`);
     await assertPlainWords(page.locator(".cab-main"), `этап мастера ${index + 1}`);
+    await assertStyled(id("adm-case-master"), `этап мастера ${index + 1}`);
   }
   const impact = id("adm-case-impact");
-  for (const name of [/Переходы/, /Замечания/, /Влияние/]) {
+  for (const name of [/Переходы/, /Заполнение/, /Влияние/]) {
     await impact.getByRole("button", { name }).click();
     await impact.scrollIntoViewIfNeeded();
   }
@@ -528,6 +539,7 @@ async function cases(admin, tag) {
   if (await id("adm-case-tree").isVisible()) {
     await id("adm-case-tree").click();
     await id("adm-tree-dialog").locator("svg").first().waitFor();
+    await assertTreeReadable(id("adm-tree-dialog"));
     await shot(page, `cases-tree-${tag}`);
     await page.keyboard.press("Escape");
   } else {
@@ -580,10 +592,39 @@ async function cases(admin, tag) {
   await screen(admin, "dashboard", tag);
 }
 
+/** Встроенные части прежнего кабинета: крупный текст, скруглённые поля и кнопки. */
+async function assertStyled(area, where) {
+  const faults = await area.evaluate((root) => [...root.querySelectorAll("*")].flatMap((node) => {
+    if (node.closest("svg") || !node.getClientRects().length) return [];
+    const style = getComputedStyle(node);
+    const own = [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim());
+    const name = `${node.tagName} «${(node.textContent || node.getAttribute("aria-label") || "").trim().slice(0, 30)}»`;
+    if (own && parseFloat(style.fontSize) < 13.9) return [`мелко ${style.fontSize}: ${name}`];
+    if (own && style.textTransform === "uppercase") return [`капс: ${name}`];
+    if (node.matches("textarea, select, input:not([type=checkbox],[type=radio],[type=range],[type=file]), button[class*=border]") && parseFloat(style.borderTopLeftRadius) < 12) return [`острый угол: ${name}`];
+    return [];
+  }));
+  assert.deepEqual([...new Set(faults)].slice(0, 8), [], `старый вид внутри нового (${where})`);
+}
+
+/** Окно стоит по центру экрана (после окончания анимации). */
+async function assertCentered(page) {
+  await page.waitForTimeout(400);
+  const box = await page.getByRole("dialog").boundingBox();
+  const view = page.viewportSize();
+  assert.ok(Math.abs(box.x + box.width / 2 - view.width / 2) <= 2 && Math.abs(box.y + box.height / 2 - view.height / 2) <= 2, "окно не по центру");
+}
+
+async function assertTreeReadable(area) {
+  await area.page().waitForTimeout(400); // окно открывается с увеличением
+  const smallest = await area.locator(".dns-master-roadmap-canvas svg").evaluate((svg) => Math.min(...[...svg.querySelectorAll("text")].map((node) => Number(node.getAttribute("font-size")) * svg.getScreenCTM().a)));
+  assert.ok(smallest >= 11.9, `строки дерева ${smallest.toFixed(1)} px`);
+}
+
 /** Служебные слова на экране нового вида не видны (тексты самих кейсов не в счёт). */
 async function assertPlainWords(area, where) {
   const text = (await area.innerText()).replace(/(^|\n)[^\n]*(одним циклом|цикл приёмки|цикл продаж)[^\n]*/gi, "");
-  const found = text.match(/[^\n]{0,30}([Цц]икл|Плей|main_case|НАДО|ФАКТ)[^\n]{0,30}/);
+  const found = text.match(/[^\n]{0,30}([Цц]икл|[Сс]тудент|Плей|main_case|НАДО|ФАКТ)[^\n]{0,30}/);
   assert.equal(found?.[0], undefined, `служебное слово (${where})`);
 }
 

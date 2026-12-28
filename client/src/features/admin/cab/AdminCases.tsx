@@ -69,8 +69,8 @@ function List({ admin, guard }: { admin: AdminWorkspaceApi; guard: Guard }) {
         <section className="cab-pn">
           <h2>Методическое пояснение</h2>
           <p>Кейс в этой системе моделирует управленческую ситуацию в магазине: сигнал, контекст, этап развития проблемы, варианты реакции и последствия для показателей и компетенций.</p>
-          <p>Администратор настраивает саму механику кейса: что происходит, через какой канал приходит сигнал, какие ответы доступны студенту и как каждый ответ влияет на магазин и итоговый профиль.</p>
-          <p>Основные компетенции задают ожидаемую зону оценки, а варианты ответа формируют фактический вклад кейса в результат студента. Чем точнее настроены развилки, тем честнее будет итоговая оценка.</p>
+          <p>Администратор настраивает саму механику кейса: что происходит, через какой канал приходит сигнал, какие ответы доступны участнику и как каждый ответ влияет на магазин и итоговый профиль.</p>
+          <p>Основные компетенции задают ожидаемую зону оценки, а варианты ответа формируют фактический вклад кейса в результат участника. Чем точнее настроены развилки, тем честнее будет итоговая оценка.</p>
         </section>
       </div>
       {corrected && (
@@ -85,6 +85,8 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
   const { drafts, saving, uploading, masterView, selectedCaseId, flowPreviewOpen, setFlowPreviewOpen } = admin;
   const { themeClass } = useDnsTheme();
   const look = useCabTheme();
+  // Вложенные окна мастера живут порталом: получают те же классы.
+  const dialogClass = `${themeClass} ${look.scope} adm-legacy adm-legacy-dialog`;
   const [asking, setAsking] = useState(false);
   const [tree, setTree] = useState(false);
   const activeStepId = masterView.kind === "step" ? masterView.stepId : null;
@@ -110,7 +112,7 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
       </div>
       <div className="adm-editor">
         <aside className="cab-pn cab-diagram adm-tree">
-          <Legacy><CaseRoadmap caseInput={caseDraft} activeStepId={activeStepId} /></Legacy>
+          <Legacy><CaseRoadmap caseInput={caseDraft} activeStepId={activeStepId} scale={1.2} /></Legacy>
         </aside>
         <section className="cab-pn adm-master" data-testid="adm-case-master">
           <Legacy>
@@ -128,7 +130,7 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
               onChange={admin.setCaseDraft}
               view={masterView}
               onViewChange={admin.setMasterView}
-              themeClass={themeClass}
+              themeClass={dialogClass}
             />
           </Legacy>
         </section>
@@ -137,7 +139,7 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
       {tree && (
         <CabTheme>
           <CabDialog title="Дерево кейса" description="Весь кейс целиком; текущий этап мастера подсвечен" onClose={() => setTree(false)} testId="adm-tree-dialog">
-            <div className="cab-diagram adm-tree-window"><Legacy><CaseRoadmap caseInput={caseDraft} activeStepId={activeStepId} /></Legacy></div>
+            <div className="cab-diagram adm-tree-window"><Legacy><CaseRoadmap caseInput={caseDraft} activeStepId={activeStepId} scale={1.2} /></Legacy></div>
           </CabDialog>
         </CabTheme>
       )}
@@ -159,7 +161,7 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
   );
 }
 
-const IMPACT_TABS = [["impact", "Влияние"], ["routes", "Переходы"], ["issues", "Замечания"]] as const;
+const IMPACT_TABS = [["impact", "Влияние"], ["routes", "Переходы"], ["issues", "Заполнение"]] as const;
 
 function Impact({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: SimCase }) {
   const { caseImpactTab, caseRouteRows, caseSetupIssues, caseDraftWeight, caseCompletionPercent } = admin;
@@ -207,7 +209,7 @@ function Impact({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
       {caseImpactTab === "issues" && (
         caseSetupIssues.length === 0 ? <p className="cab-note cab-note-ok">Всё необходимое заполнено — кейс можно публиковать.</p> : (
           <>
-            <small>Нажмите на замечание — откроется этап, где оно чинится.</small>
+            <small>Нажмите на строку — откроется этап, где это заполняется.</small>
             {caseSetupIssues.map((issue, position) => (
               <button key={`${issue.step}-${position}`} type="button" className="cab-tile adm-issue" onClick={() => admin.setMasterView({ kind: "step", stepId: issue.step })}>
                 <small>{MASTER_STEP_TITLES[issue.step]}</small>
@@ -223,7 +225,7 @@ function Impact({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
           <b className="cab-n">{caseCompletionPercent}%</b>
         </div>
         <span className="cab-ln" aria-label={`Заполненность кейса ${caseCompletionPercent}%`}><i style={{ width: `${caseCompletionPercent}%` }} /></span>
-        <small>этапов: {caseDraft.cycles?.length || 0} · переходов: {caseRouteRows.length} · замечаний: {caseSetupIssues.length}</small>
+        <small>этапов: {caseDraft.cycles?.length || 0} · переходов: {caseRouteRows.length} · не заполнено: {caseSetupIssues.length}</small>
       </div>
     </aside>
   );

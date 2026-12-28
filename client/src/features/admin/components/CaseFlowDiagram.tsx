@@ -38,7 +38,7 @@ export function CaseFlowDiagram({ caseItem }: { caseItem: SimCase | null | undef
     return (
       <div className="dns-flow-empty">
         {w("В кейсе ещё нет циклов. Добавьте цикл и варианты ответа")} — здесь появится дерево путей
-        с тем, что произойдёт при каждом выборе студента.
+        {w("с тем, что произойдёт при каждом выборе студента.")}
       </div>
     );
   }
@@ -73,7 +73,7 @@ export function CaseFlowDiagram({ caseItem }: { caseItem: SimCase | null | undef
                 </div>
               </div>
 
-              <div className="dns-flow-gateway" aria-hidden="true">Выбор студента</div>
+              <div className="dns-flow-gateway" aria-hidden="true">{w("Выбор студента")}</div>
 
               <div className="dns-flow-options">
                 {options.length === 0 && (

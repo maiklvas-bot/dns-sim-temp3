@@ -18,6 +18,8 @@ import type { AdminTabKey } from "../admin-types";
 import AdminHome from "./AdminHome";
 import AdminJournal from "./AdminJournal";
 import { SignalCreationWizard } from "../cases/SignalCreationWizard";
+import { CaseWords } from "../cases/words-context";
+import { stagesText } from "./words";
 import AdminCases from "./AdminCases";
 import AdminChannels from "./AdminChannels";
 import AdminSchedule from "./AdminSchedule";
@@ -142,6 +144,7 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
               : <AdminHome admin={admin} onOpen={open} />}
         </main>
       </CabShell>
+      <CaseWords.Provider value={stagesText}>
       <SignalCreationWizard
         className={`${look.scope} adm-legacy adm-legacy-dialog`}
         open={admin.signalWizardOpen}
@@ -161,6 +164,7 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
         onDraftChange={admin.setSignalWizardDraft}
         onConfirm={admin.confirmSignalWizard}
       />
+      </CaseWords.Provider>
       {leave && (
         <UnsavedDialog
           onStay={() => setLeave(null)}

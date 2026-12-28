@@ -69,7 +69,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
           <section className="cab-pn">
             <h2>Оценка компетенций</h2>
             <div className="cab-tbl-wrap">
-              <table data-testid="adm-compare-table">
+              <table data-testid="adm-compare-table" className="adm-even">
                 <thead><tr><th scope="col">Показатель</th>{names}{pair && <th scope="col">Разница</th>}</tr></thead>
                 <tbody>
                   {metrics.map((metric) => (
@@ -103,7 +103,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
           <section className="cab-pn">
             <h2>Характеристики прохождения</h2>
             <div className="cab-tbl-wrap">
-              <table>
+              <table className="adm-even">
                 <thead><tr><th scope="col">Параметр</th>{names}</tr></thead>
                 <tbody>
                   {COMPARISON_CHARACTERISTICS.map((item) => (

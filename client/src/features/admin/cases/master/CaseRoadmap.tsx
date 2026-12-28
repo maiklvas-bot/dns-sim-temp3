@@ -50,10 +50,13 @@ function clipToWidth(text: string, width: number, fontSize: number): string {
 export function CaseRoadmap({
   caseInput,
   activeStepId,
+  scale,
 }: {
   caseInput: SimCase;
   /** Активный этап мастера подсвечивается в дереве — но переход по клику не предусмотрен. */
   activeStepId: MasterStepId | null;
+  /** Без него схема вписывается в панель; с ним рисуется в этом масштабе и прокручивается. */
+  scale?: number;
 }) {
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [hovered, setHovered] = useState<{ node: RoadmapNode; x: number; y: number } | null>(null);
@@ -82,8 +85,10 @@ export function CaseRoadmap({
         onMouseLeave={() => setHovered(null)}
       >
         <svg
-          width="100%"
-          height="100%"
+          width={scale ? layout.width * scale : "100%"}
+          height={scale ? layout.height * scale : "100%"}
+          // Стилем, а не только атрибутом: общие правила задают svg ширину по панели.
+          style={scale ? { width: layout.width * scale, height: layout.height * scale, maxWidth: "none" } : undefined}
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           preserveAspectRatio="xMinYMin meet"
           role="img"
