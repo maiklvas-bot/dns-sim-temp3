@@ -2,7 +2,7 @@
  * Состояние и действия кабинета оценщика: общие для старого и нового вида.
  * Вызывается один раз в странице; виды получают готовое и сами запросов не делают.
  */
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import type { RealisticMetrics } from "@/context/SimulationContext";
@@ -88,6 +88,8 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
   const [removeLoadingId, setRemoveLoadingId] = useState<string | null>(null);
   const [copiedAccessCode, setCopiedAccessCode] = useState<string | null>(null);
   const [launchResults, setLaunchResults] = useState<AssessorLaunchResult[]>([]);
+  // Очередь запустилась не целиком: следующий запуск дописывает коды к уже выданным.
+  const partialLaunch = useRef(false);
 
   // ── Wiki toggle ──
   const [showWiki, setShowWiki] = useState(false);
@@ -142,6 +144,10 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     () => zrdMatchesQuery.data || [],
     [zrdMatchesQuery.data],
   );
+
+  // Очередь, как она выглядит сейчас: запуск асинхронный и читает её после ответа сервера.
+  const latestQueue = useRef({ setups: participantSetups, activeId: activeParticipantId });
+  latestQueue.current = { setups: participantSetups, activeId: activeParticipantId };
 
   const captureCurrentParticipantSetup = (): AssessorParticipantConfig => ({
     id: activeParticipantId,
@@ -380,20 +386,45 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
 
     setStartError(null);
     setIsStarting(true);
+    const results: AssessorLaunchResult[] = [];
+    const createdIds: string[] = [];
+    const publishLaunchResults = (created: AssessorLaunchResult[]) => {
+      const append = partialLaunch.current;
+      setLaunchResults((current) => (append ? [...current, ...created] : created));
+    };
     try {
       await primeAudioPlayback();
       resetLiveSimulation();
-      const results: AssessorLaunchResult[] = [];
       for (const setup of launchSetups) {
         results.push(await createLiveSessionForSetup(setup));
+        createdIds.push(setup.id);
       }
-      setLaunchResults(results);
+      publishLaunchResults(results);
+      partialLaunch.current = false;
       setLiveSimulationRole("assessor-setup");
       await liveSessionsQuery.refetch();
       setActivePanel("sessions");
     } catch (error) {
       console.error("Failed to create live sessions", error);
-      setStartError("Не удалось запустить очередь симуляций. Проверьте соединение и попробуйте ещё раз.");
+      const failed = "Не удалось запустить очередь симуляций. Проверьте соединение и попробуйте ещё раз.";
+      const issued = [...(partialLaunch.current ? launchResults : []), ...results];
+      if (results.length > 0) {
+        // Созданные смены уходят из очереди, чтобы повтор не создал их второй раз.
+        // Пока шёл запуск, очередь могли изменить: берётся нынешняя, а не та, что была при нажатии.
+        const { setups, activeId } = latestQueue.current;
+        const rest = setups.filter((item) => !createdIds.includes(item.id));
+        if (rest.length === 0) rest.push(createDefaultParticipantSetup());
+        setParticipantSetups(rest);
+        if (createdIds.includes(activeId)) {
+          setActiveParticipantId(rest[0].id);
+          applyParticipantSetup(rest[0]);
+        }
+        publishLaunchResults(results);
+        partialLaunch.current = true;
+        await liveSessionsQuery.refetch();
+      }
+      const codes = issued.map((item) => `${item.participantName} — ${item.accessCode}`).join(", ");
+      setStartError(codes ? `${failed} Уже созданы: ${codes}. Они убраны из очереди, повтор создаст только остальных.` : failed);
     } finally {
       setIsStarting(false);
     }

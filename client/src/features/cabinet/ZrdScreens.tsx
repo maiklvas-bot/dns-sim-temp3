@@ -167,9 +167,10 @@ export function ZrdMatch({ matchId, seats, knownNames }: { matchId: number; seat
       {m.attachableSeats.length > 0 && (
         <div>
           <h3>Подключить игрока</h3>
+          <small>Игрок начнёт со следующего месяца.</small>
           {m.attachableSeats.map((seat) => (
             <div key={seat.seatIdx} className="cab-row cab-wrap cab-line">
-              <span className="cab-pair cab-sp"><b>{RRS_LABEL[seat.rrsId]}</b><small>{seat.controllerKind === "ai" ? "сейчас ИИ" : "сейчас пусто"}</small></span>
+              <span className="cab-pair cab-sp"><b>{RRS_LABEL[seat.rrsId]}</b><small>{seat.controllerKind === "ai" ? `сейчас ${obs?.observer.seats.find((item) => item.seatIdx === seat.seatIdx)?.name ?? "ИИ"}` : "сейчас пусто"}</small></span>
               {knownNames.length > 0 ? (
                 <select className="cab-field cab-search" value={m.attachNames[seat.seatIdx] ?? ""} onChange={(event) => m.setAttachNames((current) => ({ ...current, [seat.seatIdx]: event.target.value }))} aria-label={`Выбор игрока для ${RRS_LABEL[seat.rrsId]}`}>
                   <option value="" disabled>— выбор игрока —</option>

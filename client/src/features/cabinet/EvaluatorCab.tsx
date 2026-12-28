@@ -11,15 +11,18 @@ import NewShift from "./NewShift";
 import { ConfirmDelete, ResultsScreen, ShiftsScreen } from "./Shifts";
 import { staffMenu } from "./staff-menu";
 import { ZrdMatch, ZrdSetup } from "./ZrdScreens";
+import { completedSolo } from "@/hooks/useStaffShifts";
 
 interface Props { workspace: AssessorWorkspaceState; cab: EvaluatorCabState }
 
 export default function EvaluatorCab({ workspace, cab, exit }: Props & { exit: StaffExit }) {
   const w = workspace;
   const zrdCount = w.monitorSessions.filter((item) => item.status !== "completed").length + w.activeZrdMatchCount;
+  const completed = completedSolo(w.monitorSessions, cab.staffResults.data ?? []);
+  const zrdDone = w.monitorZrdMatches.filter((item) => item.status === "completed").length;
   const menu = staffMenu({
     screen: cab.screen,
-    counts: { shifts: zrdCount, results: w.completedSessionCount },
+    counts: { shifts: zrdCount, results: completed.live.length + completed.stored.length + zrdDone },
     user: w.staffPrincipalQuery.data?.displayName,
     go: cab.go,
     onHelp: () => cab.service.setHelpOpen(true),

@@ -852,6 +852,29 @@ async function main() {
       assert.deepEqual(pick(participant), pick(assessor));
     });
 
+    await check("ответ по кейсу с весом 0 не даёт красный флаг 0.0 ни участнику, ни оценщику", () => {
+      twoReports(); // ставит список компетенций
+      const settings = { ...baseContent.settings, caseWeights: { "CASE-0": 0 } };
+      const decisions = [
+        { caseId: "CASE-1", sourceType: "main_case", caseTitle: "Один", score: 3, competencyScores: { communication: 4 }, rawEffects: {} },
+        { caseId: "CASE-0", sourceType: "main_case", caseTitle: "Без веса", score: 1, competencyScores: { responsibility: 1 }, rawEffects: {} },
+      ];
+      const averages = calculateSimulationScoreSummary({ decisions, difficulty: "medium", settings }).competencyAverages;
+      assert.ok(!("responsibility" in averages));
+      const state = {
+        decisions, competencyTotals: {}, difficulty: "medium", timeLimit: 30, timeRemaining: 1500, pauses: [], metrics: {},
+        participantName: "Участник", assessorName: "Оценщик", isTestMode: false, sessionId: 1,
+      };
+      const participant = buildReportFromState(state as never, (id) => averages[id] ?? 0, settings);
+      const assessor = buildReportFromSessionDetails({
+        session: { id: 1, difficulty: "medium" },
+        answers: decisions,
+        result: { totalScore: 3, averageScore: 3, competencyAverages: averages, scoreSource: "server" },
+      }, settings);
+      assert.deepEqual(participant.redFlags, []);
+      assert.deepEqual(assessor.redFlags, []);
+    });
+
     await check("«Что даст» в плане развития не опускает аббревиатуры в нижний регистр", () => {
       const text = getLearningBenefit("legal_basics", "Без своего описания", "Знание ЗоЗПП, ТК РФ и регламентов DNS.");
       assert.equal(text, "Поддержит развитие компетенции: знание ЗоЗПП, ТК РФ и регламентов DNS.");

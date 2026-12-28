@@ -1,4 +1,5 @@
 /** «Смены» и «Результаты»: таблицы, фильтры, коды, переход к наблюдению и отчёту. */
+import { completedSolo } from "@/hooks/useStaffShifts";
 import { ClipboardCheck, Eye, FileText, Plus, Trash2 } from "lucide-react";
 import type { AssessorWorkspaceState } from "@/features/assessor/hooks/useAssessorWorkspace";
 import type { EvaluatorCabState } from "@/hooks/useEvaluatorCab";
@@ -120,7 +121,7 @@ export function ShiftsScreen({ workspace, cab, go }: Props) {
           {rows.length === 0 ? <p className="cab-mute">{sessions.length === 0 ? "Смен пока нет. После запуска участники появятся здесь." : "Под фильтр ничего не попало."}</p> : (
             <div className="cab-tbl-wrap">
               <table data-testid="shifts-table">
-                <thead><tr><th>Участник</th><th>Состояние</th><th>Код</th><th>Ход</th><th>Осталось</th><th>Текущий балл</th><th aria-label="Действия" /></tr></thead>
+                <thead><tr><th>Участник</th><th>Состояние</th><th>Код</th><th>Ход</th><th>Осталось</th><th>Средний балл</th><th aria-label="Действия" /></tr></thead>
                 <tbody>
                   {rows.map((session) => (
                     <tr key={session.liveSessionId}>
@@ -157,18 +158,17 @@ export function ShiftsScreen({ workspace, cab, go }: Props) {
 export function ResultsScreen({ workspace, cab, go }: Props) {
   const w = workspace;
   // Завершённые смены из памяти сервера и сохранённые отчёты из базы; одна смена — одна строка.
-  const live = w.monitorSessions.filter((item) => item.status === "completed");
   const stored = cab.staffResults.data ?? [];
+  const completed = completedSolo(w.monitorSessions, stored);
   const storedById = new Map(stored.map((item) => [item.id, item]));
-  const liveIds = new Set(live.map((item) => item.runtimeSessionId).filter((id) => id != null));
   const rows = [
-    ...live.map((item) => ({
+    ...completed.live.map((item) => ({
       key: item.liveSessionId, name: item.participantName, date: storedById.get(item.runtimeSessionId ?? -1)?.completedAt ?? item.endedAt,
       mode: difficultyLabel(item.difficulty), decisions: String(item.decisionsCount),
       score: item.decisionsCount > 0 ? item.currentAverageScore.toFixed(1) : "—",
       assessor: item.assessorName, reportId: item.runtimeSessionId, session: item as LiveSimulationMonitorSummary | null,
     })),
-    ...stored.filter((item) => item.technicalStatus === "completed" && !liveIds.has(item.id)).map((item) => ({
+    ...completed.stored.map((item) => ({
       key: `saved-${item.id}`, name: item.participantName, date: item.completedAt ?? item.startedAt,
       mode: difficultyLabel(item.difficulty), decisions: "нет данных",
       score: item.averageScore ? item.averageScore.toFixed(1) : "—",
@@ -198,7 +198,7 @@ export function ResultsScreen({ workspace, cab, go }: Props) {
           {rows.length === 0 ? <p className="cab-mute">{cab.search ? "Никого не нашли." : "Завершённых прохождений пока нет."}</p> : (
             <div className="cab-tbl-wrap">
               <table data-testid="staff-results-table">
-                <thead><tr><th>Участник</th><th>Дата</th><th>Режим</th><th>Решений</th><th>Общий балл</th><th>Оценщик</th><th aria-label="Действия" /></tr></thead>
+                <thead><tr><th>Участник</th><th>Дата</th><th>Режим</th><th>Решений</th><th>Средний балл</th><th>Оценщик</th><th aria-label="Действия" /></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.key}>
