@@ -719,6 +719,8 @@ async function main() {
         ...staffHeaders, "X-CSRF-Token": login.body.csrfToken,
       });
       const id = recovered.body.config.liveSessionId;
+      // Присутствие держится 5 секунд после отметки: само восстановление его уже поставило.
+      await new Promise((resolve) => setTimeout(resolve, 5200));
       const quiet = await call("GET", `/api/staff/live-sessions/${id}`, undefined, staffHeaders);
       assert.equal(quiet.status, 200, JSON.stringify(quiet.body));
       assert.equal(quiet.body.config.liveSessionId, id);
