@@ -10,5 +10,12 @@ export const stagesText = (value: string) =>
     .replace(/Плей/g, "Слушать")
     .replace(/([Сс])тудент(ами|ах|ов|ом|ам|ы|а|у|е)?(?![а-яё])/g, (_, first, end = "") => `${first === "С" ? "У" : "у"}частник${end}`);
 
-/** Ноль в оценках означает «не измерялось». */
+/** Для ожидания и веса: нуля там не бывает, он значит «не задано». */
 export const measured = (value: unknown) => (Number(value) > 0 ? Number(value) : null);
+
+/**
+ * Результат измерен, если балл выше нуля или компетенция записана в итогах прохождения
+ * с ответами: настоящий ноль — это ноль, а не пропуск.
+ */
+export const factOf = (saved: Record<string, number> | null | undefined, id: string, answers: number) =>
+  saved && id in saved && answers > 0 ? Number(saved[id]) : null;

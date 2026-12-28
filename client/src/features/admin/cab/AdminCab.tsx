@@ -68,13 +68,18 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
     setLog(false);
     setShowAdminWiki(false);
     admin.setCaseEditorOpen(false);
+    if (next !== tab) { admin.setError(""); admin.setNotice(""); }
     setTab(next);
   };
   const open = (next: AdminTabKey) => (next === tab ? go(next) : guard(() => go(next))());
   const item = (id: AdminTabKey, label: string, icon: JSX.Element) => ({ id, label, icon, active: screen === id, onClick: () => open(id) });
   const sub = (id: string, label: string, active: boolean, onClick: () => void) => ({ id, label, active, onClick });
   const inScenario = !showAdminWiki && !log && (tab === "schedule" || tab === "cases" || tab === "channels");
-  const channel = (id: "email" | "messenger" | "video") => guard(() => { go("channels"); admin.setChannelTab(id); });
+  const channel = (id: "email" | "messenger" | "video") => {
+    const show = () => { go("channels"); admin.setChannelTab(id); };
+    // Уже открытый канал никуда не уводит: спрашивать не о чем.
+    return tab === "channels" && admin.channelTab === id ? show : guard(show);
+  };
   const inResults = !showAdminWiki && !log && (tab === "results" || tab === "comparison");
 
   const menu: CabMenu = {

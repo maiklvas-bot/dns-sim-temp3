@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "wouter";
 import type {
@@ -105,6 +105,7 @@ import {
   buildComparisonGroupConclusion,
   getParticipantInitials,
   createEmptyChat,
+  nextNumber,
   COMPARISON_CHARACTERISTICS,
   buildComparisonMetricRows,
 } from "./admin-model";
@@ -133,7 +134,10 @@ export default function AdminPage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   const newView = useStoreScene();
-  const admin = useAdminWorkspace({ keepUnsaved: newView });
+  // После нового вида правки берегутся и тогда, когда окно сузили: прежний вид их не затирает обновлением.
+  const sawNewView = useRef(false);
+  if (newView) sawNewView.current = true;
+  const admin = useAdminWorkspace({ keepUnsaved: sawNewView.current });
   const {
     tab,
     setTab,
@@ -825,7 +829,7 @@ export default function AdminPage() {
                 <div className="rounded-xl border border-[#2a3a4e] bg-[#1e2a3acc] p-4">
                   <div className="flex items-center justify-between mb-3">
                     <div className="text-sm font-semibold text-white">Чаты мессенджера</div>
-                    <Button size="sm" onClick={() => setChatDraft(createEmptyChat((contentQuery.data.messengerChats?.length || 0) + 1))}>Новый чат</Button>
+                    <Button size="sm" onClick={() => setChatDraft(createEmptyChat(nextNumber(contentQuery.data.messengerChats)))}>Новый чат</Button>
                   </div>
                   <div className="dns-mobile-stack dns-admin-chat-grid grid gap-4">
                     <div className="dns-admin-side-list space-y-2 max-h-[240px] overflow-y-auto">

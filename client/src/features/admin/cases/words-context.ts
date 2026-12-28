@@ -6,3 +6,7 @@ import { createContext, useContext } from "react";
 
 export const CaseWords = createContext<(text: string) => string>((text) => text);
 export const useCaseWords = () => useContext(CaseWords);
+
+/** Классы всплывающих карточек кейса: в новом виде им нужны тема и стиль кабинета. */
+export const CaseFloat = createContext("");
+export const useCaseFloat = () => useContext(CaseFloat);

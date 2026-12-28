@@ -31,7 +31,12 @@ function List({ admin, guard }: { admin: AdminWorkspaceApi; guard: Guard }) {
   const cases = (contentQuery.data as any).cases as SimCase[];
   const index = cases.findIndex((item) => item.id === selectedCaseId);
   const corrected = cases.find((item) => item.id === admin.correctionsCaseId);
+  const clear = () => { admin.setError(""); admin.setNotice(""); };
+  const changed = drafts.case.dirty || admin.caseWeightDirty;
+  const fresh = selectedCaseId === "" && caseDraft && drafts.case.dirty ? caseDraft : null;
+  const select = (id: string) => () => { clear(); admin.setSelectedCaseId(id); };
   const open = (id: string) => () => {
+    clear();
     admin.setSelectedCaseId(id);
     admin.setCaseEditorOpen(true);
   };
@@ -39,15 +44,22 @@ function List({ admin, guard }: { admin: AdminWorkspaceApi; guard: Guard }) {
   return (
     <>
       <header className="cab-hd">
-        <div className="cab-hd-title"><h1>Кейсы</h1><small>Всего: {cases.length}. Порядок меняется у выбранного кейса.</small></div>
-        <TipButton tip="Поднять выбранный кейс выше" className="cab-btn cab-square" onClick={() => selectedCaseId && admin.reorderCase(selectedCaseId, -1)} disabled={index <= 0} data-testid="adm-case-up"><ArrowUp /></TipButton>
-        <TipButton tip="Опустить выбранный кейс ниже" className="cab-btn cab-square" onClick={() => selectedCaseId && admin.reorderCase(selectedCaseId, 1)} disabled={index < 0 || index >= cases.length - 1} data-testid="adm-case-down"><ArrowDown /></TipButton>
+        <div className="cab-hd-title"><h1>Кейсы</h1><small>Всего: {cases.length}. {changed ? "Сначала сохраните изменения — тогда можно менять порядок." : "Порядок меняется у выбранного кейса."}</small></div>
+        <TipButton tip="Поднять выбранный кейс выше" className="cab-btn cab-square" onClick={() => selectedCaseId && admin.reorderCase(selectedCaseId, -1)} disabled={changed || index <= 0} data-testid="adm-case-up"><ArrowUp /></TipButton>
+        <TipButton tip="Опустить выбранный кейс ниже" className="cab-btn cab-square" onClick={() => selectedCaseId && admin.reorderCase(selectedCaseId, 1)} disabled={changed || index < 0 || index >= cases.length - 1} data-testid="adm-case-down"><ArrowDown /></TipButton>
         <button type="button" className="cab-btn cab-primary" onClick={guard(admin.startCaseCreation)} data-testid="adm-case-new"><Plus />Новый</button>
       </header>
       <div className="adm-cases">
         <div className="adm-case-grid" data-testid="adm-cases">
+          {fresh && (
+            <section className="cab-pn adm-case adm-selected" data-testid="adm-case-draft">
+              <div className="adm-answer-head"><small className="cab-n">{fresh.id}</small><span className="cab-chip cab-warn">Новый, не сохранён</span></div>
+              <b className="adm-case-title">{fresh.title || "Без названия"}</b>
+              <button type="button" className="cab-btn adm-case-open" onClick={() => admin.setCaseEditorOpen(true)}>Открыть</button>
+            </section>
+          )}
           {cases.map((item, position) => {
-            const unsaved = drafts.case.dirty && caseDraft?.id === item.id;
+            const unsaved = changed && caseDraft?.id === item.id;
             const title = (unsaved && caseDraft?.title.trim()) || item.title || item.id;
             const selected = selectedCaseId === item.id;
             return (
@@ -56,7 +68,7 @@ function List({ admin, guard }: { admin: AdminWorkspaceApi; guard: Guard }) {
                   <small className="cab-n">{position + 1} · {item.id}</small>
                   <span className={`cab-chip ${item.isActive ? "cab-ok" : ""}`}>{item.isActive ? "Опубликован" : "Черновик"}</span>
                 </div>
-                <button type="button" className="adm-case-title" aria-pressed={selected} onClick={() => (selected ? open(item.id)() : admin.drafts.case.dirty ? guard(() => admin.setSelectedCaseId(item.id))() : admin.setSelectedCaseId(item.id))}>{title}</button>
+                <button type="button" className="adm-case-title" aria-pressed={selected} onClick={() => (selected ? open(item.id)() : guard(select(item.id))())}>{title}</button>
                 {unsaved && <span className="cab-chip cab-warn">не сохранено</span>}
                 {item.correctionOfCaseId && (
                   <button type="button" className="cab-btn cab-text" onClick={() => admin.setCorrectionsCaseId(item.id)}>Что исправлено ({(item.corrections || []).length})</button>
@@ -131,6 +143,7 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
               view={masterView}
               onViewChange={admin.setMasterView}
               themeClass={dialogClass}
+              shortTabs
             />
           </Legacy>
         </section>

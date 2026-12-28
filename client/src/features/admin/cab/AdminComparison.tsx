@@ -14,9 +14,15 @@ import {
   formatScoreValue,
   formatTechnicalStatus,
   getParticipantInitials,
+  type KnownScore,
 } from "../admin-model";
-import { measured } from "./words";
+import { factOf } from "./words";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
+
+// Настоящий ноль — измерение: различаем по записи в итогах и числу ответов.
+const known: KnownScore = (row, id) => Number(row.competencyAverages[id] || 0) > 0
+  || factOf(row.detail?.result?.competencyAverages, id, row.answersCount) !== null;
+const none = <span className="adm-none">не измерялось</span>;
 
 const bar = (value: number) => (
   <span className="cab-ln"><i style={{ width: `${Math.max(0, Math.min(value, 5)) * 20}%` }} /></span>
@@ -24,8 +30,8 @@ const bar = (value: number) => (
 
 export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspaceApi; onPick: () => void }) {
   const { comparisonRows, comparisonSelection, setComparisonSelection, completedResults, competencies, mailDialog, setMailDialog } = admin;
-  const metrics = buildComparisonMetricRows(comparisonRows, competencies, (value) => (value !== formatScoreValue(0) ? <b className="cab-n">{value}</b> : <span className="adm-none">не измерялось</span>));
-  const insights = buildComparisonInsights(comparisonRows, competencies);
+  const metrics = buildComparisonMetricRows(comparisonRows, competencies, (value) => <b className="cab-n">{value}</b>, known);
+  const insights = buildComparisonInsights(comparisonRows, competencies, known);
   const conclusion = buildComparisonGroupConclusion(insights);
   const mailRow = mailDialog && comparisonRows.find((row) => row.id === mailDialog.rowId);
   const pair = comparisonRows.length === 2;
@@ -54,8 +60,8 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                     <div className="adm-person-name"><b>{row.participantName}</b><small>#{row.id} · {formatDifficultyLabel(row.difficulty)}</small></div>
                     <TipButton tip="Убрать из сравнения" className="cab-btn cab-square" onClick={() => setComparisonSelection((current) => current.filter((id) => id !== row.id))} data-testid={`adm-compare-remove-${row.id}`}><X /></TipButton>
                   </div>
-                  <div className="cab-row">{row.isLoading || measured(score) ? <b className="adm-score cab-n">{row.isLoading ? "…" : formatScoreValue(score)}</b> : <span className="adm-none">не измерялось</span>}<span className="cab-chip">{row.isLoading ? "Загрузка" : formatTechnicalStatus(row.technicalStatus)}</span></div>
-                  {measured(score) && bar(score)}
+                  <div className="cab-row">{row.isLoading || row.answersCount > 0 || score > 0 ? <b className="adm-score cab-n">{row.isLoading ? "…" : formatScoreValue(score)}</b> : none}<span className="cab-chip">{row.isLoading ? "Загрузка" : formatTechnicalStatus(row.technicalStatus)}</span></div>
+                  {(row.answersCount > 0 || score > 0) && bar(score)}
                   {row.isError && <p className="cab-note cab-note-bad" role="alert">Детали результата не загрузились.</p>}
                   <div className="adm-person-actions">
                     <button type="button" className="cab-btn" onClick={() => setMailDialog({ rowId: row.id, mode: "contact" })} data-testid={`adm-mail-contact-${row.id}`}><Mail />Письмо</button>
@@ -73,18 +79,19 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                 <thead><tr><th scope="col">Показатель</th>{names}{pair && <th scope="col">Разница</th>}</tr></thead>
                 <tbody>
                   {metrics.map((metric) => (
-                    <tr key={metric.label}><td>{metric.label}</td>{comparisonRows.map((row) => <td key={row.id} className="adm-wrap">{metric.render(row)}</td>)}{pair && <td />}</tr>
+                    <tr key={metric.label}><td>{metric.label}</td>{comparisonRows.map((row) => <td key={row.id} className="adm-wrap">{metric.label === "Общая оценка" && !row.isLoading && row.answersCount === 0 ? none : metric.render(row)}</td>)}{pair && <td />}</tr>
                   ))}
                   {competencies.map((competency: CompetencyDefinition) => {
                     const values = comparisonRows.map((row) => Number(row.competencyAverages[competency.id] || 0));
+                    const measuredHere = comparisonRows.map((row) => known(row, competency.id));
                     const best = Math.max(...values);
-                    const difference = pair && values[0] > 0 && values[1] > 0 ? values[0] - values[1] : null;
+                    const difference = pair && measuredHere[0] && measuredHere[1] ? values[0] - values[1] : null;
                     return (
                       <tr key={competency.id}>
                         <td>{competency.name}</td>
                         {comparisonRows.map((row, index) => (
                           <td key={row.id}>
-                            {!measured(values[index]) ? <span className="adm-none">{row.isLoading ? "…" : "не измерялось"}</span> : (
+                            {!measuredHere[index] ? <span className="adm-none">{row.isLoading ? "…" : "не измерялось"}</span> : (
                               <span className="adm-cell">
                                 <b className={`cab-n${values[index] === best ? " adm-best" : ""}`}>{formatScoreValue(values[index])}</b>
                                 {bar(values[index])}
@@ -120,7 +127,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
             <div className="adm-people">
               {insights.map((insight) => (
                 <article key={insight.rowId} className="cab-tile">
-                  <div className="adm-answer-head"><b>{insight.participantName}</b><b className="cab-n">{measured(insight.overallScore) ? formatScoreValue(insight.overallScore) : "—"}</b></div>
+                  <div className="adm-answer-head"><b>{insight.participantName}</b><b className="cab-n">{insight.overallScore > 0 || (comparisonRows.find((row) => row.id === insight.rowId)?.answersCount ?? 0) > 0 ? formatScoreValue(insight.overallScore) : "—"}</b></div>
                   <span>{insight.summary}</span>
                   {([["Сильные стороны", insight.strongCompetencies], ["Слабые зоны", insight.weakCompetencies]] as const).map(([title, items]) => (
                     <div key={title}>

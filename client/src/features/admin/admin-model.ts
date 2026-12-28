@@ -588,13 +588,15 @@ export function formatCompetencyHighlights(
   scores: Record<string, number>,
   competencies: CompetencyDefinition[],
   mode: "strong" | "growth",
+  known: (id: string) => boolean = (id) => Number(scores[id] || 0) > 0,
 ) {
   const rows = competencies
     .map((competency) => ({
+      id: competency.id,
       name: competency.name,
       value: Number(scores[competency.id] || 0),
     }))
-    .filter((item) => item.value > 0)
+    .filter((item) => known(item.id))
     .sort((left, right) => mode === "strong" ? right.value - left.value : left.value - right.value)
     .slice(0, 2);
 
@@ -605,14 +607,19 @@ export function getComparisonOverallScore(row: ComparisonResultRow) {
   return Number(row.report?.overallAvg ?? row.averageScore ?? 0);
 }
 
+/** Какие баллы считать измеренными. Прежний вид: только выше нуля. */
+export type KnownScore = (row: ComparisonResultRow, competencyId: string) => boolean;
+const hasScore: KnownScore = (row, id) => Number(row.competencyAverages[id] || 0) > 0;
+
 export function buildComparisonCompetencyInsights(
   row: ComparisonResultRow,
   rows: ComparisonResultRow[],
   competencies: CompetencyDefinition[],
+  known: KnownScore = hasScore,
 ) {
   return competencies
     .map((competency) => {
-      const values = rows.map((item) => Number(item.competencyAverages[competency.id] || 0)).filter((value) => value > 0);
+      const values = rows.filter((item) => known(item, competency.id)).map((item) => Number(item.competencyAverages[competency.id] || 0));
       const value = Number(row.competencyAverages[competency.id] || 0);
       const bestValue = values.length > 0 ? Math.max(...values) : 0;
       const groupAverage = values.length > 0
@@ -627,7 +634,7 @@ export function buildComparisonCompetencyInsights(
         isGroupBest: rows.length > 1 && value > 0 && value === bestValue,
       };
     })
-    .filter((item) => item.value > 0);
+    .filter((item) => known(row, item.id));
 }
 
 export function formatComparisonInsightItem(item: ComparisonCompetencyInsight) {
@@ -724,9 +731,9 @@ export function buildComparisonQuestions(risks: string[], weak: ComparisonCompet
   return questions.filter((item, index, array) => array.indexOf(item) === index).slice(0, 4);
 }
 
-export function buildComparisonInsights(rows: ComparisonResultRow[], competencies: CompetencyDefinition[]): ComparisonParticipantInsight[] {
+export function buildComparisonInsights(rows: ComparisonResultRow[], competencies: CompetencyDefinition[], known?: KnownScore): ComparisonParticipantInsight[] {
   return rows.map((row) => {
-    const points = buildComparisonCompetencyInsights(row, rows, competencies);
+    const points = buildComparisonCompetencyInsights(row, rows, competencies, known);
     const strongCompetencies = [...points].sort((left, right) => right.value - left.value).slice(0, 3);
     const weakCompetencies = [...points].sort((left, right) => left.value - right.value).slice(0, 3);
     const leaderNotes = strongCompetencies
@@ -786,6 +793,11 @@ export function buildSuggestionOptions(values: Array<string | null | undefined>)
     .filter(Boolean)
     .filter((value, index, array) => array.indexOf(value) === index)
     .sort((left, right) => left.localeCompare(right, "ru"));
+}
+
+/** Номер нового объекта: больше наибольшего занятого. «Количество + 1» после удаления из середины занят, и сохранение перезаписывало бы чужой. */
+export function nextNumber(items: Array<{ id: string }> | null | undefined) {
+  return (items || []).reduce((max, item) => Math.max(max, Number(/(\d+)$/.exec(item.id)?.[1] || 0)), 0) + 1;
 }
 
 export function createEmptyCase(order: number): SimCase {
@@ -912,6 +924,7 @@ export function buildComparisonMetricRows(
   comparisonRows: ComparisonResultRow[],
   competencies: CompetencyDefinition[],
   renderValue: (value: string, color: ReturnType<typeof getComparisonMetricColor>) => ReactNode,
+  known: KnownScore = hasScore,
 ): ComparisonMetricDefinition[] {
   const comparisonOverallScores = comparisonRows.map((row) => getComparisonOverallScore(row));
   const comparisonTotalScores = comparisonRows.map((row) => Number(row.totalScore || 0));
@@ -949,11 +962,11 @@ export function buildComparisonMetricRows(
     },
     {
       label: "Сильные компетенции",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "strong"),
+      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "strong", (id) => known(row, id)),
     },
     {
       label: "Зоны роста",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "growth"),
+      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "growth", (id) => known(row, id)),
     },
   ];
 }

@@ -12,6 +12,8 @@ const people = [
   ["Пробный Глеб", "completed", 1, { communication: 1 }],
   ["Пробная Дина", "completed", 3, { responsibility: 3 }],
   ["Пробный Ульян", "in_progress", 2, { communication: 2 }],
+  // Настоящий ноль: компетенция измерена и равна нулю. Начал раньше всех, чтобы не менять порядок выборки по умолчанию.
+  ["Пробный Ноль", "completed", 0, { communication: 0 }],
 ] as const;
 
 people.forEach(([participantName, technicalStatus, score, competencies], index) => {
@@ -19,8 +21,8 @@ people.forEach(([participantName, technicalStatus, score, competencies], index) 
     participantName,
     participantEmail: `proba${index}@example.test`,
     evaluatorName: "Оценщик",
-    startedAt: `2026-12-2${index + 1}T09:00:00.000Z`,
-    completedAt: technicalStatus === "completed" ? `2026-12-2${index + 1}T09:40:00.000Z` : null,
+    startedAt: `2026-12-2${score === 0 ? 0 : index + 1}T09:00:00.000Z`,
+    completedAt: technicalStatus === "completed" ? `2026-12-2${score === 0 ? 0 : index + 1}T09:40:00.000Z` : null,
     technicalStatus,
   });
   sessionStorage.addSessionAnswer({

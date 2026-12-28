@@ -45,6 +45,7 @@ import {
   createEmptyEmail,
   createEmptyMessenger,
   createEmptyVideo,
+  nextNumber,
 } from "../admin-model";
 import { useTrackedDraft } from "./useTrackedDraft";
 
@@ -63,6 +64,8 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   const [selectedResultId, setSelectedResultId] = useState<number | null>(null);
   const [selectedCaseCycleIndex, setSelectedCaseCycleIndex] = useState(0);
   const [caseEditorOpen, setCaseEditorOpen] = useState(false);
+  // Какой кейс был выбран до «Новый»: к нему возвращает отмена.
+  const caseBeforeNew = useRef<string | null>(null);
   // id кейса-исправления, для которого открыт разбор правок.
   const [correctionsCaseId, setCorrectionsCaseId] = useState<string | null>(null);
   // Вид мастера живёт здесь, а не внутри него: правая панель должна уметь открыть
@@ -521,6 +524,16 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     settingsBaseline.current = JSON.stringify(body);
   };
 
+  /** Кейс к этому моменту записан: сбой веса называется отдельно и не выдаётся за сбой сохранения. */
+  const saveWeightAfterCase = async (caseId: string) => {
+    const change = changedWeight(caseId);
+    try {
+      await saveCaseWeight(caseId);
+    } catch (err: any) {
+      setError(`Кейс сохранён, а вес кейса (${change?.next}%) не сохранился: ${err.message || "ошибка сервера"}. Нажмите «Сохранить» ещё раз.`);
+    }
+  };
+
   /** Конфигурация почты и живое соединение, без отправки письма. */
   const runMailDiagnostics = async () => {
     setMailDiag({ loading: true, result: null });
@@ -540,8 +553,8 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       if (tab === "cases" && caseDraft) {
         const response = await apiRequest("POST", "/api/admin/cases", caseDraft);
         caseState.markSaved(caseDraft);
-        await saveCaseWeight(caseDraft.id);
         const payload = await response.json();
+        await saveWeightAfterCase(caseDraft.id);
         setSelectedCaseId(payload.id);
         const issueCount = Array.isArray(payload.validationIssues) ? payload.validationIssues.length : 0;
         if (issueCount > 0) {
@@ -597,7 +610,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       const response = await apiRequest("POST", "/api/admin/cases", publishedDraft);
       const payload = await response.json();
       caseState.load(publishedDraft);
-      await saveCaseWeight(publishedDraft.id);
+      await saveWeightAfterCase(publishedDraft.id);
       setSelectedCaseId(payload.id);
       await invalidateRuntimeContent();
       // Публикация меняет isActive, но не qaStatus, поэтому серверный гейт её не блокирует —
@@ -775,7 +788,9 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   };
 
   const startCaseCreation = () => {
-    const draft = createEmptyCase((contentQuery.data?.cases?.length || 0) + 1);
+    const draft = createEmptyCase(nextNumber(contentQuery.data?.cases));
+    if (selectedCaseId !== "") caseBeforeNew.current = selectedCaseId;
+    if (keepUnsaved) { setError(""); setNotice(""); }
     caseState.start(draft);
     setSelectedCaseId("");
     setSelectedCaseCycleIndex(0);
@@ -787,12 +802,9 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   };
 
   const openSignalWizard = (mode: ChannelTab) => {
-    const nextOrder =
-      mode === "email"
-        ? (contentQuery.data?.emailCases?.length || 0) + 1
-        : mode === "messenger"
-          ? (contentQuery.data?.messengerCases?.length || 0) + 1
-          : (contentQuery.data?.videoCases?.length || 0) + 1;
+    const existing: Array<{ id: string }> =
+      (mode === "email" ? contentQuery.data?.emailCases : mode === "messenger" ? contentQuery.data?.messengerCases : contentQuery.data?.videoCases) || [];
+    const nextOrder = nextNumber(existing);
 
     const fallbackDraft =
       mode === "email"
@@ -807,7 +819,11 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
 
     setSignalWizardMode(mode);
     setSignalWizardStep(0);
-    setSignalWizardDraft(stored?.mode === mode ? stored.draft : fallbackDraft);
+    // Черновик из браузера мог получить номер, который с тех пор заняли: иначе он перезапишет чужой сигнал.
+    const kept = stored?.mode === mode ? stored.draft : null;
+    setSignalWizardDraft(kept
+      ? (existing.some((item) => item.id === kept.id) ? { ...kept, id: fallbackDraft.id } : kept)
+      : fallbackDraft);
     setSignalWizardOpen(true);
   };
 
@@ -818,7 +834,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
 
     if (signalWizardMode === "email") {
       const nextDraft = deepClone(signalWizardDraft as EmailCase);
-      nextDraft.id = nextDraft.id || `EMAIL-${String((contentQuery.data?.emailCases?.length || 0) + 1).padStart(2, "0")}`;
+      nextDraft.id = nextDraft.id || `EMAIL-${String(nextNumber(contentQuery.data?.emailCases)).padStart(2, "0")}`;
       try {
         const response = await apiRequest("POST", "/api/admin/email-cases", nextDraft);
         const payload = await response.json();
@@ -838,7 +854,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
 
     if (signalWizardMode === "messenger") {
       const nextDraft = deepClone(signalWizardDraft as MessengerCase);
-      nextDraft.id = nextDraft.id || `MSG-${String((contentQuery.data?.messengerCases?.length || 0) + 1).padStart(2, "0")}`;
+      nextDraft.id = nextDraft.id || `MSG-${String(nextNumber(contentQuery.data?.messengerCases)).padStart(2, "0")}`;
       try {
         const response = await apiRequest("POST", "/api/admin/messenger-cases", nextDraft);
         const payload = await response.json();
@@ -858,7 +874,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
 
     if (signalWizardMode === "video") {
       const nextDraft = deepClone(signalWizardDraft as VideoCase);
-      nextDraft.id = nextDraft.id || `VIDEO-${String((contentQuery.data?.videoCases?.length || 0) + 1).padStart(2, "0")}`;
+      nextDraft.id = nextDraft.id || `VIDEO-${String(nextNumber(contentQuery.data?.videoCases)).padStart(2, "0")}`;
       try {
         const response = await apiRequest("POST", "/api/admin/video-cases", nextDraft);
         const payload = await response.json();
@@ -1070,6 +1086,11 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   };
 
   const reorderCase = async (caseId: string, direction: -1 | 1) => {
+    // Черновик держит прежний sortOrder: сохранение после перестановки вернуло бы старый порядок.
+    if (keepUnsaved && (caseState.dirty || (caseDraft && changedWeight(caseDraft.id)))) {
+      setError("Сначала сохраните изменения, затем меняйте порядок кейсов.");
+      return;
+    }
     const cases = [...(contentQuery.data?.cases || [])] as SimCase[];
     const currentIndex = cases.findIndex((item) => item.id === caseId);
     const nextIndex = currentIndex + direction;
@@ -1121,12 +1142,17 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     }
   };
 
+  const discardCase = () => {
+    if (selectedCaseId === "") setSelectedCaseId(caseBeforeNew.current);
+    caseState.discard();
+  };
+
   const contentLoaded = !!contentQuery.data;
 
   return {
     caseWeightDirty: Boolean(caseDraft && changedWeight(caseDraft.id)),
     drafts: {
-      case: caseState,
+      case: { ...caseState, discard: discardCase },
       email: emailState,
       messenger: messengerState,
       video: videoState,

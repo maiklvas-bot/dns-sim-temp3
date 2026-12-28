@@ -4,11 +4,14 @@ import { ArrowLeft, Download, FileSpreadsheet, Trash2 } from "lucide-react";
 import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip } from "recharts";
 import { CabDialog } from "@/features/cabinet/CabDialog";
 import { MAX_COMPARISON_ITEMS, formatDateTimeLabel, formatScoreValue, formatTechnicalStatus } from "../admin-model";
-import { measured, sourceName } from "./words";
+import { factOf, measured, sourceName } from "./words";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 
 const comparable = (item: any) => item.technicalStatus === "completed" || item.technicalStatus === "interrupted";
 const statusTone = (status: string) => (status === "completed" ? "cab-ok" : status === "in_progress" ? "cab-warn" : "cab-bad");
+
+// В строке списка числа ответов нет: о них говорят записанные компетенции.
+const scored = (item: any) => Number(item.averageScore) > 0 || Object.keys(item.competencyAverages || {}).length > 0;
 
 function Status({ value }: { value: string }) {
   return <span className={`cab-chip ${statusTone(value)}`}>{formatTechnicalStatus(value)}</span>;
@@ -63,8 +66,8 @@ function List({ admin, onCompare, onOpen }: { admin: AdminWorkspaceApi; onCompar
                           <td><b>{item.participantName}</b></td>
                           <td>{formatDateTimeLabel(item.startedAt)}</td>
                           <td><Status value={item.technicalStatus} /></td>
-                          <td>{measured(item.averageScore) ? <b className="cab-n">{item.totalScore}</b> : "—"}</td>
-                          <td className="cab-n">{measured(item.averageScore) ? formatScoreValue(item.averageScore) : "—"}</td>
+                          <td>{scored(item) ? <b className="cab-n">{item.totalScore}</b> : "—"}</td>
+                          <td className="cab-n">{scored(item) ? formatScoreValue(item.averageScore) : "—"}</td>
                           <td className="cab-mute cab-n">#{id}</td>
                           <td className="adm-end"><button type="button" className="cab-btn" onClick={() => onOpen(item.id)} data-testid={`adm-result-open-${id}`}>Открыть</button></td>
                         </tr>
@@ -91,9 +94,9 @@ function AxisLabel({ x, y, textAnchor, payload }: any) {
 }
 
 /** Ожидание и результат только по измеренным компетенциям: пропуск не рисуется нулём. */
-function Profile({ data, participant }: { data: Array<{ competency: string; target: number; fact: number }>; participant?: string }) {
-  const known = data.filter((row) => measured(row.fact));
-  const rest = data.filter((row) => !measured(row.fact));
+function Profile({ data, participant }: { data: Array<{ competency: string; target: number; fact: number | null }>; participant?: string }) {
+  const known = data.filter((row): row is { competency: string; target: number; fact: number } => row.fact !== null);
+  const rest = data.filter((row) => row.fact === null);
   return (
     <section className="cab-pn" data-testid="adm-result-profile">
       <h2>Компетенции: ожидание и результат</h2>
@@ -133,6 +136,12 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
   const [asking, setAsking] = useState(false);
   const data = resultDetailQuery.data as any;
   const session = data?.session;
+  const answers = data?.answers?.length || 0;
+  const competencies = admin.competencies as Array<{ id: string }>;
+  const profile = (radarChartData as Array<{ competency: string; target: number; fact: number }>).map((row, index) => ({
+    ...row,
+    fact: row.fact > 0 ? row.fact : factOf(data?.result?.competencyAverages, competencies[index]?.id, answers),
+  }));
 
   return (
     <>
@@ -148,7 +157,7 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
       {!data ? <p className="cab-mute">{resultDetailQuery.isError ? "Детали результата не загрузились." : "Загрузка деталей результата…"}</p> : (
         <>
           <div className="cab-equal cab-col3">
-            {([["Начало", formatDateTimeLabel(session.startedAt)], ["Завершение", formatDateTimeLabel(session.completedAt)], ["Баллы и средний", measured(data.result?.averageScore) ? `${data.result.totalScore} / ${data.result.averageScore}` : "не измерялось"]] as const).map(([label, value]) => (
+            {([["Начало", formatDateTimeLabel(session.startedAt)], ["Завершение", formatDateTimeLabel(session.completedAt)], ["Баллы и средний", data.result && (answers > 0 || Number(data.result.averageScore) > 0) ? `${data.result.totalScore} / ${data.result.averageScore}` : "не измерялось"]] as const).map(([label, value]) => (
               <div key={label} className="cab-tile"><small>{label}</small><b className="cab-n">{value}</b></div>
             ))}
           </div>
@@ -177,7 +186,7 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
                 ))}
               </div>
             </section>
-            <Profile data={radarChartData} participant={selectedResultSummary?.participantName} />
+            <Profile data={profile} participant={selectedResultSummary?.participantName} />
           </div>
         </>
       )}

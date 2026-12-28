@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { FloatingCard } from "@/components/floating-card";
+import { createPortal } from "react-dom";
 import { HelpCircle } from "lucide-react";
+import { useCaseFloat } from "../words-context";
 
 export interface HelpTopic {
   /** Заголовок окна — вопрос автора, а не название поля. */
@@ -22,6 +24,7 @@ export interface HelpTopic {
 export function MasterHelp({ topic }: { topic: HelpTopic }) {
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
 
+  const floatClass = useCaseFloat();
   return (
     <span className="dns-master-help inline-flex">
       <button
@@ -45,8 +48,9 @@ export function MasterHelp({ topic }: { topic: HelpTopic }) {
       {anchor && (
         <>
           {/* Клик мимо закрывает окно — иначе подсказки копятся на экране. */}
-          <span className="fixed inset-0 z-[70]" onClick={() => setAnchor(null)} aria-hidden="true" />
-          <FloatingCard anchor={anchor} width={396} className="text-left">
+          {/* Порталом: у стеклянной панели fixed считается от неё, а не от окна. */}
+          {createPortal(<span className="fixed inset-0 z-[70]" onClick={() => setAnchor(null)} aria-hidden="true" />, document.body)}
+          <FloatingCard anchor={anchor} width={396} className={`text-left ${floatClass}`}>
             <span className="block text-[13px] font-semibold text-white">{topic.title}</span>
             <span className="mt-1.5 block text-[12.5px] leading-relaxed text-[#b8c7df]">{topic.what}</span>
 

@@ -4,6 +4,7 @@ import type { SimCase } from "@shared/simulation-content";
 import { validateCase } from "@shared/case-validation";
 import { buildRoadmapLayout, type NodeState, type RoadmapNode } from "./case-roadmap-layout";
 import type { MasterStepId } from "./case-master-support";
+import { useCaseFloat } from "../words-context";
 
 /**
  * Дерево кейса — мастер целиком: карточка, пять этапов, подблоки каждого этапа
@@ -58,6 +59,7 @@ export function CaseRoadmap({
   /** Без него схема вписывается в панель; с ним рисуется в этом масштабе и прокручивается. */
   scale?: number;
 }) {
+  const floatClass = useCaseFloat();
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [hovered, setHovered] = useState<{ node: RoadmapNode; x: number; y: number } | null>(null);
 
@@ -181,7 +183,7 @@ export function CaseRoadmap({
         </svg>
 
         {hovered && (
-          <FloatingCard anchor={{ x: hovered.x, y: hovered.y }}>
+          <FloatingCard anchor={{ x: hovered.x, y: hovered.y }} className={floatClass}>
             <div className="text-[12px] font-bold text-white">{hovered.node.title}</div>
             <div className="mt-1 text-[12px] leading-relaxed text-[#b8c7df]">{hovered.node.hint}</div>
             {hovered.node.hasChildren && (
