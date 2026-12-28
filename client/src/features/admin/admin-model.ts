@@ -800,7 +800,12 @@ export function nextNumber(items: Array<{ id: string }> | null | undefined) {
   return (items || []).reduce((max, item) => Math.max(max, Number(/(\d+)$/.exec(item.id)?.[1] || 0)), 0) + 1;
 }
 
-export function createEmptyCase(order: number): SimCase {
+/** Место нового объекта в списке — после всех. С номером в коде не совпадает: порядок меняют отдельно. */
+export function nextOrder(items: Array<{ sortOrder?: number | null }> | null | undefined) {
+  return (items || []).reduce((max, item) => Math.max(max, Number(item.sortOrder || 0)), 0) + 1;
+}
+
+export function createEmptyCase(order: number, sortOrder = order): SimCase {
   return {
     id: `CASE-${String(order).padStart(2, "0")}`,
     title: "",
@@ -834,12 +839,12 @@ export function createEmptyCase(order: number): SimCase {
     audioAssetId: null,
     audioUrl: null,
     timing: { minIntervalSeconds: null, maxIntervalSeconds: null, decisionDeadlineSeconds: 180, reminderIntervalSeconds: 180 },
-    sortOrder: order,
+    sortOrder,
     isActive: true,
   };
 }
 
-export function createEmptyEmail(order: number): EmailCase {
+export function createEmptyEmail(order: number, sortOrder = order): EmailCase {
   return {
     id: `EMAIL-${String(order).padStart(2, "0")}`,
     subject: "",
@@ -856,12 +861,12 @@ export function createEmptyEmail(order: number): EmailCase {
     audioAssetId: null,
     audioUrl: null,
     timing: { arrivalMinute: order * 10, decisionDeadlineSeconds: 300, reminderIntervalSeconds: 180 },
-    sortOrder: order,
+    sortOrder,
     isActive: true,
   };
 }
 
-export function createEmptyMessenger(order: number): MessengerCase {
+export function createEmptyMessenger(order: number, sortOrder = order): MessengerCase {
   return {
     id: `MSG-${String(order).padStart(2, "0")}`,
     chatId: "",
@@ -878,12 +883,12 @@ export function createEmptyMessenger(order: number): MessengerCase {
     audioAssetId: null,
     audioUrl: null,
     timing: { arrivalMinute: order * 10, decisionDeadlineSeconds: 180, reminderIntervalSeconds: 5 },
-    sortOrder: order,
+    sortOrder,
     isActive: true,
   };
 }
 
-export function createEmptyVideo(order: number): VideoCase {
+export function createEmptyVideo(order: number, sortOrder = order): VideoCase {
   return {
     id: `VIDEO-${String(order).padStart(2, "0")}`,
     title: "",
@@ -902,12 +907,12 @@ export function createEmptyVideo(order: number): VideoCase {
     audioAssetId: null,
     audioUrl: null,
     timing: { arrivalMinute: order * 10, decisionDeadlineSeconds: 240, reminderIntervalSeconds: 180 },
-    sortOrder: order,
+    sortOrder,
     isActive: true,
   };
 }
 
-export function createEmptyChat(order: number): ChatInfo {
+export function createEmptyChat(order: number, sortOrder = order): ChatInfo {
   return {
     id: `CHAT-${String(order).padStart(2, "0")}`,
     name: "",
@@ -916,7 +921,7 @@ export function createEmptyChat(order: number): ChatInfo {
     role: "",
     icon: "",
     members: [],
-    sortOrder: order,
+    sortOrder,
   };
 }
 

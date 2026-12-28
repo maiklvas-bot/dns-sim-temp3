@@ -4,7 +4,7 @@ import { MessageSquare, Pause, Play, Plus, Trash2 } from "lucide-react";
 import type { CompetencyDefinition, EmailCase, MessengerCase, VideoCase } from "@shared/simulation-content";
 import { CabDialog, Segmented } from "@/features/cabinet/CabDialog";
 import { StructuredOptionsEditor } from "../cases/CaseEditors";
-import { createEmptyChat, getChannelEntityDescription, getChannelEntityTitle, nextNumber } from "../admin-model";
+import { createEmptyChat, getChannelEntityDescription, getChannelEntityTitle, nextNumber, nextOrder } from "../admin-model";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 import ConfirmDialog from "./ConfirmDialog";
 import FileButton from "./FileButton";
@@ -217,7 +217,7 @@ function Chats({ admin, onClose }: { admin: AdminWorkspaceApi; onClose: () => vo
               guard(() => { drafts.chat.discard(); setSelectedChatId(chat.id); })();
             }}>{chat.name || chat.id}</button>
         ))}
-        <button type="button" className="cab-btn" onClick={guard(() => drafts.chat.start(createEmptyChat(nextNumber(chats))))} data-testid="adm-chat-new"><Plus />Новый чат</button>
+        <button type="button" className="cab-btn" onClick={guard(() => drafts.chat.start(createEmptyChat(nextNumber(chats), nextOrder(chats))))} data-testid="adm-chat-new"><Plus />Новый чат</button>
       </div>
       {chatDraft && (
         <>

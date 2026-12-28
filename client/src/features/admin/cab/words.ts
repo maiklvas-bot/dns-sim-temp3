@@ -7,6 +7,7 @@ export const sourceName = (value: string) => SOURCE_NAMES[value] || value;
 export const stagesText = (value: string) =>
   value
     .replace(/([Цц])икл(ами|ах|ов|ом|ам|ы|а|у|е)?(?![а-яё])/g, (_, first, end = "") => `${first === "Ц" ? "Э" : "э"}тап${end}`)
+    .replace(/Профиль НАДО/g, "Ожидаемый профиль")
     .replace(/Плей/g, "Слушать")
     .replace(/([Сс])тудент(ами|ах|ов|ом|ам|ы|а|у|е)?(?![а-яё])/g, (_, first, end = "") => `${first === "С" ? "У" : "у"}частник${end}`);
 

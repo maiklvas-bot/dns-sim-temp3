@@ -1,5 +1,5 @@
 /** Главная: что проверить до запуска и профиль компетенций «надо и факт». */
-import { stagesText } from "./words";
+import { factOf as savedFact, stagesText } from "./words";
 import { useState } from "react";
 import { Check, ChevronRight, Plus, TriangleAlert, XCircle } from "lucide-react";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
@@ -13,8 +13,15 @@ const score = (value: number) => value.toFixed(1).replace(".", ",");
 export default function AdminHome({ admin, onOpen }: { admin: AdminWorkspaceApi; onOpen: (tab: AdminTabKey) => void }) {
   const { overviewMetrics: m, overviewReadinessItems, radarChartData, resultDetailQuery } = admin;
   const [all, setAll] = useState(false);
+  // Настоящий ноль различается по записи в итогах, а не по «больше нуля».
+  const saved = resultDetailQuery.data?.result?.competencyAverages;
+  const answers = resultDetailQuery.data?.answers?.length || 0;
+  const profile = radarChartData.map((row, index) => ({
+    ...row,
+    fact: row.fact > 0 ? row.fact : savedFact(saved, (admin.competencies as Array<{ id: string }>)[index]?.id, answers),
+  }));
   const factOf: string | null = resultDetailQuery.data?.session?.participantName ?? null;
-  const rows = all ? radarChartData : radarChartData.slice(0, SHORT);
+  const rows = all ? profile : profile.slice(0, SHORT);
   const numbers = [
     [String(m.total), m.noCycles > 0 ? `кейсов, без этапов: ${m.noCycles}` : "кейсов, все с этапами"],
     [String(m.channelSignals), "событий в каналах"],
@@ -62,10 +69,10 @@ export default function AdminHome({ admin, onOpen }: { admin: AdminWorkspaceApi;
             <div key={row.competency} className="adm-comp">
               <span>{row.competency}</span>
               <span className="cab-ln">
-                {factOf && <i style={{ width: `${Math.min(100, row.fact * 20)}%` }} />}
+                {factOf && row.fact !== null && <i style={{ width: `${Math.min(100, row.fact * 20)}%` }} />}
                 {row.target > 0 && <u style={{ left: `${Math.min(99, row.target * 20)}%` }} />}
               </span>
-              {factOf && row.fact > 0 ? <b className="cab-n">{score(row.fact)}</b> : <small className="adm-none">{factOf ? "не измерялось" : "—"}</small>}
+              {factOf && row.fact !== null ? <b className="cab-n">{score(row.fact)}</b> : <small className="adm-none">{factOf ? "не измерялось" : "—"}</small>}
             </div>
           ))}
           {radarChartData.length > SHORT && (

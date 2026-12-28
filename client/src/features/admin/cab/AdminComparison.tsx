@@ -13,6 +13,7 @@ import {
   formatDifficultyLabel,
   formatScoreValue,
   formatTechnicalStatus,
+  getComparisonOverallScore,
   getParticipantInitials,
   type KnownScore,
 } from "../admin-model";
@@ -23,6 +24,9 @@ import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 const known: KnownScore = (row, id) => Number(row.competencyAverages[id] || 0) > 0
   || factOf(row.detail?.result?.competencyAverages, id, row.answersCount) !== null;
 const none = <span className="adm-none">не измерялось</span>;
+// Есть что показать как оценку. Детали не загрузились — это не «не измерялось».
+const rated = (row: { answersCount: number; isError: boolean }, score: number) => score > 0 || (!row.isError && row.answersCount > 0);
+const absent = (row: { isError: boolean }) => (row.isError ? <span className="adm-none">—</span> : none);
 
 const bar = (value: number) => (
   <span className="cab-ln"><i style={{ width: `${Math.max(0, Math.min(value, 5)) * 20}%` }} /></span>
@@ -60,8 +64,8 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                     <div className="adm-person-name"><b>{row.participantName}</b><small>#{row.id} · {formatDifficultyLabel(row.difficulty)}</small></div>
                     <TipButton tip="Убрать из сравнения" className="cab-btn cab-square" onClick={() => setComparisonSelection((current) => current.filter((id) => id !== row.id))} data-testid={`adm-compare-remove-${row.id}`}><X /></TipButton>
                   </div>
-                  <div className="cab-row">{row.isLoading || row.answersCount > 0 || score > 0 ? <b className="adm-score cab-n">{row.isLoading ? "…" : formatScoreValue(score)}</b> : none}<span className="cab-chip">{row.isLoading ? "Загрузка" : formatTechnicalStatus(row.technicalStatus)}</span></div>
-                  {(row.answersCount > 0 || score > 0) && bar(score)}
+                  <div className="cab-row">{row.isLoading || rated(row, score) ? <b className="adm-score cab-n">{row.isLoading ? "…" : formatScoreValue(score)}</b> : absent(row)}<span className="cab-chip">{row.isLoading ? "Загрузка" : formatTechnicalStatus(row.technicalStatus)}</span></div>
+                  {rated(row, score) && bar(score)}
                   {row.isError && <p className="cab-note cab-note-bad" role="alert">Детали результата не загрузились.</p>}
                   <div className="adm-person-actions">
                     <button type="button" className="cab-btn" onClick={() => setMailDialog({ rowId: row.id, mode: "contact" })} data-testid={`adm-mail-contact-${row.id}`}><Mail />Письмо</button>
@@ -79,7 +83,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                 <thead><tr><th scope="col">Показатель</th>{names}{pair && <th scope="col">Разница</th>}</tr></thead>
                 <tbody>
                   {metrics.map((metric) => (
-                    <tr key={metric.label}><td>{metric.label}</td>{comparisonRows.map((row) => <td key={row.id} className="adm-wrap">{metric.label === "Общая оценка" && !row.isLoading && row.answersCount === 0 ? none : metric.render(row)}</td>)}{pair && <td />}</tr>
+                    <tr key={metric.label}><td>{metric.label}</td>{comparisonRows.map((row) => <td key={row.id} className="adm-wrap">{metric.label === "Общая оценка" && !row.isLoading && !rated(row, getComparisonOverallScore(row)) ? absent(row) : metric.render(row)}</td>)}{pair && <td />}</tr>
                   ))}
                   {competencies.map((competency: CompetencyDefinition) => {
                     const values = comparisonRows.map((row) => Number(row.competencyAverages[competency.id] || 0));
@@ -91,7 +95,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                         <td>{competency.name}</td>
                         {comparisonRows.map((row, index) => (
                           <td key={row.id}>
-                            {!measuredHere[index] ? <span className="adm-none">{row.isLoading ? "…" : "не измерялось"}</span> : (
+                            {!measuredHere[index] ? <span className="adm-none">{row.isLoading ? "…" : row.isError ? "—" : "не измерялось"}</span> : (
                               <span className="adm-cell">
                                 <b className={`cab-n${values[index] === best ? " adm-best" : ""}`}>{formatScoreValue(values[index])}</b>
                                 {bar(values[index])}

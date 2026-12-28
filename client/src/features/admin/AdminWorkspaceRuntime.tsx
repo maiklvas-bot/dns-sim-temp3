@@ -106,6 +106,7 @@ import {
   getParticipantInitials,
   createEmptyChat,
   nextNumber,
+  nextOrder,
   COMPARISON_CHARACTERISTICS,
   buildComparisonMetricRows,
 } from "./admin-model";
@@ -829,7 +830,7 @@ export default function AdminPage() {
                 <div className="rounded-xl border border-[#2a3a4e] bg-[#1e2a3acc] p-4">
                   <div className="flex items-center justify-between mb-3">
                     <div className="text-sm font-semibold text-white">Чаты мессенджера</div>
-                    <Button size="sm" onClick={() => setChatDraft(createEmptyChat(nextNumber(contentQuery.data.messengerChats)))}>Новый чат</Button>
+                    <Button size="sm" onClick={() => setChatDraft(createEmptyChat(nextNumber(contentQuery.data.messengerChats), nextOrder(contentQuery.data.messengerChats)))}>Новый чат</Button>
                   </div>
                   <div className="dns-mobile-stack dns-admin-chat-grid grid gap-4">
                     <div className="dns-admin-side-list space-y-2 max-h-[240px] overflow-y-auto">

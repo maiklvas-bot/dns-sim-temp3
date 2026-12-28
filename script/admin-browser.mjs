@@ -643,10 +643,18 @@ async function assertActiveTab(area, where) {
 /** Кнопки набора стоят в одну строку, кегль не меньше 12 px, текст не обрезан. */
 async function assertOneRow(buttons, where) {
   const boxes = await buttons.evaluateAll((list) => list.map((node) => ({
+    off: (() => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
+      return Math.abs(text.left + text.width / 2 - box.left - box.width / 2);
+    })(),
     top: Math.round(node.getBoundingClientRect().top), size: parseFloat(getComputedStyle(node).fontSize), cut: node.scrollWidth > node.clientWidth + 1,
   })));
   assert.equal(new Set(boxes.map((box) => box.top)).size, 1, `вкладки перенеслись (${where})`);
   assert.ok(boxes.every((box) => box.size >= 12 && !box.cut), `вкладки мелки или обрезаны (${where})`);
+  assert.ok(boxes.every((box) => box.off <= 2), `подписи вкладок не по центру (${where})`);
 }
 
 /** Строки дерева целиком внутри панели, подпись не выезжает из своей строки. */
@@ -680,6 +688,8 @@ async function caseHelp(admin, tag) {
   await guide.getByText("Зачем вообще размечать компетенции").waitFor();
   await assertStyled(guide, "справка о компетенциях");
   await assertCentered(page);
+  const frame = await guide.boundingBox();
+  assert.ok(frame.y >= 16 && frame.y + frame.height <= page.viewportSize().height - 16, `справка прижата к краю: ${Math.round(frame.y)}…${Math.round(frame.y + frame.height)}`);
   await shot(page, `cases-guide-${tag}`);
   await page.keyboard.press("Escape");
   await guide.waitFor({ state: "detached" });
@@ -698,6 +708,9 @@ async function caseHelp(admin, tag) {
 
 /** Escape и ожидание, пока окно уйдёт: затухающая подложка перехватывает следующий клик. */
 async function closeDialog(page) {
+  // Escape в момент появления окна Radix пропускает: ждём фокус внутри и ещё два кадра.
+  await page.waitForFunction(() => [...document.querySelectorAll("[role=dialog]")].some((node) => node.contains(document.activeElement)));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.keyboard.press("Escape");
   await page.locator("[role=dialog]").first().waitFor({ state: "detached" });
 }
@@ -1000,6 +1013,37 @@ const blockerCases = {
     assert.match(await cell(/^Зоны роста$/).innerText(), /Коммуникация/);
     assert.match(await article.locator("ul").nth(1).innerText(), /Коммуникация: 0\.0/, "ноль не попал в слабые зоны");
   },
+  async "5б ноль на главной и слова"(admin) {
+    const { page } = admin;
+    await open(page, "results");
+    await page.locator("[data-testid=adm-results] tbody tr").filter({ hasText: "Пробный Ноль" }).getByRole("button", { name: "Открыть" }).click();
+    await page.getByTestId("adm-result-answers").waitFor();
+    await open(page, "dashboard");
+    await page.getByTestId("adm-profile").getByText("Пробный Ноль").waitFor();
+    const row = page.locator("[data-testid=adm-profile] .adm-comp").filter({ has: page.locator("span:first-child", { hasText: /^Коммуникация$/ }) });
+    assert.match(await row.innerText(), /0,0/, "измеренный ноль на главной");
+    const main = await page.locator(".cab-main").innerText();
+    assert.match(main, /Ожидаемый профиль рассчитывается/);
+    assert.doesNotMatch(main, /НАДО/);
+  },
+  async "5в ошибка деталей в сравнении"(admin) {
+    const { page } = admin;
+    await open(page, "results");
+    const rows = page.locator("[data-testid=adm-results] tbody tr");
+    await rows.first().waitFor();
+    const id = (await rows.filter({ hasText: "Пробный Алексей" }).locator("[data-testid^=adm-result-open-]").getAttribute("data-testid")).split("-").at(-1);
+    await page.route(`**/api/staff/results/${id}`, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    for (const box of await rows.locator("input[type=checkbox]:checked").all()) await box.uncheck();
+    for (const name of ["Пробный Алексей", "Пробная Карина"]) await rows.filter({ hasText: name }).locator("input[type=checkbox]").check();
+    await page.getByTestId("adm-results-compare").click();
+    const card = page.locator(".adm-person").filter({ hasText: "Пробный Алексей" });
+    await card.getByRole("alert").waitFor();
+    assert.doesNotMatch(await card.innerText(), /не измерялось/, "ошибка загрузки названа «не измерялось»");
+    const table = page.getByTestId("adm-compare-table");
+    const column = (await table.locator("thead th").allInnerTexts()).findIndex((text) => /Алексей/.test(text));
+    const overall = table.locator("tbody tr").filter({ has: page.locator("td:first-child", { hasText: /^Общая оценка$/ }) }).locator("td").nth(column);
+    assert.equal((await overall.innerText()).trim(), "4.0");
+  },
   async "6 сообщение о сохранении не переезжает"(admin) {
     const { page } = admin;
     const note = page.locator(".cab-main > .cab-note[role=status]");
@@ -1074,7 +1118,8 @@ const blockerCases = {
     await wizard.locator("input").first().fill("Новое после удаления");
     await wizard.getByRole("button", { name: "Далее" }).click();
     await wizard.getByRole("button", { name: "Далее" }).click();
-    await save(admin, wizard.getByRole("button", { name: "Создать и сохранить" }), "/api/admin/email-cases");
+    const orders = (await (await page.request.get(`${admin.base}/api/staff/content`)).json()).emailCases.map((item) => item.sortOrder);
+    assert.equal((await save(admin, wizard.getByRole("button", { name: "Создать и сохранить" }), "/api/admin/email-cases")).sortOrder, Math.max(...orders) + 1, "порядок нового письма");
     await wizard.waitFor({ state: "detached" });
     await page.waitForTimeout(800);
     const after = (await signals.allInnerTexts()).join("\n");
@@ -1090,8 +1135,9 @@ const blockerCases = {
     await caseTiles(page).first().waitFor();
     await page.waitForTimeout(800);
     const kept = await before();
+    const orders = (await (await page.request.get(`${admin.base}/api/staff/content`)).json()).cases.map((item) => item.sortOrder);
     await newCaseDraft(page, "Новый после удаления");
-    await save(admin, page.getByTestId("adm-case-save"), "/api/admin/cases");
+    assert.equal((await save(admin, page.getByTestId("adm-case-save"), "/api/admin/cases")).sortOrder, Math.max(...orders) + 1, "порядок нового кейса");
     await page.waitForTimeout(800);
     const after = await before();
     for (const item of kept) assert.ok(after.includes(item), `кейс перезаписан: ${item}`);
@@ -1116,8 +1162,11 @@ const blockerCases = {
     await dialog.getByTestId("adm-chat-yes").click();
     await dialog.getByRole("button", { name: "Чат А", exact: true }).waitFor({ state: "detached" });
     const count = (await chats()).length;
+    const top = Math.max(...(await chats()).map((item) => item.sortOrder));
     await create("Чат В");
     const names = (await chats()).map((item) => item.name);
+    assert.equal(names.at(-1), "Чат В", "новый чат не последний");
+    assert.equal((await chats()).at(-1).sortOrder, top + 1, "порядок нового чата");
     assert.ok(names.includes("Чат Б") && names.includes("Чат В"), `чат перезаписан: ${names}`);
     assert.equal(names.length, count + 1);
   },

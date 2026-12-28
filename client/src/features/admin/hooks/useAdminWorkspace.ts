@@ -46,6 +46,7 @@ import {
   createEmptyMessenger,
   createEmptyVideo,
   nextNumber,
+  nextOrder,
 } from "../admin-model";
 import { useTrackedDraft } from "./useTrackedDraft";
 
@@ -788,7 +789,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   };
 
   const startCaseCreation = () => {
-    const draft = createEmptyCase(nextNumber(contentQuery.data?.cases));
+    const draft = createEmptyCase(nextNumber(contentQuery.data?.cases), nextOrder(contentQuery.data?.cases));
     if (selectedCaseId !== "") caseBeforeNew.current = selectedCaseId;
     if (keepUnsaved) { setError(""); setNotice(""); }
     caseState.start(draft);
@@ -802,16 +803,17 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   };
 
   const openSignalWizard = (mode: ChannelTab) => {
-    const existing: Array<{ id: string }> =
+    const existing: Array<{ id: string; sortOrder?: number }> =
       (mode === "email" ? contentQuery.data?.emailCases : mode === "messenger" ? contentQuery.data?.messengerCases : contentQuery.data?.videoCases) || [];
-    const nextOrder = nextNumber(existing);
+    const number = nextNumber(existing);
+    const sortOrder = nextOrder(existing);
 
     const fallbackDraft =
       mode === "email"
-        ? createEmptyEmail(nextOrder)
+        ? createEmptyEmail(number, sortOrder)
         : mode === "messenger"
-          ? createEmptyMessenger(nextOrder)
-          : createEmptyVideo(nextOrder);
+          ? createEmptyMessenger(number, sortOrder)
+          : createEmptyVideo(number, sortOrder);
     const stored = readDraftFromStorage<{ mode: ChannelTab; draft: EmailCase | MessengerCase | VideoCase } | null>(
       DRAFT_STORAGE_KEYS.signalWizard,
       null,
@@ -822,7 +824,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     // Черновик из браузера мог получить номер, который с тех пор заняли: иначе он перезапишет чужой сигнал.
     const kept = stored?.mode === mode ? stored.draft : null;
     setSignalWizardDraft(kept
-      ? (existing.some((item) => item.id === kept.id) ? { ...kept, id: fallbackDraft.id } : kept)
+      ? (existing.some((item) => item.id === kept.id) ? { ...kept, id: fallbackDraft.id, sortOrder } : kept)
       : fallbackDraft);
     setSignalWizardOpen(true);
   };
