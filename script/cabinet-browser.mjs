@@ -27,13 +27,15 @@ const freePort = () => new Promise((resolve, reject) => {
   });
 });
 
+const adminPassword = "CabinetAcceptanceAdmin!123";
+
 async function startServer(storeScene) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "dns-cab-"));
   const env = {
     ...process.env,
     SQLITE_PATH: path.join(dir, "cab.db"),
     SESSION_SECRET: "cabinet-acceptance-session-secret-000000000",
-    ADMIN_PASSWORD: "CabinetAcceptanceAdmin!123",
+    ADMIN_PASSWORD: adminPassword,
     EVALUATOR_PASSWORD: password,
     HOST: "127.0.0.1",
     PORT: String(await freePort()),
@@ -56,8 +58,17 @@ async function startServer(storeScene) {
   await new Promise((resolve) => { first.once("exit", resolve); first.kill("SIGTERM"); });
   const seeded = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "script/seed-simulation-content.ts", "script/bootstrap-content.json"], { env, encoding: "utf8" });
   assert.equal(seeded.status, 0, seeded.stderr);
-  const child = await boot();
-  return { base, stop: () => { child.kill("SIGTERM"); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } };
+  let child = await boot();
+  return {
+    base,
+    // Смены в памяти сервера не переживают перезапуск без файла live-сессий, отчёты в базе остаются.
+    async restartWithoutLive() {
+      await new Promise((resolve) => { child.once("exit", resolve); child.kill("SIGTERM"); });
+      rmSync(path.join(dir, "live-sessions.json"), { force: true });
+      child = await boot();
+    },
+    stop: () => { child.kill("SIGTERM"); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); },
+  };
 }
 
 /** Страница копит ошибки консоли и нарушения CSP; ожидаемые отказы сервера перечисляет сценарий. */
@@ -613,7 +624,7 @@ async function zrdOld(page) {
   await page.getByTestId("input-participant-name").fill("Игрок Матча");
   await page.getByRole("button", { name: /^ЗРД/ }).click();
   await page.getByTestId("button-start").click();
-  await page.getByRole("dialog").getByRole("button", { name: /Покорение|./ }).nth(2).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Антикризисный год/ }).click();
   await setupMatch(page);
   await page.getByRole("button", { name: "Создать матч" }).click();
   await page.getByText("Коды входа участников").waitFor();
@@ -622,7 +633,7 @@ async function zrdOld(page) {
 async function zrdNew(page) {
   await page.getByTestId("input-participant-name").fill("Игрок Матча");
   await page.getByRole("button", { name: /^ЗРД/ }).click();
-  await page.locator("[data-testid^=zrd-scenario-]").nth(1).click();
+  await page.locator("[data-testid^=zrd-scenario-]", { hasText: "Антикризисный год" }).click();
   await setupMatch(page);
   await page.getByTestId("zrd-create").click();
   await page.getByTestId("zrd-match").waitFor();
@@ -642,10 +653,87 @@ async function samePayload(browser, base) {
     await newSteps(newView.page);
     assert.ok(oldBodies.length > 0, `${label}: запроса нет`);
     assert.deepEqual(newBodies, oldBodies, `${label}: тело запроса отличается от старого вида`);
+    // Одного совпадения мало: оба вида могли бы одинаково потерять настройку.
+    if (endpoint === "/api/live-sessions") {
+      const content = await (await newView.context.request.get(`${base}/api/simulation-content`)).json();
+      const ids = content.cases.map((item) => item.id);
+      assert.equal(newBodies.length, 3, "участников три — запросов три");
+      const [first, second, third] = newBodies;
+      for (const [body, name] of [[first, "Первый У. У."], [second, "Второй У. У."]]) {
+        assert.equal(body.participantName, name);
+        assert.deepEqual([body.difficulty, body.manualSelection, body.isTestMode, body.speedMultiplier, body.debriefMode], ["hard", true, true, 2, "solo"], name);
+        assert.deepEqual([body.initialMetrics.avgCheck, body.initialMetrics.nps, body.enabledChannels.video], [4100, 4.5, false], name);
+        assert.deepEqual([...body.selectedCaseIds].sort(), ids.slice(1).sort(), `${name}: снят первый кейс`);
+      }
+      assert.deepEqual([third.participantName, third.difficulty, third.manualSelection, third.isTestMode, third.speedMultiplier, third.debriefMode, third.enabledChannels.video],
+        ["Третий У. У.", "easy", false, false, 1, "joint", false]);
+    } else {
+      assert.equal(newBodies.length, 1, "матч создаётся одним запросом");
+      const [match] = newBodies;
+      assert.deepEqual([match.scenario, match.difficulty, match.winMode, match.swanFrequency, match.missionMode, match.seats.map((seat) => seat.controller)],
+        ["crisis", 5, "race", "storm", "manual", ["human", "off", "ai", "ai"]]);
+    }
     assert.deepEqual([...oldView.errors, ...newView.errors], [], `запуск: ${label}`);
     await oldView.context.close();
     await newView.context.close();
   }
+}
+
+/** Сбой на втором участнике: выданные коды не теряются, повтор не создаёт их заново. */
+async function partialLaunch(browser, base) {
+  const staff = await staffPage(browser, base, { width: 1920, height: 950 });
+  const { page, errors, expected } = staff;
+  const names = ["Сбой Первый", "Сбой Второй", "Сбой Третий"];
+  await page.getByTestId("input-assessor-name").fill("Оценщик Сбой");
+  for (const [index, name] of names.entries()) {
+    if (index > 0) await page.getByRole("button", { name: "Пустой", exact: true }).click();
+    await page.getByTestId("input-participant-name").fill(name);
+    await page.getByTestId("mode-easy").click();
+  }
+  const sent = [];
+  let code = "";
+  await page.route("**/api/live-sessions", async (route) => {
+    sent.push(route.request().postDataJSON().participantName);
+    if (sent.length === 2) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    const response = await route.fetch();
+    if (sent.length === 1) code = (await response.json()).accessCode;
+    return route.fulfill({ response });
+  });
+  expected.push(["/api/live-sessions", 500]);
+  await page.getByTestId("button-start").click();
+  const alert = page.getByTestId("launch-check").getByRole("alert");
+  await alert.waitFor();
+  assert.ok(code, "код первого участника не получен");
+  assert.match(await alert.innerText(), new RegExp(`Уже созданы: Сбой Первый — ${code}`), "код рядом с ошибкой");
+  assert.equal(await page.getByTestId("queue-participant").count(), 2, "созданный участник ушёл из очереди");
+  await shot(page, "ev-launch-partial");
+  await page.getByTestId("button-start").click();
+  await page.getByTestId("last-launch").locator(".cab-tile").nth(2).waitFor();
+  assert.deepEqual(sent, [names[0], names[1], names[1], names[2]], "повтор создаёт только несозданных");
+  assert.equal(await page.getByTestId("last-launch").locator(".cab-tile").count(), 3, "в последнем запуске все три кода");
+  assert.deepEqual(errors.filter((text) => !/Failed to load resource|Failed to create live sessions/.test(text)), [], "сбой запуска");
+  await staff.context.close();
+}
+
+/** Смена, которой нет в памяти сервера (после перезапуска), остаётся в «Результатах» и в счётчике меню. */
+async function storedOnly(browser, server) {
+  await server.restartWithoutLive();
+  const staff = await staffPage(browser, server.base, { width: 1920, height: 950 });
+  const { page, errors } = staff;
+  await page.getByTestId("cab-menu-results").click();
+  const rows = page.getByTestId("staff-results-table").locator("tbody tr");
+  await rows.filter({ hasText: "Приёмка К. Б." }).waitFor();
+  const saved = (await (await staff.context.request.get(`${server.base}/api/staff/results`)).json()).filter((item) => item.technicalStatus === "completed");
+  assert.equal(await rows.count(), saved.length, "строк столько же, сколько сохранённых смен");
+  assert.match(await rows.filter({ hasText: "Приёмка К. Б." }).innerText(), /нет данных/);
+  assert.match(await page.getByTestId("cab-menu-results").innerText(), new RegExp(`(^|\\D)${saved.length}(\\D|$)`), "счётчик «Результаты»");
+  await shot(page, "ev-results-stored");
+  await rows.filter({ hasText: "Приёмка К. Б." }).getByRole("button", { name: "Открыть отчёт" }).click();
+  await page.waitForURL(/#\/results\//);
+  await page.getByRole("tab", { name: "Вывод" }).waitFor();
+  assert.match(await page.getByTestId("cab-menu-results").innerText(), new RegExp(`(^|\\D)${saved.length}(\\D|$)`), "счётчик на странице отчёта");
+  assert.deepEqual(errors, [], "сохранённые отчёты");
+  await staff.context.close();
 }
 
 /** Элемент целиком на экране и ничем не перекрыт: прокручивать ничего не нужно. */
@@ -815,6 +903,21 @@ async function cabinetScreens(browser, base) {
   await page.getByTestId("zrd-table").getByRole("button", { name: "Открыть матч" }).first().click();
   const match = page.getByTestId("match-dialog");
   await match.getByRole("button", { name: "Запустить" }).waitFor();
+  assert.match(await match.innerText(), /сейчас ИИ · уровень \d/, "уровень ИИ у свободного места");
+  assert.match(await match.innerText(), /Игрок начнёт со следующего месяца/);
+  const picker = match.getByLabel(/^Выбор игрока для /).first();
+  await picker.selectOption("Обход Экранов");
+  const humans = await match.getByRole("button", { name: "Код", exact: true }).count();
+  await picker.locator("xpath=..").getByRole("button", { name: "Подключить" }).click();
+  await match.getByRole("status").filter({ hasText: "Игрок Обход Экранов подключён" }).waitFor();
+  await match.getByRole("button", { name: "Код", exact: true }).nth(humans).waitFor();
+  const seatRow = match.locator(".cab-line", { hasText: "Обход Экранов" }).filter({ has: page.getByRole("button", { name: "Ссылка" }) });
+  const seatCode = (await seatRow.locator("b.cab-n").innerText()).trim();
+  await seatRow.getByRole("button", { name: "Код", exact: true }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), seatCode, "код места в буфере");
+  await seatRow.getByRole("button", { name: "Ссылка" }).click();
+  assert.ok((await page.evaluate(() => navigator.clipboard.readText())).includes(seatCode), "ссылка входа в буфере");
+  await shot(page, "ev-match-attach");
   await match.getByRole("button", { name: "Запустить" }).click();
   await match.getByRole("status").filter({ hasText: "Лебедь запущен" }).waitFor();
   await match.getByRole("button", { name: "Пауза" }).click();
@@ -828,6 +931,7 @@ async function cabinetScreens(browser, base) {
   await rows.first().waitFor();
   const stored = await (await page.context().request.get(`${base}/api/staff/results`)).json();
   assert.equal(await rows.count(), stored.filter((item) => item.technicalStatus === "completed").length, "строк результатов столько же, сколько завершённых смен");
+  assert.match(await page.getByTestId("cab-menu-results").innerText(), new RegExp(`(^|\\D)${await rows.count()}(\\D|$)`), "счётчик «Результаты» равен таблице");
   await rows.first().getByRole("button", { name: "Открыть отчёт" }).click();
   await page.waitForURL(/#\/results\//);
   await page.getByRole("tab", { name: "Вывод" }).waitFor();
@@ -862,6 +966,14 @@ async function cabinetScreens(browser, base) {
   await page.waitForURL(/#\/staff-login/);
   assert.deepEqual(errors.filter((text) => !/Failed to load resource|elevat/i.test(text)), [], "кабинет оценщика");
   await staff.context.close();
+
+  // Верный пароль администратора открывает кабинет администратора.
+  const elevated = await staffPage(browser, base, { width: 1920, height: 950 });
+  await elevated.page.getByTestId("cab-menu-admin").click();
+  await elevated.page.getByTestId("admin-access-password").fill(adminPassword);
+  await elevated.page.getByTestId("confirm-admin-access").click();
+  await elevated.page.waitForURL(/#\/admin/);
+  await elevated.context.close();
 }
 
 async function results(browser, base) {
@@ -944,6 +1056,10 @@ try {
         console.log("Обрыв ответа на последнее решение: проверен.");
         await results(browser, server.base);
         console.log("Итоги участника и оценщика: проверены.");
+        await storedOnly(browser, server);
+        console.log("Смена только в базе: проверена.");
+        await partialLaunch(browser, server.base);
+        console.log("Сбой запуска на втором участнике: проверен.");
         await samePayload(browser, server.base);
         console.log("Запуск смены и матча: тело запроса совпадает со старым видом.");
         await cabinetScreens(browser, server.base);
