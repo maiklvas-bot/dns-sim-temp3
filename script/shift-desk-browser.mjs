@@ -175,10 +175,15 @@ async function playShift(browser, base, staff) {
     if (await id("desk-call").isVisible()) {
       if (need.has("missed")) {
         await shot(page, "04-call");
-        // Перезагрузка во время звонка: он продолжает звонить, срок не начинается заново.
+        // Перезагрузка во время звонка. На паузе срок звонка стоит, поэтому результат не зависит от скорости машины.
+        await id("desk-dock-pause").click();
+        await id("desk-resume").waitFor();
         await page.reload();
-        await id("desk-call").waitFor({ timeout: 30_000 });
+        await id("desk-resume").waitFor({ timeout: 60_000 });
+        await id("desk-call").waitFor();
         assert.equal(await id("desk-start").count(), 0, "после перезагрузки снова стартовое окно");
+        await shot(page, "04-call-reload");
+        await id("desk-resume").click();
         done("reloadCall");
         await id("desk-call").waitFor({ state: "detached", timeout: 20_000 });
         done("missed");
