@@ -1385,6 +1385,16 @@ export async function registerRoutes(
     }
   });
 
+  // Только чтение сохранённого итога: ни строк смены и результата, ни аудита не меняет.
+  app.get("/api/sessions/:id/result", validateParams(sessionIdParamSchema), requireSessionAccess, (req, res) => {
+    const result = sessionStorage.getSessionResult(req.simulationSession!.id);
+    if (!result) {
+      res.status(404).json({ message: "Итога ещё нет", code: "RESULT_NOT_FOUND" });
+      return;
+    }
+    res.json(toParticipantResult(result));
+  });
+
   app.put("/api/sessions/:id/result", validateParams(sessionIdParamSchema), requireSessionAccess, validateBody(upsertSessionResultSchema), (req, res, next) => {
     try {
       const { id } = req.validatedParams as { id: string };

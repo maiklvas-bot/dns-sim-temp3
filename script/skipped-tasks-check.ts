@@ -39,6 +39,19 @@ assert.equal(classifyTask(shown, { ...timeUp, blocked: [[50, 550]] }), "not_enou
 assert.equal(classifyTask(shown, { ...timeUp, blocked: [[0, 30], [700, 900]] }), "ignored", "570 с без помех");
 assert.equal(classifyTask({ ...shown, shownElapsed: 550, deadlineSeconds: 40 }, { ...timeUp, blocked: [[0, 500]] }), "ignored", "связь вернулась до показа");
 
+// Сбой в самом конце не трогает задачи, ждавшие дольше срока.
+assert.equal(classifyTask(shown, { ...timeUp, blocked: [[595, 600]] }), "ignored");
+// Пересекающиеся отрезки [0,100] и [50,150] дают 150 с, а не 200.
+const overlapped: ShiftEnd = { ...timeUp, finishedAt: 300_000, elapsed: 300, blocked: [[50, 150], [0, 100]] };
+assert.equal(classifyTask({ ...shown, deadlineSeconds: 149 }, overlapped), "ignored");
+assert.equal(classifyTask({ ...shown, deadlineSeconds: 150 }, overlapped), "not_enough_time");
+// Показ дошёл до сервера на 100-й секунде после обрыва [0,100]: из серверного времени обрыв не вычитается дважды.
+assert.equal(classifyTask({ ...shown, shownAt: 100_000 }, { ...timeUp, finishedAt: 230_000, elapsed: 230, blocked: [[0, 100]] }), "ignored");
+// «Завершить» без связи считается по сроку.
+const linkLost: ShiftEnd = { ...timeUp, reason: "link_lost", blocked: [[500, 600]] };
+assert.equal(classifyTask(shown, linkLost), "ignored");
+assert.equal(classifyTask({ ...shown, shownAt: 550_000, shownElapsed: 550 }, linkLost), "not_enough_time");
+
 // Очистка результатов: у правила 2 ноль при ответах или пропусках — настоящий итог.
 const rule2 = (ignoredCount: number, averageScore = 0) => ({ scoringRule: 2, averageScore, taskReportJson: JSON.stringify({ ignoredCount }) });
 assert.equal(isHonestZero(rule2(1), 0), true);
@@ -106,6 +119,9 @@ export const reporterChecks = (async () => {
   const task = { sourceType: "main_case" as const, contentId: "a", cycle: 1, elapsed: 1 };
   reporter.add({ shown: [task], calls: [] });
   reporter.add({ shown: [task, { ...task, contentId: "b" }], calls: [] });
+  // Пока связи нет, ждущий узнаёт об этом сразу; очередь и повтор остаются.
+  await assert.rejects(reporter.drained());
+  await assert.rejects(reporter.drained(), { status: 503 });
   await reporter.drained();
   assert.deepEqual(sent.flat(), ["a", "b"]);
   failures = [{ status: 409 }];

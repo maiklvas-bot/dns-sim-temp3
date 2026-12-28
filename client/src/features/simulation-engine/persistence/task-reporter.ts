@@ -45,7 +45,8 @@ export function createTaskReporter(
       if (kind === "retry") {
         sending = false;
         if (!stopped) timeoutId = setTimeout(() => { timeoutId = undefined; void run(); }, delayMs(attempt++));
-        return;
+        // Ждущий узнаёт об обрыве сразу; очередь и повтор остаются.
+        return settle(error);
       }
       queue.splice(0, batch.length);
     }
@@ -65,7 +66,7 @@ export function createTaskReporter(
       // Пока ждём повтора после обрыва, новые записи уйдут вместе со старыми.
       if (timeoutId === undefined) void run();
     },
-    /** Всё отправлено или отклонено по существу; без доступа — отказ с этой ошибкой. */
+    /** Всё отправлено или отклонено по существу; без связи или доступа — отказ с этой ошибкой. */
     drained() {
       return new Promise<void>((resolve, reject) => {
         if (stopped || (!queue.length && !sending)) return resolve();

@@ -227,6 +227,39 @@ export async function skippedTaskServerChecks({ check, call, sqlite, contentStor
     }
   });
 
+  await check("чтение итога: ничего не пишет, чужой токен не проходит, разбор задач не отдаётся", async () => {
+    const rows = (id: number) => JSON.stringify([
+      sqlite.prepare("SELECT * FROM simulation_sessions WHERE id = ?").get(id),
+      sqlite.prepare("SELECT * FROM session_results WHERE session_id = ?").get(id),
+      sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get().n,
+    ]);
+    const read = (id: number, headers: Record<string, string>) => call("GET", `/api/sessions/${id}/result`, undefined, headers);
+    const open = await start(["SKIP1"]);
+    assert.equal((await read(open.id, open.auth)).status, 404);
+    for (const state of ["completed", "interrupted", "recovered"]) {
+      const session = await start(["SKIP1"]);
+      await session.show("SKIP1", 1);
+      const saved = await session.finish(state === "completed" ? "manual" : "pause_limit");
+      await call("PATCH", `/api/sessions/${session.id}`, { technicalStatus: state === "completed" ? "completed" : "interrupted", completedAt: new Date().toISOString() }, session.auth);
+      if (state === "recovered") assert.equal((await call("POST", `/api/live-sessions/recover/${session.id}`, {}, staffWrite)).status, 200);
+      const before = rows(session.id);
+      const got = await read(session.id, session.auth);
+      assert.equal(got.status, 200, state);
+      assert.deepEqual(got.body, saved.body, state);
+      assert.ok(!("taskReportJson" in got.body) && !("shiftEndJson" in got.body), state);
+      assert.equal(rows(session.id), before, state);
+      assert.equal((await read(session.id, open.auth)).status, 403, state);
+    }
+  });
+
+  await check("причина конца link_lost принимается и считается по сроку", async () => {
+    const session = await start(["SKIP1"]);
+    await session.show("SKIP1", 1);
+    const result = await session.finish("link_lost");
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.skipped.count, 0, "срок по часам сервера не вышел");
+  });
+
   await check("смена без поля scoringRule считается по прежнему правилу", async () => {
     const session = await start(["SKIP1"]);
     sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = json_remove(scoring_snapshot_json, '$.scoringRule') WHERE id = ?").run(session.id);

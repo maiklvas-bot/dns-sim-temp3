@@ -16,7 +16,8 @@ export const SCORING_RULE = 2;
 export type TaskState = "answered" | "ignored" | "not_shown" | "error" | "not_enough_time";
 
 /** null — причина неизвестна: обрыв связи или вкладка прежней версии. */
-export type ShiftEndReason = "manual" | "time_up" | "pause_limit" | "auto" | null;
+/** link_lost — «Завершить», пока ответ не уходил из-за связи: считается по сроку, как конец по времени. */
+export type ShiftEndReason = "manual" | "time_up" | "pause_limit" | "auto" | "link_lost" | null;
 
 export interface ShiftEnd {
   reason: ShiftEndReason;
@@ -40,22 +41,33 @@ export interface TaskFacts {
   deadlineSeconds: number | null;
 }
 
+/** Сколько секунд из [from, to] покрыто отрезками; пересечения считаются один раз. */
+function blockedSeconds(spans: Array<[number, number]>, from: number, to: number) {
+  let total = 0;
+  let covered = from;
+  for (const [start, end] of [...spans].sort((left, right) => left[0] - right[0])) {
+    const until = Math.min(end, to);
+    total += Math.max(0, until - Math.max(start, covered));
+    covered = Math.max(covered, until);
+  }
+  return total;
+}
+
 export function classifyTask(task: TaskFacts, end: ShiftEnd): TaskState {
   if (task.answered) return "answered";
   if (task.shownAt == null) return "not_shown";
   if (!task.hasOptions) return "error";
   if (end.reason === "manual") return "ignored";
-  if (end.reason !== "time_up" && end.reason !== "auto") return "not_enough_time";
+  if (end.reason !== "time_up" && end.reason !== "auto" && end.reason !== "link_lost") return "not_enough_time";
   // Задача без своего срока: истёк он или нет, сказать нельзя — в пользу участника.
   if (task.deadlineSeconds == null) return "not_enough_time";
   // Сколько секунд смены задача ждала: не больше, чем прошло по часам сервера,
   // и не больше, чем прошло в самой смене (паузы и закрытая вкладка не считаются).
-  // Время, когда решать было нельзя (ответ на другую задачу не уходил), не в счёт.
-  const blocked = (end.blocked ?? []).reduce((sum, [from, to]) =>
-    sum + Math.max(0, Math.min(to, end.elapsed ?? to) - Math.max(from, task.shownElapsed ?? from)), 0);
+  // Время, когда решать было нельзя (ответ на другую задачу не уходил), вычитается из времени смены.
+  const blocked = blockedSeconds(end.blocked ?? [], task.shownElapsed ?? 0, end.elapsed ?? Infinity);
   const byServer = Math.max(0, (end.finishedAt - task.shownAt) / 1000) * Math.max(1, end.speed);
   const byShift = end.elapsed == null || task.shownElapsed == null ? byServer : Math.max(0, end.elapsed - task.shownElapsed);
-  return Math.min(byServer, byShift) - blocked > task.deadlineSeconds ? "ignored" : "not_enough_time";
+  return Math.min(byServer, byShift - blocked) > task.deadlineSeconds ? "ignored" : "not_enough_time";
 }
 
 export interface SkippableTask {

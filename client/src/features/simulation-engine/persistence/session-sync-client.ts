@@ -66,8 +66,7 @@ export function sendTaskEvents(sessionId: number, payload: TaskEventsPayload) {
   return sessionRequest("POST", sessionId, "/tasks", payload, { timeoutMs: REQUEST_TIMEOUT_MS });
 }
 
-export async function savePersistedResult(sessionId: number, payload: unknown): Promise<ServerResultSummary> {
-  const response = await sessionRequest("PUT", sessionId, "/result", payload);
+async function toResultSummary(response: Response): Promise<ServerResultSummary> {
   const body = await response.json();
   return {
     scoringRule: body.scoringRule ?? null,
@@ -76,4 +75,13 @@ export async function savePersistedResult(sessionId: number, payload: unknown): 
     competencyAverages: JSON.parse(body.competencyAveragesJson || "{}"),
     skipped: body.skipped ?? null,
   };
+}
+
+export async function savePersistedResult(sessionId: number, payload: unknown): Promise<ServerResultSummary> {
+  return toResultSummary(await sessionRequest("PUT", sessionId, "/result", payload));
+}
+
+/** Уже сохранённый итог: только чтение. */
+export async function getPersistedResult(sessionId: number): Promise<ServerResultSummary> {
+  return toResultSummary(await sessionRequest("GET", sessionId, "/result", undefined, { timeoutMs: REQUEST_TIMEOUT_MS }));
 }

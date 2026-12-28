@@ -389,7 +389,7 @@ export interface ServerResultSummary {
 }
 
 export interface SessionResultPayload {
-  endReason?: "manual" | "time_up" | "pause_limit" | "auto" | null;
+  endReason?: "manual" | "time_up" | "pause_limit" | "auto" | "link_lost" | null;
   /** отрезки смены, когда ответ висел без подтверждения */
   blocked?: Array<[number, number]>;
   elapsedSeconds?: number | null;

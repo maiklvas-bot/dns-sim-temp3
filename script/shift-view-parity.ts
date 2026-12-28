@@ -252,14 +252,20 @@ async function main() {
     engine.setDeskViewFlag(false);
     assert.deepEqual(shownIds(state.endShown ?? engine.buildShownTasks(state, false)), ["FIRST"]);
   });
-  check("ответ без связи: причина конца неизвестна, время без возможности ответить передаётся серверу", () => {
+  check("ответ без связи: причина конца по времени не меняется, время без возможности ответить передаётся серверу", () => {
     const pending = { ...twoCalls(), pendingDecision: { body: {}, at: {} } };
     const ticked = engine.reducer(engine.reducer(pending, { type: "TICK", payload: { stepSeconds: 5 } }), { type: "TICK", payload: { stepSeconds: 5 } });
     assert.deepEqual(ticked.blockedSpans, [[100, 110]]);
     const offline = engine.reducer(ticked, { type: "LINK_LOST" });
-    assert.equal(engine.reducer(offline, { type: "COMPLETE_SIMULATION" }).endReason, null);
-    assert.equal(engine.reducer(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }), { type: "LINK_LOST" }).endReason, null);
+    assert.equal(offline.linkLost, true);
+    // Конец по времени: обрыв до конца и после него причину не меняет.
+    const timeUp = (state: any) => engine.reducer({ ...state, timeRemaining: 5 }, { type: "TICK", payload: { stepSeconds: 5 } });
+    assert.equal(timeUp(offline).endReason, "time_up");
+    assert.equal(engine.reducer(timeUp(ticked), { type: "LINK_LOST" }).endReason, "time_up");
+    // «Завершить» при висящем ответе без связи — отдельная причина; без обрыва — обычная.
+    assert.equal(engine.reducer(offline, { type: "COMPLETE_SIMULATION" }).endReason, "link_lost");
     assert.equal(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }).endReason, "manual");
+    assert.equal(engine.reducer(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }), { type: "LINK_LOST" }).endReason, "manual");
   });
 
   check("молчаливое открытие не играет запись, ответ на звонок играет", () => {

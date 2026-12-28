@@ -274,7 +274,7 @@ export const upsertSessionResultSchema = z.object({
   /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
   decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
   /** правило 2: чем кончилась смена и на какой её секунде */
-  endReason: z.enum(["manual", "time_up", "pause_limit", "auto"]).nullable().optional().default(null),
+  endReason: z.enum(["manual", "time_up", "pause_limit", "auto", "link_lost"]).nullable().optional().default(null),
   elapsedSeconds: z.number().int().min(0).max(1_000_000).nullable().optional().default(null),
   blocked: z.array(z.tuple([z.number().int().min(0).max(1_000_000), z.number().int().min(0).max(1_000_000)])).max(500).optional().default([]),
 });

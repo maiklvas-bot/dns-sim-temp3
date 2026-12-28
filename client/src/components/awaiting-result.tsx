@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import LinkBanner from "@/components/link-banner";
 import { useSimulation } from "@/context/SimulationContext";
 
 /** Смена кончилась, а итога сервера ещё нет: чисел, PDF и Excel до него не показываем. */
@@ -11,6 +12,7 @@ export default function AwaitingResult() {
         <span className="text-base">Итог считается</span>
       </div>
       {resultProblem && <p className="text-sm" role="alert">{resultProblem}</p>}
+      <LinkBanner />
     </div>
   );
 }

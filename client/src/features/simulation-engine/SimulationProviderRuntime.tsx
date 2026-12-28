@@ -22,6 +22,7 @@ import { getSimulationContentSnapshot, getSimulationSettingsSnapshot } from "@/l
 import {
   appendPersistedMetrics,
   createPersistedSession,
+  getPersistedResult,
   savePersistedResult,
   sendDecision,
   updatePersistedSession,
@@ -299,7 +300,7 @@ export interface SimulationState {
   /** Исходы звонков смены на двух мониторах. В старых черновиках поля нет: читать через ?? []. */
   callLog?: CallRecord[];
   /** Чем кончилась смена: от этого зависит судьба открытых задач. */
-  endReason?: "manual" | "time_up" | "pause_limit" | "auto" | null;
+  endReason?: "manual" | "time_up" | "pause_limit" | "auto" | "link_lost" | null;
   /** Показанное на момент конца смены: повторы отправки итога шлют то же самое. */
   endShown?: TaskEventsPayload | null;
   /** Отрезки смены [с, по], когда ответ висел без подтверждения и решать было нельзя. */
@@ -1502,11 +1503,12 @@ function applyDecision(state: SimulationState, response: DecideResponse): Simula
 export function reducer(state: SimulationState, action: Action): SimulationState {
   const next = applyAction(state, action);
   if (action.type === "RESTORE_STATE" || !next.isCompleted || state.isCompleted) return next;
-  // Ответ так и не ушёл из-за связи: участник не мог решать, пропуски не наказываются.
-  const offline = Boolean(next.pendingDecision && next.linkLost);
+  // «Завершить», пока ответ не уходит из-за связи: пропуски считаются по сроку, а не все подряд.
+  // Конец по времени и по паузам сбой не меняет: защита — вычитание отрезков без возможности ответить.
+  const linkLost = next.endReason === "manual" && next.pendingDecision && next.linkLost;
   return {
     ...next,
-    ...(offline ? { endReason: null } : {}),
+    ...(linkLost ? { endReason: "link_lost" as const } : {}),
     endShown: buildShownTasks(next, isDeskViewActive()),
   };
 }
@@ -1572,10 +1574,7 @@ function applyAction(state: SimulationState, action: Action): SimulationState {
       return { ...state, pendingDecision: null, linkLost: false };
 
     case "LINK_LOST":
-      // Отправка не удалась уже после конца смены: итог ещё не ушёл, причину не называем.
-      return state.pendingDecision
-        ? { ...state, linkLost: true, ...(state.isCompleted ? { endReason: null } : {}) }
-        : state;
+      return state.pendingDecision ? { ...state, linkLost: true } : state;
 
     case "START_SIMULATION": {
       const selectedCases = getOrderedSelectedCases(state.selectedCaseIds);
@@ -3231,11 +3230,43 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
     const sessionId = state.sessionId;
     const completionKey = `${sessionId}:${state.decisions.length}:${state.timeRemaining}:${state.pauses.length}`;
-    if (completedSessionKeyRef.current === completionKey) {
+    // Итог уже отправлен. Если в состоянии его нет (перезагрузка, восстановление), только читаем:
+    // повторная отправка переписала бы прерванную или восстановленную смену.
+    const alreadySent = completedSessionKeyRef.current === completionKey;
+    if (alreadySent && state.serverResult) {
       return;
     }
 
+    const onFailure = (error: unknown) => {
+      console.error("Failed to sync simulation result", error);
+      // Обрыв связи: без итога пропуски не учтутся, поэтому повторяем.
+      const kind = classifyDecisionError(error);
+      if (kind === "access") {
+        // Сообщение и «Продолжить здесь» — в полосе связи, второй раз его не пишем.
+        setResultProblem(null);
+        setLinkProblem({ kind: "access", message: "Смена открыта в другом окне." });
+        return;
+      }
+      setResultProblem(kind === "retry"
+        ? "Нет связи. Ответы сохранены и отправятся, когда связь появится. Не закрывайте вкладку."
+        : `Итог не получен. ${(error as Error).message}`);
+      if (kind === "retry") {
+        window.setTimeout(() => setResultRetry((value) => value + 1), RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 2] * 1000);
+      }
+    };
+    const accept = (saved: ServerResultSummary) => {
+      setResultProblem(null);
+      setLinkProblem((problem) => (problem?.kind === "access" ? null : problem));
+      dispatch({ type: "SERVER_RESULT", payload: { sessionId, result: saved } });
+    };
+
     resultSyncInFlightRef.current = true;
+    if (alreadySent) {
+      getPersistedResult(sessionId)
+        .then(accept, onFailure)
+        .finally(() => { resultSyncInFlightRef.current = false; });
+      return;
+    }
     const resultPayload = buildSessionResultPayload(state);
     const totalPauseSeconds = state.pauses.reduce((sum, pause) => sum + Math.max(0, pause.durationSeconds || 0), 0);
     const violatesPauseLimits = state.pauses.length > MAX_PAUSE_COUNT || totalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
@@ -3249,8 +3280,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         // Сначала показ: после итога сервер его уже не примет.
         await reporter.drained();
         const saved = await savePersistedResult(sessionId, resultPayload);
-        setResultProblem(null);
-        dispatch({ type: "SERVER_RESULT", payload: { sessionId, result: saved } });
+        accept(saved);
         await updatePersistedSession(sessionId, {
           technicalStatus: violatesPauseLimits ? "interrupted" : "completed",
           completedAt: new Date().toISOString(),
@@ -3258,16 +3288,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         completedSessionKeyRef.current = completionKey;
         flushPersistedDraft();
       } catch (error) {
-        console.error("Failed to sync simulation result", error);
-        // Обрыв связи: без итога пропуски не учтутся, поэтому повторяем.
-        const kind = classifyDecisionError(error);
-        setResultProblem(kind === "retry"
-          ? "Нет связи. Ответы сохранены и отправятся, когда связь появится. Не закрывайте вкладку."
-          : kind === "access" ? "Смена открыта в другом окне: итог здесь не получен."
-          : `Итог не получен. ${(error as Error).message}`);
-        if (kind === "retry") {
-          window.setTimeout(() => setResultRetry((value) => value + 1), RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 2] * 1000);
-        }
+        onFailure(error);
       } finally {
         resultSyncInFlightRef.current = false;
       }
@@ -3282,6 +3303,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     state.isCompleted,
     state.metrics,
     state.pauses,
+    state.serverResult,
     state.sessionId,
     state.timeRemaining,
   ]);
