@@ -78,7 +78,8 @@ import {
   getMainSignalEndBufferSeconds,
 } from "./scheduling/case-scheduler";
 import type { DecisionSubmit, SimulationAction as Action } from "./simulation-actions";
-import { getSignalTypeEmoji, getSignalTypeLabel, type RealisticMetrics } from "./simulation-types";
+import { getSignalTypeEmoji, getSignalTypeLabel, type CallRecord, type RealisticMetrics } from "./simulation-types";
+import { isDeskViewActive, setDeskViewFlag } from "./desk-mode";
 import { getNotificationIntervalSeconds, getSimulationTickStep } from "./timers/timer-utils";
 import {
   getLoadedMediaCount,
@@ -290,6 +291,8 @@ export interface SimulationState {
   pendingDecision: PendingDecision | null;
   /** Отличает запуски смены друг от друга. */
   runKey: string;
+  /** Исходы звонков смены на двух мониторах. В старых черновиках поля нет: читать через ?? []. */
+  callLog?: CallRecord[];
 }
 
 function clamp(val: number, min: number, max: number) {
@@ -665,6 +668,16 @@ function getSignalNotificationChannel(type: string): "call" | "messenger" | "vid
     default:
       return "call";
   }
+}
+
+/**
+ * Смена на двух мониторах: звонок и видеозвонок озвучивает стол, человек в зале говорит сам.
+ * Движку остаются короткие сигналы письма, чата и метки из зала.
+ */
+function getDeskSignalChannel(type: string): "messenger" | "email" | null {
+  if (type === "email") return "email";
+  if (type === "message" || type === "zone_signal") return "messenger";
+  return null;
 }
 
 function getMainSignalReminderSeconds(signal: ActiveSignal) {
@@ -1251,6 +1264,7 @@ export function getInitialState(): SimulationState {
     messengerSignalMeta: {},
     videoSignalMeta: {},
     pauses: [],
+    callLog: [],
     pendingDecision: null,
     runKey: "",
   };
@@ -1532,6 +1546,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         lastConsequences: [],
         lastOptionText: "",
         pauses: [],
+        callLog: [],
         arrivedEmailIds: [],
         answeredEmailIds: [],
         openedEmailIds: [],
@@ -1767,7 +1782,10 @@ export function reducer(state: SimulationState, action: Action): SimulationState
       };
 
       if (state.enabledChannels.audio) {
-        playChannelSound(getSignalNotificationChannel(signalType));
+        const channel = isDeskViewActive()
+          ? getDeskSignalChannel(signalType)
+          : getSignalNotificationChannel(signalType);
+        if (channel) playChannelSound(channel);
       }
 
       // Update zones for affected areas
@@ -1798,7 +1816,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         stopVoiceAudio();
         // Звонок открыли поверх идущего ролика: ролик закроется, речь звонка должна быть слышна.
         setNonCriticalAudioSuppressed(false);
-        if (state.enabledChannels.audio && selectedSignal?.audioUrl) {
+        if (!action.silent && state.enabledChannels.audio && selectedSignal?.audioUrl) {
           playAudioImmediate(selectedSignal.audioUrl, 1);
         }
       }
@@ -1973,6 +1991,13 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         ),
       };
 
+    case "LOG_CALL": {
+      const log = state.callLog ?? [];
+      return log.some((item) => item.key === action.payload.key)
+        ? state
+        : { ...state, callLog: [...log, action.payload] };
+    }
+
     case "TOGGLE_JOURNAL":
       return { ...state, journalOpen: !state.journalOpen };
 
@@ -2061,7 +2086,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
               )
             : null,
         };
-        playChannelSound("video");
+        if (!isDeskViewActive()) playChannelSound("video");
       }
 
       const emailToasts: ToastNotification[] = newEmailIds.map((emailId) => {
@@ -2419,6 +2444,8 @@ interface SimContextType {
   canDecide: boolean;
   linkProblem: LinkProblem | null;
   retryLink: () => void;
+  /** Открыт стол с двумя мониторами: движок не звонит сам. */
+  setDeskView: (active: boolean) => void;
 }
 
 export interface LinkProblem {
@@ -2469,6 +2496,11 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     : state;
   const initialDraftRef = useRef(restoredDraft);
   const [linkProblem, setLinkProblem] = useState<LinkProblem | null>(null);
+  const [deskView, setDeskViewState] = useState(false);
+  const setDeskView = useCallback((active: boolean) => {
+    setDeskViewFlag(active);
+    setDeskViewState(active);
+  }, []);
   const [retryCount, setRetryCount] = useState(0);
   // Растёт после получения токена: эффекты, которым он нужен, запускаются заново.
   const [credentialVersion, setCredentialVersion] = useState(0);
@@ -3221,6 +3253,11 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
   // Continuous ringtone only for main calls.
   useEffect(() => {
+    // Ref-подобный флаг, а не deskView: стол объявляет себя раньше первого прохода эффектов.
+    if (isDeskViewActive()) {
+      stopLoopingAudio();
+      return;
+    }
     if (!state.isRunning || state.isCompleted || state.isPaused) {
       stopLoopingAudio();
       return;
@@ -3242,6 +3279,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       stopLoopingAudio();
     };
   }, [
+    deskView,
     state.activeSignals,
     state.answeredVideoIds,
     state.arrivedVideoIds,
@@ -3333,7 +3371,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   ]);
 
   useEffect(() => {
-    if (!state.isRunning || state.isCompleted || state.isPaused || !state.enabledChannels.audio) {
+    if (isDeskViewActive() || !state.isRunning || state.isCompleted || state.isPaused || !state.enabledChannels.audio) {
       return;
     }
 
@@ -3417,6 +3455,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         canDecide: isReadOnly || (effectiveState.sessionId != null && !effectiveState.pendingDecision),
         linkProblem,
         retryLink,
+        setDeskView,
       }}
     >
       {children}

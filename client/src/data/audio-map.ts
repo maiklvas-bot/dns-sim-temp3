@@ -132,6 +132,29 @@ let nonCriticalAudioSuppressed = false;
 /** Разовые сигналы из очереди: это не речь, открытие события их не обрывает. */
 const queuedSignals = new WeakSet<object>();
 const voiceWaiters = new Set<() => void>();
+/** Кнопка «Звук» на столе. По умолчанию выключено, старый экран не меняется. */
+let muted = false;
+
+export function setAudioMuted(value: boolean): void {
+  muted = value;
+  if (currentAudio) currentAudio.muted = value;
+  if (loopingAudio) loopingAudio.muted = value;
+}
+
+/** Звучит ли сейчас запись речи (не короткий сигнал из очереди). */
+export function isVoicePlaying(): boolean {
+  return Boolean(currentAudio && !queuedSignals.has(currentAudio) && !currentAudio.ended && !currentAudio.paused);
+}
+
+/** Пауза смены останавливает речь на месте; возвращает продолжение. */
+export function holdVoice(): () => void {
+  const voice = currentAudio;
+  if (!voice || voice.paused || voice.ended) return () => {};
+  voice.pause();
+  return () => {
+    if (currentAudio === voice) voice.play().catch(() => dropVoice(voice));
+  };
+}
 
 /** Будит ждущих конца речи после текущего вызова: ролик на старте сначала снимает подавление, потом ставит. */
 function notifyVoiceWaiters() {
@@ -187,6 +210,7 @@ function playNext() {
   try {
     const audio = new Audio(src);
     audio.volume = normalizeAudioVolume(volume);
+    audio.muted = muted;
     currentAudio = audio;
     queuedSignals.add(audio);
     audio.addEventListener("ended", () => {
@@ -235,6 +259,7 @@ export function playLoopingAudio(src: string, volume = 0.6): HTMLAudioElement | 
     const audio = new Audio(src);
     audio.loop = true;
     audio.volume = normalizeAudioVolume(volume);
+    audio.muted = muted;
     loopingAudio = audio;
     loopingSrc = src;
     audio.play().catch(() => {
@@ -349,6 +374,7 @@ export function playAudioImmediate(src: string, volume = 0.7): HTMLAudioElement 
     stopCurrentAudio();
     const audio = new Audio(src);
     audio.volume = normalizeAudioVolume(volume);
+    audio.muted = muted;
     currentAudio = audio;
     audio.addEventListener("ended", () => { currentAudio = null; isPlaying = false; });
     audio.addEventListener("error", () => dropVoice(audio));
