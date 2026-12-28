@@ -1,6 +1,8 @@
 /** Поля нового вида и обёртка для частей прежнего кабинета, встроенных как есть. */
 import { useId, type ReactNode } from "react";
 import { useDnsTheme } from "@/components/theme-toggle";
+import { CaseWords } from "../cases/words-context";
+import { stagesText } from "./words";
 
 export function Text({ label, value, onChange, options, testId, numeric }: {
   label: string;
@@ -57,5 +59,9 @@ export function Select({ label, value, onChange, options, empty, testId }: {
 /** Части прежнего кабинета берут его стили и тему; цвета заменяют токены (admin-cabinet.css). */
 export function Legacy({ children }: { children: ReactNode }) {
   const { themeClass } = useDnsTheme();
-  return <div className={`adm-legacy dns-product-shell dns-admin-shell ${themeClass}`}>{children}</div>;
+  return (
+    <CaseWords.Provider value={stagesText}>
+      <div className={`adm-legacy dns-product-shell dns-admin-shell ${themeClass}`}>{children}</div>
+    </CaseWords.Provider>
+  );
 }

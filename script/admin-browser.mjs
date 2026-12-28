@@ -277,6 +277,7 @@ async function newView(browser, base) {
       await results(admin, tag);
       await schedule(admin, tag);
       await channels(admin, tag);
+      await cases(admin, tag);
       if (tag === `${SIZES.at(-1)[0]}-${THEMES.at(-1)}`) await removeResult(admin);
       assert.deepEqual(admin.errors, [], `${tag}\n${admin.errors.join("\n")}`);
       await admin.context.close();
@@ -484,6 +485,86 @@ async function channels(admin, tag) {
   await screen(admin, "channels", `video-${tag}`);
 }
 
+async function cases(admin, tag) {
+  const { page } = admin;
+  const id = (value) => page.getByTestId(value);
+  const tiles = page.locator("[data-testid=adm-cases] section");
+  await open(page, "scenario", "cases");
+  await tiles.first().waitFor();
+  assert.equal(await tiles.count(), 14);
+  await screen(admin, "cases", tag);
+
+  const second = await tiles.nth(1).getAttribute("data-case");
+  await tiles.nth(1).locator(".adm-case-title").click();
+  await save(admin, id("adm-case-up"), "/api/admin/cases/reorder");
+  await page.waitForFunction((value) => document.querySelector("[data-testid=adm-cases] section")?.dataset.case === value, second);
+  await save(admin, id("adm-case-down"), "/api/admin/cases/reorder");
+  await page.waitForFunction((value) => document.querySelectorAll("[data-testid=adm-cases] section")[1]?.dataset.case === value, second);
+
+  const first = await tiles.first().getAttribute("data-case");
+  await id(`adm-case-open-${first}`).click();
+  await id("adm-case-master").waitFor();
+  await screen(admin, "cases", `editor-${tag}`);
+  const steps = id("adm-case-master").getByRole("button", { name: /^\d\. / });
+  const total = await steps.count();
+  assert.ok(total >= 5, "этапы мастера не видны");
+  for (let index = 0; index < total; index += 1) {
+    await steps.nth(index).click();
+    await screen(admin, "cases", `step${index + 1}-${tag}`);
+    await assertPlainWords(page.locator(".cab-main"), `этап мастера ${index + 1}`);
+  }
+  const impact = id("adm-case-impact");
+  for (const name of [/Переходы/, /Замечания/, /Влияние/]) {
+    await impact.getByRole("button", { name }).click();
+    await impact.scrollIntoViewIfNeeded();
+  }
+  await shot(page, `cases-impact-${tag}`);
+  await id("adm-case-check").click();
+  if (await id("adm-case-tree").isVisible()) {
+    await id("adm-case-tree").click();
+    await id("adm-tree-dialog").locator("svg").first().waitFor();
+    await shot(page, `cases-tree-${tag}`);
+    await page.keyboard.press("Escape");
+  } else {
+    assert.ok(await page.locator(".adm-editor > .adm-tree svg").first().isVisible(), "дерева кейса нет");
+  }
+  await id("adm-case-flow").click();
+  await id("adm-flow-dialog").waitFor();
+  // Тексты ответов — данные кейса; проверяются только подписи схемы.
+  const labels = await id("adm-flow-dialog").locator(".dns-flow-node-badge, .dns-flow-target").allInnerTexts();
+  assert.doesNotMatch(labels.join(" "), /цикл/i, "служебное слово в схеме путей");
+  await shot(page, `cases-flow-${tag}`);
+  await page.keyboard.press("Escape");
+  await id("adm-case-wiki").click();
+  await page.getByRole("dialog").getByText("Пошаговая инструкция").waitFor();
+  await assertPlainWords(page.getByRole("dialog"), "окно кейса");
+  await shot(page, `cases-wiki-${tag}`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await id("adm-case-delete").click();
+  await shot(page, `cases-confirm-${tag}`);
+  const writes = admin.writes.length;
+  await id("adm-case-confirm-no").click();
+  assert.equal(admin.writes.length, writes, "отмена удаления отправила запрос");
+  assert.equal((await save(admin, id("adm-case-save"), "/api/admin/cases")).id, first);
+
+  await id("adm-case-back").click();
+  await id("adm-case-new").click();
+  await id("adm-case-master").waitFor();
+  await screen(admin, "cases", `new-${tag}`);
+  await open(page, "dashboard");
+  await id("adm-unsaved").waitFor();
+  await id("adm-leave").click();
+  await screen(admin, "dashboard", tag);
+}
+
+/** Служебные слова на экране нового вида не видны (тексты самих кейсов не в счёт). */
+async function assertPlainWords(area, where) {
+  const text = (await area.innerText()).replace(/(^|\n)[^\n]*(одним циклом|цикл приёмки|цикл продаж)[^\n]*/gi, "");
+  const found = text.match(/[^\n]{0,30}([Цц]икл|Плей|main_case|НАДО|ФАКТ)[^\n]{0,30}/);
+  assert.equal(found?.[0], undefined, `служебное слово (${where})`);
+}
+
 /** Расписание и письмо канала: прежний и новый вид шлют одни и те же тела. */
 async function sameContent(browser, base) {
   const sent = [];
@@ -526,6 +607,17 @@ async function sameContent(browser, base) {
       await page.getByRole("button", { name: "Удалить", exact: true }).last().click();
     }
     await count(36);
+    await page.waitForTimeout(800);
+    if (fresh) {
+      await open(page, "cases");
+      await page.locator("[data-testid^=adm-case-open-]").first().click();
+      await page.getByTestId("adm-case-save").click();
+    } else {
+      await oldNav("Кейсы");
+      await page.locator(".dns-admin-case-list-main").first().click();
+      await page.getByRole("dialog").getByRole("button", { name: "Сохранить", exact: true }).click();
+    }
+    await count(37);
     assert.deepEqual(admin.errors, [], admin.errors.join("\n"));
     sent.push(posted);
     await admin.context.close();

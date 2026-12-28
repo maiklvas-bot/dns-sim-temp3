@@ -90,3 +90,30 @@
 .adm-legacy.dns-product-shell::before, .adm-legacy.dns-product-shell::after { display: none; }
 /* Окна прежнего кабинета живут вне области нового вида: берут переменные темы с body. */
 .adm-legacy-dialog { background: var(--cab-opaque) !important; color: var(--glass-ink) !important; border-color: var(--cab-fill-hover) !important; }
+
+/* Кейсы: список плитками и редактор в три колонки. */
+.cab-scope .adm-cases { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); }
+.cab-scope .adm-case-grid { display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.cab-scope .adm-case { height: 100%; gap: 8px; padding: 16px; align-items: flex-start; }
+.cab-scope .adm-case > .adm-answer-head { align-self: stretch; }
+.cab-scope .adm-case.adm-selected { box-shadow: inset 0 0 0 3px var(--glass-accent-ring); }
+.cab-scope .adm-case-title { text-align: left; font-weight: 700; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.cab-scope .adm-case-open { align-self: stretch; justify-content: center; margin-top: auto; }
+.cab-scope .adm-editor { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(230px, 280px) minmax(0, 1fr) minmax(280px, 340px); }
+.cab-scope .adm-editor > .cab-pn { min-width: 0; padding: 18px; }
+.cab-scope .adm-tree { max-height: 80vh; overflow: auto; }
+.cab-scope .adm-tree-window { max-height: 60vh; overflow: auto; }
+.cab-scope .adm-tree-button { display: none; }
+.cab-scope .adm-range { width: 100%; accent-color: var(--glass-accent-ring); }
+.cab-scope .adm-impact .adm-comp { grid-template-columns: minmax(90px, 1fr) minmax(40px, 0.8fr) 32px; gap: 8px; font-size: 14px; }
+.cab-scope .adm-issue { text-align: left; }
+.cab-scope .adm-status { display: grid; gap: 6px; }
+@media (max-width: 1599px) {
+  .cab-scope .adm-editor { grid-template-columns: minmax(0, 1fr) minmax(250px, 320px); }
+  .cab-scope .adm-editor > .adm-tree { display: none; }
+  .cab-scope .adm-tree-button { display: inline-flex; }
+}
+@media (max-width: 1500px) {
+  .cab-scope .adm-cases { grid-template-columns: minmax(0, 1fr); }
+}
+.cab-scope .adm-impact .cab-sg button { padding-left: 9px; padding-right: 9px; font-size: 14px; }

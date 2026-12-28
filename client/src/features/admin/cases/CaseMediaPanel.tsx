@@ -1,3 +1,4 @@
+import { useCaseWords } from "./words-context";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ChatInfo, CompetencyDefinition, EmailCase, MessengerCase, SimCase, VideoCase } from "@shared/simulation-content";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,7 @@ export function CaseMediaPanel({
   activePreviewKey: string | null;
   previewKey: string;
 }) {
+  const w = useCaseWords();
   const imageAssets = assets.filter((asset) => asset.kind === "image");
   const audioAssets = assets.filter((asset) => asset.kind === "audio");
   const selectedImage = imageAssets.find((asset) => asset.id === target.imageAssetId);
@@ -149,7 +151,7 @@ export function CaseMediaPanel({
               disabled={!audioUrl}
             >
               <Play className="mr-2 h-4 w-4" />
-              {isPreviewActive ? "Стоп" : "Плей"}
+              {isPreviewActive ? "Стоп" : w("Плей")}
             </Button>
             <span className="min-w-0 truncate text-[11px] text-[#8aa2c4]">
               {selectedAudio?.name || (audioUrl ? "Связанный аудиофайл" : "Аудио не выбрано")}

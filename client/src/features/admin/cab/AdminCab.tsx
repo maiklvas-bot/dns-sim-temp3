@@ -18,6 +18,7 @@ import type { AdminTabKey } from "../admin-types";
 import AdminHome from "./AdminHome";
 import AdminJournal from "./AdminJournal";
 import { SignalCreationWizard } from "../cases/SignalCreationWizard";
+import AdminCases from "./AdminCases";
 import AdminChannels from "./AdminChannels";
 import AdminSchedule from "./AdminSchedule";
 import AdminComparison from "./AdminComparison";
@@ -26,9 +27,6 @@ import AdminSettings, { SETTINGS_SECTIONS, type SettingsSection } from "./AdminS
 import AdminUsers from "./AdminUsers";
 import UnsavedDialog from "./UnsavedDialog";
 import "@/styles/admin-cabinet.css";
-
-/** Разделы, у которых уже есть новый экран; остальные пока открываются прежним видом. */
-export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users", "settings", "results", "comparison", "schedule", "channels"]);
 
 export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const [, navigate] = useLocation();
@@ -46,6 +44,7 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
 
   // Несохранённое на экране: уход спрашивает подтверждение, «Обновить» и закрытие вкладки тоже.
   const drafts = tab === "schedule" ? [admin.drafts.schedule]
+    : tab === "cases" ? [admin.drafts.case]
     : tab === "channels" ? [admin.drafts[admin.channelTab], admin.drafts.chat]
       : [];
   const dirty = (tab === "settings" && admin.settingsDirty) || drafts.some((item) => item.dirty);
@@ -65,6 +64,7 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const go = (next: AdminTabKey) => {
     setLog(false);
     setShowAdminWiki(false);
+    admin.setCaseEditorOpen(false);
     setTab(next);
   };
   const open = (next: AdminTabKey) => (next === tab ? go(next) : guard(() => go(next))());
@@ -137,6 +137,7 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
               : screen === "comparison" ? <AdminComparison admin={admin} onPick={() => open("results")} />
               : screen === "schedule" ? <AdminSchedule admin={admin} />
               : screen === "channels" ? <AdminChannels admin={admin} guard={guard} />
+              : screen === "cases" ? <AdminCases admin={admin} guard={guard} />
               : <AdminHome admin={admin} onOpen={open} />}
         </main>
       </CabShell>

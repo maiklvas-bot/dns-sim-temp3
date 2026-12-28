@@ -1,3 +1,4 @@
+import { useCaseWords } from "./words-context";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ChatInfo, CompetencyDefinition, EmailCase, MessengerCase, SimCase, VideoCase } from "@shared/simulation-content";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ export function StructuredCyclesEditor({
   /** Готовые источники сигнала. Без них поле обещает выбор, а список пустой. */
   caseSourceOptions?: string[];
 }) {
+  const w = useCaseWords();
   const [internalSelectedCycleIndex, setInternalSelectedCycleIndex] = useState(0);
   const normalizedCycles = cycles || [];
   const selectedCycleIndex = controlledSelectedCycleIndex ?? internalSelectedCycleIndex;
@@ -89,13 +91,13 @@ export function StructuredCyclesEditor({
           <div className="flex items-center gap-2">
             <div className="text-sm font-semibold text-white">Структура кейса</div>
             <span className="rounded-full border border-[#2a3a4e] bg-[#101826] px-2 py-0.5 text-[10px] font-semibold text-[#8aa2c4]">
-              {normalizedCycles.length <= 1 ? "Простой · 1 сценарий" : `С циклами · ${normalizedCycles.length}`}
+              {normalizedCycles.length <= 1 ? "Простой · 1 сценарий" : w(`С циклами · ${normalizedCycles.length}`)}
             </span>
           </div>
           <div className="mt-1 text-[11px] text-[#8890a8]">
             {normalizedCycles.length <= 1
-              ? "Простой кейс: один сценарий-ответ без ветвления. Кнопка «+ Цикл» превратит его в кейс с циклами."
-              : "Кейс с циклами: каждый цикл — отдельное окно. Переключайтесь степпером выше — структура видна целиком."}
+              ? w("Простой кейс: один сценарий-ответ без ветвления. Кнопка «+ Цикл» превратит его в кейс с циклами.")
+              : w("Кейс с циклами: каждый цикл — отдельное окно. Переключайтесь степпером выше — структура видна целиком.")}
           </div>
         </div>
       </div>
@@ -108,7 +110,7 @@ export function StructuredCyclesEditor({
               key={`${cycle.id || "cycle"}-${index}`}
               type="button"
               onClick={() => setSelectedCycleIndex(index)}
-              title={`${cycle.title || `Цикл ${index + 1}`} · ${(cycle.options || []).length} отв.`}
+              title={w(`${cycle.title || `Цикл ${index + 1}`} · ${(cycle.options || []).length} отв.`)}
               className={`flex h-10 w-10 flex-none items-center justify-center rounded-lg border text-sm font-bold transition ${
                 index === selectedCycleIndex
                   ? "border-[#f68b1f] bg-[#f68b1f] text-white shadow-[0_6px_16px_rgba(255,107,0,0.3)]"
@@ -118,7 +120,7 @@ export function StructuredCyclesEditor({
               {index + 1}
             </button>
           ))}
-          <Button type="button" size="icon" variant="outline" className="h-10 w-10 border-dashed border-[#f68b1f]/45 bg-transparent text-[#ffb27a]" onClick={addCycle} title="Добавить цикл">+</Button>
+          <Button type="button" size="icon" variant="outline" className="h-10 w-10 border-dashed border-[#f68b1f]/45 bg-transparent text-[#ffb27a]" onClick={addCycle} title={w("Добавить цикл")}>+</Button>
         </div>
 
         <div className="min-w-0 flex-1">
@@ -126,8 +128,8 @@ export function StructuredCyclesEditor({
           <div className="dns-admin-cycle-detail rounded-xl border border-[#243244] bg-[#101826]/60 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="text-sm font-semibold text-white">{selectedCycle.title || `Цикл ${selectedCycleIndex + 1}`}</div>
-                <div className="mt-1 text-[11px] text-[#8890a8]">Ситуация, сигнал, медиа и варианты ответа для текущего цикла.</div>
+                <div className="text-sm font-semibold text-white">{w(selectedCycle.title || `Цикл ${selectedCycleIndex + 1}`)}</div>
+                <div className="mt-1 text-[11px] text-[#8890a8]">{w("Ситуация, сигнал, медиа и варианты ответа для текущего цикла.")}</div>
               </div>
               <Button
                 type="button"
@@ -137,13 +139,13 @@ export function StructuredCyclesEditor({
                 onClick={() => removeCycle(selectedCycleIndex)}
                 disabled={normalizedCycles.length <= 1}
               >
-                Удалить цикл
+                {w("Удалить цикл")}
               </Button>
             </div>
 
             <CaseMediaPanel
-              title="Медиа выбранного цикла"
-              helper="Если здесь выбрать файлы, в симуляции для этого цикла они заменят медиа кейса по умолчанию."
+              title={w("Медиа выбранного цикла")}
+              helper={w("Если здесь выбрать файлы, в симуляции для этого цикла они заменят медиа кейса по умолчанию.")}
               target={selectedCycle}
               assets={assets}
               onChange={(patch) => updateCycle(selectedCycleIndex, patch)}
@@ -154,7 +156,7 @@ export function StructuredCyclesEditor({
             />
 
             <div className="dns-admin-cycle-meta-grid">
-              <Field label="Название цикла" value={selectedCycle.title || ""} onChange={(value) => updateCycle(selectedCycleIndex, { title: value })} />
+              <Field label={w("Название цикла")} value={selectedCycle.title || ""} onChange={(value) => updateCycle(selectedCycleIndex, { title: value })} />
               <SuggestField label="Источник сигнала" value={selectedCycle.source || ""} onChange={(value) => updateCycle(selectedCycleIndex, { source: value })} options={caseSourceOptions} />
               <SelectField
                 label="Статус"
@@ -188,12 +190,12 @@ export function StructuredCyclesEditor({
               />
               <Field label="Срок решения, сек" value={selectedCycle.timing?.decisionDeadlineSeconds || ""} onChange={(value) => updateCycle(selectedCycleIndex, { timing: { ...(selectedCycle.timing || {}), decisionDeadlineSeconds: Number(value) || null } })} />
             </div>
-            <FieldArea label="Описание цикла" value={selectedCycle.description || ""} onChange={(value) => updateCycle(selectedCycleIndex, { description: value })} />
+            <FieldArea label={w("Описание цикла")} value={selectedCycle.description || ""} onChange={(value) => updateCycle(selectedCycleIndex, { description: value })} />
             <MultiSelectField label="Зоны магазина" values={selectedCycle.zonesAffected || []} onChange={(values) => updateCycle(selectedCycleIndex, { zonesAffected: values })} options={[...STORE_ZONE_OPTIONS]} />
             <label className="dns-admin-cycle-final-toggle">
               <input type="checkbox" checked={Boolean(selectedCycle.isFinal)} onChange={(event) => updateCycle(selectedCycleIndex, { isFinal: event.target.checked })} />
               <span>
-                <strong>Финальный цикл</strong>
+                <strong>{w("Финальный цикл")}</strong>
                 <small>После ответа кейс может завершиться без следующего события.</small>
               </span>
             </label>
@@ -203,12 +205,12 @@ export function StructuredCyclesEditor({
               <FieldArea label="Текст сигнала" value={selectedCycle.signal?.content} onChange={(value) => updateCycle(selectedCycleIndex, { signal: { ...(selectedCycle.signal || {}), content: value } })} />
             </div>
             <StructuredOptionsEditor
-              title="Варианты ответа для цикла"
+              title={w("Варианты ответа для цикла")}
               options={selectedCycle.options || []}
               competencies={competencies}
               cycleOptions={normalizedCycles.map((cycle, index) => ({
                 value: cycle.id || `cycle-${index + 1}`,
-                label: `Цикл ${index + 1}: ${(cycle.situation || cycle.signal?.content || "без описания").slice(0, 48)}`,
+                label: `${w(`Цикл ${index + 1}`)}: ${(cycle.situation || cycle.signal?.content || "без описания").slice(0, 48)}`,
               }))}
               currentCycleId={selectedCycle.id || `cycle-${selectedCycleIndex + 1}`}
               onChange={(options) => updateCycle(selectedCycleIndex, { options })}

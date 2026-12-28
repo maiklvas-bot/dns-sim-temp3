@@ -1,3 +1,4 @@
+import { useCaseWords } from "../cases/words-context";
 import { Clock, CornerDownRight, Flag, Play } from "lucide-react";
 import type { SimCase, CaseOption, CaseCycle } from "@shared/simulation-content";
 
@@ -30,12 +31,13 @@ function resolveTarget(option: CaseOption, cycles: CaseCycle[], cycleIndex: numb
  * Цвет ветви — по знаку оценки (зелёный/красный/нейтральный).
  */
 export function CaseFlowDiagram({ caseItem }: { caseItem: SimCase | null | undefined }) {
+  const w = useCaseWords();
   const cycles = caseItem?.cycles || [];
 
   if (!caseItem || cycles.length === 0) {
     return (
       <div className="dns-flow-empty">
-        В кейсе ещё нет циклов. Добавьте цикл и варианты ответа — здесь появится дерево путей
+        {w("В кейсе ещё нет циклов. Добавьте цикл и варианты ответа")} — здесь появится дерево путей
         с тем, что произойдёт при каждом выборе студента.
       </div>
     );
@@ -58,7 +60,7 @@ export function CaseFlowDiagram({ caseItem }: { caseItem: SimCase | null | undef
             <div className="dns-flow-cycle-body">
               <div className="dns-flow-node">
                 <div className="dns-flow-node-head">
-                  <span className="dns-flow-node-badge">Цикл {cycle.cycle}</span>
+                  <span className="dns-flow-node-badge">{w(`Цикл ${cycle.cycle}`)}</span>
                   {cycle.priority && cycle.priority !== "normal" && (
                     <span className="dns-flow-prio" data-p={cycle.priority}>
                       {cycle.priority === "critical" ? "критично" : "важно"}
@@ -75,7 +77,7 @@ export function CaseFlowDiagram({ caseItem }: { caseItem: SimCase | null | undef
 
               <div className="dns-flow-options">
                 {options.length === 0 && (
-                  <div className="dns-flow-noopt">Нет активных вариантов ответа в этом цикле.</div>
+                  <div className="dns-flow-noopt">{w("Нет активных вариантов ответа в этом цикле.")}</div>
                 )}
                 {options.map((option, optionIndex) => {
                   const target = resolveTarget(option, cycles, cycleIndex);
@@ -88,7 +90,7 @@ export function CaseFlowDiagram({ caseItem }: { caseItem: SimCase | null | undef
                           <span className="dns-flow-score">{option.score > 0 ? `+${option.score}` : option.score}</span>
                           <span className="dns-flow-target" data-terminal={target.terminal}>
                             <CornerDownRight className="h-3 w-3" aria-hidden="true" />
-                            {target.label}
+                            {w(target.label)}
                           </span>
                           {Number(option.nextDelaySeconds) > 0 && (
                             <span className="dns-flow-delay">

@@ -3,9 +3,11 @@ const SOURCE_NAMES: Record<string, string> = { main_case: "Звонок", email:
 
 export const sourceName = (value: string) => SOURCE_NAMES[value] || value;
 
-/** «Циклы» кейса участник и администратор называют этапами. */
+/** «Циклы» кейса участник и администратор называют этапами; «Плей» — «Слушать». */
 export const stagesText = (value: string) =>
-  value.replace(/цикл(ами|ов|ы)/g, (_, end) => `этап${end}`).replace(/Цикл(ы)?/g, (_, end) => `Этап${end || ""}`);
+  value
+    .replace(/([Цц])икл(ами|ах|ов|ом|ам|ы|а|у|е)?(?![а-яё])/g, (_, first, end = "") => `${first === "Ц" ? "Э" : "э"}тап${end}`)
+    .replace(/Плей/g, "Слушать");
 
 /** Ноль в оценках означает «не измерялось». */
 export const measured = (value: unknown) => (Number(value) > 0 ? Number(value) : null);

@@ -87,7 +87,7 @@ import { MASTER_STEP_TITLES } from "./cases/master/case-master-support";
 import { CaseCorrectionsDialog } from "./cases/CaseCorrectionsDialog";
 import { CASE_AUTHORING_WIKI } from "./admin-wiki-content";
 import { useAdminWorkspace } from "./hooks/useAdminWorkspace";
-import AdminCab, { CAB_TABS } from "./cab/AdminCab";
+import AdminCab from "./cab/AdminCab";
 import { useStoreScene } from "@/features/simulation/desk/store-scene";
 import {
   MAX_COMPARISON_ITEMS,
@@ -282,7 +282,7 @@ export default function AdminPage() {
   }
 
   // Новый вид стоит рядом с прежним и берёт то же состояние; запросы делает только хук.
-  if (newView && CAB_TABS.has(tab)) {
+  if (newView) {
     return <AdminCab admin={admin} />;
   }
 
