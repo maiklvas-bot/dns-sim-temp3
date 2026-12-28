@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +18,8 @@ import {
 } from "../shared/simulation-scoring";
 import nodemailer from "nodemailer";
 import * as React from "react";
-import { buildReportFromSessionDetails } from "@/lib/report-data";
+import { setSimulationContentSnapshot } from "@/lib/runtime-content";
+import { buildPdfPayloadFromReport, buildReportFromSessionDetails, buildReportFromState } from "@/lib/report-data";
 
 // В report-data есть разметка значков, а tsx компилирует JSX по классической схеме.
 (globalThis as any).React = React;
@@ -783,6 +784,53 @@ async function main() {
         const report = reportWithZeroResult(source);
         assert.deepEqual([report.totalScore, report.avgScore], [4, 2], String(source));
       }
+    });
+
+    /** Итог одной смены двумя путями: участник считает по состоянию, оценщик по записи сервера. */
+    const twoReports = () => {
+      // Список компетенций отчёт берёт из контента: без него обе стороны пусты и сравнивать нечего.
+      const bootstrap = JSON.parse(readFileSync("script/bootstrap-content.json", "utf8"));
+      setSimulationContentSnapshot({ competencies: bootstrap.competencies, cases: [], emailCases: [], messengerCases: [], messengerChats: [], videoCases: [], assets: [] });
+      // planning и communication измерены; control измерен нулём; остальные критичные не измерялись.
+      const decisions = [
+        { caseId: "CASE-1", caseTitle: "Один", score: 3, competencyScores: { planning: 1, communication: 4, control: 0 }, rawEffects: {} },
+        { caseId: "CASE-2", caseTitle: "Два", score: 4, competencyScores: { communication: 5 }, rawEffects: {} },
+      ];
+      const competencyTotals = { planning: { total: 1, count: 1 }, communication: { total: 9, count: 2 }, control: { total: 0, count: 1 } };
+      const averages = calculateSimulationScoreSummary({ decisions, difficulty: "medium", settings: baseContent.settings, competencyTotals }).competencyAverages;
+      const state = {
+        decisions, competencyTotals, difficulty: "medium", timeLimit: 30, timeRemaining: 1500, pauses: [], metrics: {},
+        participantName: "Участник", assessorName: "Оценщик", isTestMode: false, sessionId: 1,
+      };
+      return {
+        participant: buildReportFromState(state as never, (id) => averages[id] ?? 0, baseContent.settings),
+        assessor: buildReportFromSessionDetails({
+          session: { id: 1, difficulty: "medium", participantName: "Участник", evaluatorName: "Оценщик" },
+          answers: decisions,
+          result: { totalScore: 7, averageScore: 3.5, competencyAverages: averages, scoreSource: "server" },
+        }, baseContent.settings),
+      };
+    };
+
+    await check("неизмеренная критичная компетенция не попадает в красные флаги ни на экране, ни в PDF — у участника", () => {
+      const report = twoReports().participant;
+      const expected = [{ id: "planning", score: 1 }, { id: "control", score: 0 }];
+      assert.deepEqual(report.redFlags, expected);
+      assert.deepEqual(buildPdfPayloadFromReport(report).redFlags, expected);
+    });
+
+    await check("итог участника и оценщика по одной смене совпадает: флаги, компетенции, балл, вердикт, PDF", () => {
+      const { participant, assessor } = twoReports();
+      const pick = (report: typeof participant | typeof assessor) => {
+        const pdf = buildPdfPayloadFromReport(report);
+        return {
+          redFlags: report.redFlags, overallAvg: report.overallAvg, verdict: report.verdict.level,
+          compScores: report.compScoresMap, strengths: report.strengths.map((item) => item.id),
+          weaknesses: report.weaknesses.map((item) => item.id), weakForPlan: report.weakForPlan.map((item) => item.id),
+          pdfFlags: pdf.redFlags, pdfScores: pdf.competencyScores,
+        };
+      };
+      assert.deepEqual(pick(participant), pick(assessor));
     });
 
     await check("название письма в 300 знаков с префиксом принимается в ответе и экспорте PDF", async () => {
