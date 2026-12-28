@@ -96,7 +96,8 @@ export function customersStep(ctx: HallCtx, dt: number) {
       }
     } else if (c.st !== "pay") c.inq = false;
     c.nw = c.st === "need" && at ? c.nw + dt : 0;
-    if (c.st === "go" && at) {
+    // с потерянным заказом до окна выдачи остаётся «идёт»: цифры, метки и обращения её ещё не видят
+    if (c.st === "go" && at && !(c.lost && c.d === "out" && c.w == null)) {
       c.st = c.d !== "out" ? "look" : c.lost ? "pick0" : "pick";
       c.t = 3 + ctx.rnd() * 7;
     } else if (c.st === "look" && c.t < 0) {

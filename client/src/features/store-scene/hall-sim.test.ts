@@ -5,7 +5,8 @@ import DATA from "./scene/scene.json";
 import { DEPT } from "./scene/dept";
 import { makeHeadless } from "./scene/headless";
 import type { Actor } from "./scene/types";
-import { crew, lostOrder, need, queue } from "./sim/context";
+import { crew, need, queue } from "./sim/context";
+import { atQueue, atWindow } from "./hall-checks";
 import { HallSim, STEP, crowdTarget, daypartOf } from "./sim/hall-sim";
 
 const grid = new NavGrid(DATA.occ as unknown as Box[]);
@@ -46,8 +47,11 @@ for (const seed of ["смена 1", "смена 2", "смена 3", "DNS-4817"])
     const waits = new Map<object, number>();
     const { sim } = shift(seed, 2400, (sim, sec) => {
       const { s } = sim;
-      for (const c of queue(s)) if (c.st === "q") assert.ok(c.inq, "в очереди только дошедшие");
-      for (const c of need(s)) assert.ok(!c.p.path.length, `ждущий продавца стоит на месте (${seed}, ${sec} с)`);
+      for (const c of queue(s)) assert.ok(atQueue(s, c), `в очереди только те, кто у кассы (${seed}, ${sec} с: ${c.p.x.toFixed(1)};${c.p.z.toFixed(1)})`);
+      for (const c of need(s))
+        assert.ok(DEPT[c.d].spots.some(([x, z]) => Math.hypot(c.p.x - x, c.p.z - z) < 1), `ждущий продавца стоит в своём отделе (${seed}, ${sec} с)`);
+      for (const c of s.customers)
+        if (c.st === "pick0" || (c.st === "pick" && c.w != null && !c.p.path.length)) assert.ok(atWindow(c), `ждущий заказ у окна выдачи (${seed}, ${sec} с)`);
       const all = [...s.customers.map((c) => c.p), ...s.staff.map((q) => q.p), s.me.p];
       for (const p of all) {
         if (!grid.isFree(p.x, p.z)) inFurniture.push(`${sec} с: ${p.name} ${p.x.toFixed(2)};${p.z.toFixed(2)}`);
@@ -137,7 +141,6 @@ test("на все варианты ответа зал отвечает без �
     assert.ok(answered >= 3, `вариант ${option}: ${answered}`);
     assert.ok(sim.personal.log.every((e) => e.result));
     assert.ok(sim.s.staff.every((s) => !s.hold), "никто не остался стоять возле игрока");
-    assert.equal(lostOrder(sim.s)?.st ?? "нет", lostOrder(sim.s) ? "pick0" : "нет");
   }
 });
 
@@ -189,7 +192,6 @@ test("оценщику личные обращения не приходят", (
 test("число людей и время суток", () => {
   assert.deepEqual([2, 7, 18, 30, 60, NaN].map(crowdTarget), [7, 7, 18, 30, 30, 17]);
   assert.deepEqual(["09:00", "11:59", "12:00", "16:59", "17:00"].map(daypartOf), [0, 0, 1, 1, 2]);
-  assert.ok(Object.keys(DEPT).length === 8);
 });
 
 console.log("тестов зала:", count);

@@ -61,7 +61,7 @@ export const workerLine = (who: Staff): Line =>
     : "Работаю. Нужно куда-то перейти?");
 
 export const staffStatus = (q: Staff, k: DeptId) =>
-  q.off ? "на обеде" : q.at === k ? "уже здесь"
+  q.off ? "на обеде" : q.hold ? "ждёт тебя" : q.at === k ? "уже здесь"
     : q.job ? `занят${fem(q) ? "а" : ""}: ${JB[q.job.k][0].toLowerCase()}`
     : (q.idle ? "без дела, " : "сейчас ") + (q.at ? PLC[q.at] : "в зале");
 

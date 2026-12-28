@@ -29,11 +29,16 @@ export type HallUpdate = SimInput & {
 };
 export type HotState = {
   zones: { dept: DeptId; name: string; text: string }[];
-  waiting: { id: string; name: string }[];
+  /** карточка посетителя появляется сразу; arrived говорит, дошёл ли он */
+  waiting: { id: string; name: string; arrived: boolean }[];
   /** до трёх меток зала словами: для журнала звонков */
   labels: string[];
 };
-export type PersonalSummary = { log: PersonalEntry[]; bought: number; left: number };
+export type PersonalSummary = {
+  log: PersonalEntry[]; bought: number; left: number;
+  /** сколько раз показано каждое обращение: хранит хозяин и отдаёт в shownPersonal */
+  shown: Record<string, number>;
+};
 export type HallEvents = { hot: HotState; openVisitor: string; progress: number; ready: void; personal: PersonalSummary };
 
 export type HallEnv = {
@@ -56,6 +61,8 @@ export type StoreHallOptions = {
   seed: string;
   /** материалы зала; index.ts подставляет свои */
   assets: HallAssets;
+  /** что уже показывали в этой смене, из события personal */
+  shownPersonal?: Record<string, number>;
   /** оценщик: только смотреть, без звуков и личных обращений */
   readOnly?: boolean;
   env?: Partial<HallEnv>;
@@ -131,7 +138,7 @@ export class StoreHall {
   private progress = -1;
   private isReady = false;
   private cardKey = "";
-  private logSize = 0;
+  private personalKey = "";
   private hotKey = "";
   private clockStart: { elapsed: number; minutes: number } | null = null;
   private minutesPerSecond = 0.3;
@@ -169,7 +176,7 @@ export class StoreHall {
     this.sim = new HallSim(scene, this.options.seed, {
       toast: (t) => this.view.toast(t),
       tell: (n, t) => this.view.tell(n, t),
-    }, this.readOnly);
+    }, this.readOnly, this.options.shownPersonal);
     this.sim.set(this.got);
     this.resize();
     this.pending.splice(0).forEach((f) => f());
@@ -227,14 +234,14 @@ export class StoreHall {
       const [level, text] = problem(sim.s, dept);
       return level === 2 ? [{ dept, name: DEPT[dept].n, text }] : [];
     });
-    const waiting = sim.visitors.list.map((v) => ({ id: v.id, name: v.name }));
+    const waiting = sim.visitors.list.map((v) => ({ id: v.id, name: v.name, arrived: v.arrived }));
     return { zones, waiting, labels: zones.slice(0, 3).map((z) => `${z.name}: ${z.text[0].toLowerCase()}${z.text.slice(1)}`) };
   }
   summary(): PersonalSummary {
     const sim = this.sim;
-    if (!sim) return { log: [], bought: 0, left: 0 };
+    if (!sim) return { log: [], bought: 0, left: 0, shown: { ...this.options.shownPersonal } };
     const all = Object.values(sim.s.stats);
-    return { log: [...sim.personal.log], bought: all.reduce((n, d) => n + d.buy, 0), left: all.reduce((n, d) => n + d.left, 0) };
+    return { log: [...sim.personal.log], bought: all.reduce((n, d) => n + d.buy, 0), left: all.reduce((n, d) => n + d.left, 0), shown: sim.personal.counts };
   }
 
   private act(action: string) {
@@ -273,6 +280,7 @@ export class StoreHall {
       const v = sim.visitors.current;
       if (v) { v.heard = true; this.emit("openVisitor", v.id); }
     }
+    if (this.dead) return;
     this.camera();
     this.render();
   }
@@ -308,7 +316,7 @@ export class StoreHall {
   }
 
   private voice(key: string, delay: number) {
-    if (!this.input.sound || this.readOnly) return;
+    if (this.dead || !this.input.sound || this.readOnly) return;
     this.env.clearTimeout(this.voiceTimer!);
     this.voiceTimer = this.env.setTimeout(() => {
       this.voiceTimer = undefined;
@@ -316,6 +324,7 @@ export class StoreHall {
     }, delay);
   }
   private sounds() {
+    if (this.dead) return; // обработчик события мог вызвать dispose
     const sim = this.sim, on = this.input.sound && this.input.running && this.visible && !this.readOnly;
     if (!on) { this.audio.hush(); return; }
     const speaking = this.input.busy || (!!sim?.card && this.audio.playing(sim.card.voice));
@@ -333,12 +342,16 @@ export class StoreHall {
       this.audio.hush("angry"); this.audio.hush("v-artem"); this.audio.hush("v-artem2"); this.audio.hush("v-nastya");
       if (card && this.input.sound) { this.audio.steps(); this.voice(card.voice, 450); }
     }
-    if (sim.personal.log.length !== this.logSize) {
-      this.logSize = sim.personal.log.length;
-      this.emit("personal", this.summary());
+    // и при показе, и при ответе: перезагрузка с открытой карточкой не должна показать её снова
+    const personalKey = `${sim.personal.log.length}|${JSON.stringify(sim.personal.counts)}`;
+    if (personalKey !== this.personalKey) {
+      const first = !this.personalKey;
+      this.personalKey = personalKey;
+      if (!first) this.emit("personal", this.summary());
     }
     const hot = this.hot(), hotKey = JSON.stringify(hot);
     if (hotKey !== this.hotKey) { this.hotKey = hotKey; this.emit("hot", hot); }
+    if (this.dead) return;
     const who = sim.s.staff.find((q) => !this.portraits.has(q.n) && !q.p.path.length);
     const shot = who && scene.portrait(who.p);
     if (who && shot) {
@@ -361,6 +374,7 @@ export class StoreHall {
         scene.preload();
         this.emit("ready", undefined);
       }
+      if (this.dead) return;
     }
     if (!this.visible) { this.last = now; return; }
     const running = sim.s.running;
@@ -382,6 +396,7 @@ export class StoreHall {
     if (this.uiAge > 0.25) {
       this.uiAge = 0;
       this.tick();
+      if (this.dead) return;
       this.view.update(m);
     }
     if (running && raw < 600 && scene.gl) {

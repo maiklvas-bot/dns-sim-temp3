@@ -81,6 +81,7 @@
 
 .store-hall .hall-names > span { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 15px; color: var(--glass-tag-ink); text-shadow: var(--glass-label-shadow); }
 .store-hall .hall-names > .nm { color: var(--c); }
+.store-hall .hall-names > .wait { padding: 1px 8px; border-radius: 999px; background: var(--glass-accent); color: var(--glass-accent-ink); text-shadow: none; }
 .store-hall .hall-names > .me { font-size: 17px; color: var(--glass-label-me); }
 
 /* реплики и мысли над людьми */

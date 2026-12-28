@@ -52,6 +52,7 @@ export function createHallView(container: HTMLElement, handlers: ViewHandlers): 
     tags.append(e);
   }
   const bubble = h("span", { class: "bb" }) as Keyed<HTMLSpanElement>;
+  const waitEls = new Map<string, HTMLSpanElement>();
   const people = (m: ViewModel) => [...m.sim.s.staff, m.sim.s.me];
   const build = (m: ViewModel) => {
     if (nameEls.length) return;
@@ -181,6 +182,17 @@ export function createHallView(container: HTMLElement, handlers: ViewHandlers): 
         think.style.visibility = placeCloud(scene, think, q.p, 1.62, 56, taken, area) ? "" : "hidden";
       }
     });
+    // «ждёт» только над тем, кто уже дошёл
+    const here = sim.visitors.list.filter((v) => v.arrived);
+    for (const [id, e] of Array.from(waitEls))
+      if (!here.some((v) => v.id === id)) { e.remove(); waitEls.delete(id); }
+    for (const v of here) {
+      let e = waitEls.get(v.id);
+      if (!e) { e = h("span", { class: "wait" }, "ждёт"); waitEls.set(v.id, e); names.append(e); }
+      placeName(scene, e, v.p);
+      e.style.transform += " translateY(-22px)";
+      e.style.opacity = dep && scene.hidden(v.p) ? "0" : "1";
+    }
     const b = sim.bubble;
     if (b) {
       if (bubble._key !== b.text) { bubble._key = b.text; puff(bubble, [b.text], "say"); }

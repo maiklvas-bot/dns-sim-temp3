@@ -7,7 +7,7 @@ export type CustomerState = "go" | "look" | "need" | "help" | "q" | "pay" | "pic
 export type Customer = {
   p: Actor; d: DeptId; st: CustomerState; t: number; i: number;
   /** ждёт лично игрока */ me?: boolean;
-  /** потерянный заказ: по приходу станет pick0 */ lost?: boolean;
+  /** потерянный заказ: pick0 только после того, как дошла до окна выдачи */ lost?: boolean;
   /** сколько секунд стоит и ждёт продавца */ nw: number;
   /** уже стоит в очереди, а не идёт к ней */ inq?: boolean;
   qi: number; o?: number; by?: Staff | null; kd?: "card" | "note"; h: number; w?: number | null; qw?: number | null;

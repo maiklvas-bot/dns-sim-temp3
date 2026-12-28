@@ -44,12 +44,18 @@ export class Personal {
   /** секунда смены, не раньше которой придёт следующее обращение */
   nextAt: number | null = null;
   private shown: Record<PersonalKind, number> = { artem: 0, client: 0, nastya: 0 };
-  private order = 0;
+  private order: number;
   private prepared = false;
   private customer: Customer | null = null;
   private artemAgain = false;
 
-  constructor(private ctx: HallCtx) {}
+  /** shownBefore: сколько раз каждое уже показывали в этой смене (после перезагрузки страницы). */
+  constructor(private ctx: HallCtx, shownBefore: Record<string, number> = {}) {
+    for (const k of ORDER) this.shown[k] = Math.max(0, Math.min(MAX_EACH, Math.floor(Number(shownBefore[k]) || 0)));
+    // продолжаем круг с того, кого показывали меньше
+    this.order = ORDER.findIndex((k) => this.shown[k] === Math.min(...ORDER.map((q) => this.shown[q])));
+  }
+  get counts(): Record<PersonalKind, number> { return { ...this.shown }; }
 
   private kind(): PersonalKind | null {
     for (let n = 0; n < ORDER.length; n++) {

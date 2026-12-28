@@ -26,8 +26,8 @@ export function sheetKey(d: SheetData): string {
   const line = who ? workerLine(who) : cloudLine(s, d.dep);
   return JSON.stringify([
     d.dep, d.worker, d.disabled, line && [line.who.n, line.where, line.text, d.portraits.get(line.who.n)],
-    who ? DEPT_IDS.map((k) => problem(s, k)) : [problem(s, d.dep), deptNumbers(s, d.dep, d.minutesPerSecond), s.staff.map((q) => [q.off, staffStatus(q, d.dep)]), crew(s, d.dep).filter((q) => q.idle).map((q) => q.n), s.me.at],
-    who && [who.off, who.at],
+    who ? DEPT_IDS.map((k) => problem(s, k)) : [problem(s, d.dep), deptNumbers(s, d.dep, d.minutesPerSecond), s.staff.map((q) => [q.off, q.hold, staffStatus(q, d.dep)]), crew(s, d.dep).filter((q) => q.idle).map((q) => q.n), s.me.at],
+    who && [who.off, who.hold, who.at],
   ]);
 }
 
@@ -35,7 +35,7 @@ export function sheet(d: SheetData): Child[] {
   const s = d.sim.s;
   if (d.worker != null) {
     const who = s.staff[d.worker];
-    const off = d.disabled || !!who.off;
+    const off = d.disabled || !!who.off || !!who.hold;
     const others = DEPT_IDS.filter((k) => k !== who.at).map((k) => [k, ...problem(s, k)] as const).sort((a, b) => b[1] - a[1]);
     return [
       head(named(who.n)),
@@ -55,7 +55,7 @@ export function sheet(d: SheetData): Child[] {
     h("div", { class: "dn" }, ...deptNumbers(s, k, d.minutesPerSecond).map(([n, label]) => h("span", {}, h("b", { class: "n" }, String(n)), h("small", {}, label)))),
     h("h3", {}, "Кого поставить сюда"),
     h("div", { class: "cw" },
-      ...s.staff.map((q, n) => choice(`put:${n}`, d.disabled || q.at === k || !!q.off, [named(q.n)], staffStatus(q, k))),
+      ...s.staff.map((q, n) => choice(`put:${n}`, d.disabled || q.at === k || !!q.off || !!q.hold, [named(q.n)], staffStatus(q, k))),
       choice("put:me", d.disabled || me === k || k === "cash" || k === "wh", ["Подойду сам"], me === k ? "ты здесь" : k === "cash" || k === "wh" ? "не твоя задача" : "до первого клиента")),
   ];
 }

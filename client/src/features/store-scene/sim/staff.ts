@@ -126,7 +126,11 @@ export function warehouseStep(ctx: HallCtx, s: Staff, dt: number) {
   }
 }
 const RV: Partial<Record<DeptId, string>> = { tv: "к телевизорам", pc: "к ноутбукам", big: "к бытовой технике", ph: "к смартфонам", acc: "к аксессуарам" };
-/** Свободный идёт в другой отдел, где никого из своих нет. */
+/**
+ * Свободный идёт в другой отдел, где никого из своих нет.
+ * Назначенный игроком (mine), кассир и выдача тоже прохаживаются: так задумано владельцем. Их отдел (at)
+ * при этом не меняется, прогулка помечается в rv, и как только в своём отделе ждут, они возвращаются.
+ */
 function roam(ctx: HallCtx, s: Staff) {
   const own = s.at === "cash" || s.at === "out" || s.mine;
   const free = SELL.filter((k) => k !== (s.rv ?? s.at) && !ctx.s.staff.some((q) => q !== s && (q.rv ?? q.at) === k));

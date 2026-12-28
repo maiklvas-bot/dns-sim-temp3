@@ -9,7 +9,7 @@ export function pickupStep(ctx: HallCtx, dt: number) {
   const st = ctx.s, sc = ctx.scene;
   const C = st.customers.filter((c) => c.d === "out" && ["go", "pick", "pick0"].includes(c.st));
   for (const c of C) c.o ??= st.seq++;
-  C.sort((a, b) => Number(b.st === "pick0") - Number(a.st === "pick0") || a.o! - b.o!);
+  C.sort((a, b) => Number(!!b.lost) - Number(!!a.lost) || a.o! - b.o!);
   const lost = C.find((c) => c.st === "pick0");
   if (st.me.at !== "out" && st.me.sl != null) free(ctx, st.me);
   const W = st.staff.filter((s) => s.at === "out" && !s.off && !s.hold && !s.job);
@@ -18,7 +18,7 @@ export function pickupStep(ctx: HallCtx, dt: number) {
   for (const s of W)
     if (s.sl == null) {
       const open = [0, 1, 2].filter((n) => !W.some((q) => q.sl === n));
-      const v = open.find((n) => C.some((c) => c.w === n && (c.st !== "pick0" || s.n === "Артём")));
+      const v = open.find((n) => C.some((c) => c.w === n && (!c.lost || s.n === "Артём")));
       s.sl = v ?? open[0] ?? -1;
       go(s);
     }
@@ -29,7 +29,8 @@ export function pickupStep(ctx: HallCtx, dt: number) {
   let q = 0;
   for (const c of C) {
     if (c.w != null) continue;
-    const w = windows.find((w) => !taken(w));
+    // ей окно достаётся и тогда, когда на выдаче некому освободить очередь: иначе она не дойдёт никогда
+    const w = windows.find((w) => !taken(w)) ?? (c.lost ? [0, 1, 2].find((n) => !taken(n)) : undefined);
     if (w != null) {
       c.w = w;
       c.qw = null;

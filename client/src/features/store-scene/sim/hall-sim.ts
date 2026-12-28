@@ -34,7 +34,7 @@ export class HallSim {
   input: SimInput = { elapsed: 0, running: false, clock: "09:00", day: 0, customersTarget: 17, busy: false };
   private filled = false;
 
-  constructor(scene: HallScene, seed: string, fx: HallEffects, readonly readOnly = false) {
+  constructor(scene: HallScene, seed: string, fx: HallEffects, readonly readOnly = false, shownPersonal?: Record<string, number>) {
     this.ctx = { scene, rnd: seeded(`${seed}:зал`), s: this.s, fx };
     for (const [n, at] of ROSTER) {
       const p = scene.person(true);
@@ -46,7 +46,7 @@ export class HallSim {
     scene.place(me, -2.6, 5.2);
     me.face = [0, 1];
     this.s.me = { ...newStaff("Ты", me, null), me: true };
-    this.personal = new Personal(this.ctx);
+    this.personal = new Personal(this.ctx, shownPersonal);
     this.visitors = new Visitors(this.ctx);
   }
 
@@ -112,6 +112,7 @@ export class HallSim {
   surge(n: number) { surge(this.ctx, n); }
   /** Второй на кассу: первый свободный из тех, кого не жалко снять. */
   sendToCash(): boolean {
+    if (this.s.staff.filter((q) => q.at === "cash" && !q.off).length >= 2) return false; // аппаратов два
     const s = ["Олег", "Настя", "Дима", "Артём"].map((n) => byName(this.s, n)!).find((q) => q.at !== "cash" && !q.off && !q.hold);
     if (!s) return false;
     assign(this.ctx, s, "cash");
@@ -127,13 +128,13 @@ export class HallSim {
       return;
     }
     const s: Staff | undefined = this.s.staff[who];
-    if (!s || s.off) return;
+    if (!s || s.off || s.hold) return; // hold: стоит возле игрока и ждёт ответа
     const from = s.at;
     assign(this.ctx, s, k);
     if (from && !crew(this.s, from).length) this.ctx.fx.toast(`${DEPT[from].n}: теперь никого`);
   }
   job(who: number, k: JobKind) {
     const s = this.s.staff[who];
-    if (s && !s.off) setJob(this.ctx, s, k);
+    if (s && !s.off && !s.hold) setJob(this.ctx, s, k);
   }
 }

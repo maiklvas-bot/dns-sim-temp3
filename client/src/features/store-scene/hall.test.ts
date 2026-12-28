@@ -102,7 +102,10 @@ assert.ok(a.seen.hot >= 1);
 
 a.hall.update(input(200));
 for (let s = 0; s < 60 && !a.seen.personal; s++) { a.hall.update(input(200 + s)); a.run(1); }
-assert.equal(a.seen.personal, 1, "личное обращение пришло и без ответа закрылось");
+assert.equal(a.seen.personal, 1, "о показанном обращении сообщено сразу");
+assert.deepEqual(Object.values(a.hall.summary().shown), [1, 0, 0]);
+a.run(20);
+assert.equal(a.seen.personal, 2, "без ответа карточка закрылась, и об этом сообщено");
 assert.ok(a.hall.summary().log.length === 1);
 
 a.hall.update(input(300, { running: false }));
@@ -110,6 +113,13 @@ assert.equal(a.playing.size, 0, "на паузе тихо");
 const before = JSON.stringify(a.hall.summary());
 a.run(30);
 assert.equal(JSON.stringify(a.hall.summary()), before, "на паузе зал стоит");
+
+/* dispose из обработчика события: звук после него не заводится */
+const d = open();
+d.hall.on("hot", () => d.hall.dispose());
+d.hall.update(input(0));
+d.run(5);
+assert.deepEqual([d.state.viewDisposed, d.playing.size, d.frames.size], [1, 0, 0]);
 
 /* dispose: ничего не остаётся */
 a.hall.update(input(301));
