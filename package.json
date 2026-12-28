@@ -15,6 +15,7 @@
     "test:browser": "node script/browser-acceptance.mjs",
     "test:desk": "node script/shift-desk-browser.mjs",
     "test:cabinet": "node script/cabinet-browser.mjs",
+    "test:admin": "node script/admin-browser.mjs",
     "test:scheme": "node script/check-scheme.mjs",
     "release:prune": "tsx script/prune-release.ts",
     "template:generate": "tsx script/generate-case-signal-template.ts",
