@@ -1,0 +1,202 @@
+/* Зал «живой магазин»: блок 1920×1080, всё под .store-hall. Цвета только из tokens.css. */
+.store-hall {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  color: var(--glass-ink);
+  font: 400 17px/1.42 "DNS RotondaC", "PT Sans", system-ui, sans-serif;
+  text-align: left;
+  user-select: none;
+}
+.store-hall * { box-sizing: border-box; min-width: 0; }
+.store-hall h2, .store-hall h3, .store-hall p { margin: 0; }
+.store-hall h2 { font-weight: 700; font-size: 25px; line-height: 1.2; }
+.store-hall h3 { font-weight: 700; font-size: 20px; line-height: 1.25; }
+.store-hall small { font-size: 17px; line-height: 1.35; }
+.store-hall button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; text-align: left; padding: 0; }
+.store-hall button[disabled] { cursor: default; }
+.store-hall button:focus-visible { outline: 3px solid var(--glass-accent); outline-offset: 2px; }
+.store-hall .row { display: flex; align-items: center; gap: 14px; }
+.store-hall .sp { flex: 1; }
+.store-hall .n { font-variant-numeric: tabular-nums; }
+.store-hall .warn { color: var(--glass-warn-text); }
+.store-hall .bad { color: var(--glass-bad-text); }
+.store-hall svg.i { width: 21px; height: 21px; flex: none; display: block; }
+
+/* стекло: прозрачная плитка, под ней видно зал, край ловит свет */
+.store-hall .lg {
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8) brightness(var(--glass-brightness));
+  backdrop-filter: blur(20px) saturate(1.8) brightness(var(--glass-brightness));
+  box-shadow: var(--glass-shadow);
+  border-radius: 28px;
+  color: var(--glass-ink);
+}
+
+/* кнопки и варианты */
+.store-hall .b, .store-hall .g {
+  height: 54px; border-radius: 16px; padding: 0 22px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+  gap: 10px; white-space: nowrap; flex: none; transition: transform 0.16s, box-shadow 0.16s, filter 0.16s, background 0.16s;
+}
+.store-hall .b { background: var(--glass-accent-fill); color: var(--glass-accent-ink); box-shadow: var(--glass-accent-shadow); }
+.store-hall .b[disabled] { filter: saturate(0.4) brightness(0.8); }
+.store-hall .g { background: var(--glass-up); box-shadow: var(--glass-up-shadow); }
+.store-hall .op {
+  display: grid; grid-template-columns: 36px 1fr; gap: 15px; width: 100%; padding: 13px 16px; border-radius: 18px; font-size: 18px; line-height: 1.38;
+  align-items: start; background: var(--glass-up); box-shadow: var(--glass-up-shadow); transition: transform 0.16s, filter 0.16s, box-shadow 0.2s;
+}
+.store-hall .op s { text-decoration: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: 18px; background: var(--glass-up); box-shadow: var(--glass-up-shadow); }
+.store-hall .g:hover, .store-hall .op:hover:not([disabled]) { filter: brightness(1.16); transform: translateY(-1px); }
+.store-hall .g:active, .store-hall .op:active { transform: translateY(1px); filter: brightness(0.95); }
+
+/* canvas и слои поверх него */
+.store-hall .hall-canvas { position: absolute; inset: 0; width: 1920px; height: 1080px; display: block; }
+.store-hall .hall-tags, .store-hall .hall-names { position: absolute; inset: 0; pointer-events: none; }
+.store-hall .hall-tags { z-index: 1; }
+.store-hall .tg {
+  position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 46px; height: 46px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  gap: 10px; color: var(--glass-tag-ink); font-weight: 700; font-size: 18px; white-space: nowrap; background: var(--glass-tag);
+  -webkit-backdrop-filter: blur(12px) saturate(1.7); backdrop-filter: blur(12px) saturate(1.7); box-shadow: var(--glass-tag-shadow);
+}
+.store-hall .tg * { pointer-events: none; }
+.store-hall .tg.w { padding: 0 18px 0 15px; }
+.store-hall .tg span { max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.store-hall .tg:hover { background: var(--glass-tag-hover); }
+.store-hall .tg.hot { background: var(--glass-tag-hot); }
+.store-hall .zin .tg:not(.cur) { opacity: 0; pointer-events: none; }
+.store-hall .zin .cur { opacity: 0; }
+.store-hall i.d0, .store-hall i.d1, .store-hall i.d2 { width: 13px; height: 13px; border-radius: 50%; flex: none; background: var(--glass-ok); box-shadow: 0 0 10px var(--glass-ok-glow); }
+.store-hall i.d1 { background: var(--glass-warn); box-shadow: 0 0 10px var(--glass-warn-glow); }
+.store-hall i.d2 { background: var(--glass-bad); box-shadow: 0 0 12px var(--glass-bad-glow); }
+
+/* у каждого сотрудника свой цвет имени: --c на тёмном, --k на светлом */
+.store-hall .nm-nastya { --c: var(--glass-name-nastya); --k: var(--glass-name-nastya-deep); }
+.store-hall .nm-oleg { --c: var(--glass-name-oleg); --k: var(--glass-name-oleg-deep); }
+.store-hall .nm-sveta { --c: var(--glass-name-sveta); --k: var(--glass-name-sveta-deep); }
+.store-hall .nm-artem { --c: var(--glass-name-artem); --k: var(--glass-name-artem-deep); }
+.store-hall .nm-dima { --c: var(--glass-name-dima); --k: var(--glass-name-dima-deep); }
+.store-hall .nm { color: var(--c); font-style: normal; font-weight: 700; }
+.store-hall.dns-glass-light .nm, .store-hall .cloud p .nm, .store-hall .cloud small .nm { color: var(--k); }
+
+.store-hall .hall-names > span { position: absolute; left: 0; top: 0; font-weight: 700; font-size: 15px; color: var(--glass-tag-ink); text-shadow: var(--glass-label-shadow); }
+.store-hall .hall-names > .nm { color: var(--c); }
+.store-hall .hall-names > .me { font-size: 17px; color: var(--glass-label-me); }
+
+/* реплики и мысли над людьми */
+.store-hall .th, .store-hall .hall-names > .bb {
+  display: grid; place-items: center; background: none; padding: 0; color: var(--glass-cloud-ink); font-weight: 400; line-height: 1.28; text-align: center;
+  text-shadow: none; border-radius: 0; filter: drop-shadow(0 8px 10px var(--glass-cloud-shadow));
+}
+.store-hall .hall-names > .bb { opacity: 0; transition: opacity 0.3s; font-size: 16px; white-space: nowrap; }
+.store-hall .hall-names > .bb.s { opacity: 1; }
+.store-hall .th { position: absolute; left: 0; top: 0; pointer-events: auto; font-size: 17px; white-space: nowrap; }
+.store-hall .th[hidden] { display: none; }
+.store-hall .tx { position: relative; display: block; width: max-content; max-width: 330px; white-space: normal; }
+.store-hall .bb .nm, .store-hall .th .nm { color: var(--k); }
+.store-hall .th .tx > * { display: block; }
+.store-hall .th b { color: var(--glass-cloud-accent); }
+.store-hall .pf { position: absolute; left: 0; top: 0; overflow: visible; }
+.store-hall .pf path, .store-hall .pf circle { fill: var(--glass-cloud); stroke: var(--glass-cloud-line); stroke-width: 2.4; stroke-linejoin: round; }
+.store-hall .th:hover .pf path, .store-hall .th:hover .pf circle { fill: var(--glass-cloud-hover); }
+
+/* часы, заметки, цифры, сообщения */
+.store-hall .hall-clock, .store-hall .hall-notes, .store-hall .hall-dock, .store-hall .hall-toast, .store-hall .hall-sheet, .store-hall .hall-say { z-index: 2; }
+.store-hall .hall-clock, .store-hall .hall-dock, .store-hall .nt, .store-hall .hall-toast, .store-hall .hall-say { background: var(--glass-bar); }
+.store-hall .hall-clock { position: absolute; left: 28px; top: 26px; width: 360px; height: 92px; display: flex; align-items: center; gap: 20px; padding: 0 24px; }
+.store-hall .hall-clock .time { font-size: 42px; font-weight: 700; }
+.store-hall .hall-clock .ln { margin-top: 8px; }
+.store-hall .ln { height: 7px; border-radius: 6px; background: var(--glass-down); box-shadow: var(--glass-down-shadow); position: relative; }
+.store-hall .ln i { display: block; height: 100%; border-radius: 6px; background: var(--glass-accent-ring); }
+.store-hall .hall-notes { position: absolute; left: 28px; top: 138px; width: 360px; display: grid; gap: 12px; }
+.store-hall .nt { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 24px; width: 100%; }
+.store-hall .nt .ic { width: 44px; height: 44px; border-radius: 14px; background: var(--glass-tile); display: grid; place-items: center; }
+.store-hall .nt b, .store-hall .nt small { display: block; line-height: 1.25; }
+.store-hall .nt.lt1 { box-shadow: var(--glass-shadow), inset 0 0 0 2px var(--glass-bad); }
+.store-hall .ib { width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; flex: none; transition: background 0.2s; }
+.store-hall .ib:hover { background: var(--glass-tile-hover); }
+.store-hall .hall-dock {
+  position: absolute; left: 50%; bottom: 26px; margin-left: -400px; width: 800px; height: 88px; padding: 0 14px; display: grid; grid-template-columns: repeat(4, 1fr);
+  align-items: center; white-space: nowrap; transition: margin 0.5s cubic-bezier(0.3, 0.8, 0.25, 1);
+}
+.store-hall .hall-dock span { text-align: center; }
+.store-hall .hall-dock b { display: block; font-size: 27px; font-weight: 900; line-height: 1.1; }
+.store-hall .hall-dock small { font-size: 16px; }
+.store-hall .hall-toast, .store-hall .hall-say {
+  position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 640px; padding: 14px 24px; border-radius: 22px; opacity: 0; pointer-events: none; text-align: center;
+}
+.store-hall .hall-toast { bottom: 134px; font-weight: 700; }
+.store-hall .hall-say { top: 26px; max-width: 760px; padding: 13px 24px; font-size: 18px; }
+.store-hall .hall-toast.s, .store-hall .hall-say.s { animation: hall-toast 4.6s; }
+.store-hall.shs .hall-dock { margin-left: -690px; }
+.store-hall.shs .hall-toast { left: 36%; }
+.store-hall.shs .hall-say { left: 43%; }
+.store-hall.pulled .hall-sheet, .store-hall.pulled .hall-notes { opacity: 0.3; filter: blur(3px); pointer-events: none; }
+.store-hall.carded .hall-dock { opacity: 0; pointer-events: none; }
+
+/* лист отдела и сотрудника */
+.store-hall .hall-sheet {
+  position: absolute; right: 28px; top: 118px; width: 620px; max-height: 936px; padding: 28px 30px; display: grid; gap: 16px; align-content: start; overflow: hidden auto;
+  transition: opacity 0.3s, filter 0.3s, transform 0.3s; border-radius: 34px; background: var(--glass-sheet);
+  -webkit-backdrop-filter: blur(26px) saturate(1.35) brightness(var(--glass-brightness));
+  backdrop-filter: blur(26px) saturate(1.35) brightness(var(--glass-brightness));
+}
+.store-hall .hall-sheet[hidden] { display: none; }
+.store-hall .hall-sheet h2 { font-size: 27px; }
+.store-hall .hall-sheet .b { height: 58px; }
+.store-hall .stt { display: flex; align-items: center; gap: 14px; padding: 17px 20px; border-radius: 22px; background: var(--glass-tile); font-size: 21px; }
+.store-hall .stt.s2 { background: var(--glass-bad-fill); }
+.store-hall .stt.s1 { background: var(--glass-warn-fill); }
+.store-hall .dn { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
+.store-hall .dn span { display: grid; gap: 4px; align-content: start; }
+.store-hall .dn b { font-size: 36px; font-weight: 900; line-height: 1; }
+.store-hall .dn small { font-size: 16.5px; line-height: 1.2; color: var(--glass-ink-strong); }
+.store-hall .cw { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 12px; }
+.store-hall .cw button { display: flex; flex-direction: column; justify-content: flex-start; padding: 13px 17px; border-radius: 20px; background: var(--glass-tile); box-shadow: inset 0 1px 0 var(--glass-edge-soft); transition: background 0.2s; }
+.store-hall .cw button:hover:not([disabled]) { background: var(--glass-tile-hover); }
+.store-hall .cw button[disabled] { opacity: 0.72; }
+.store-hall .cw b, .store-hall .cw small { display: block; line-height: 1.3; }
+.store-hall .cw b i { display: inline-block; margin-right: 9px; vertical-align: 1px; }
+
+/* облачко сотрудника в листе */
+.store-hall .cloud { display: grid; grid-template-columns: 60px 1fr; gap: 20px; align-items: center; }
+.store-hall .av { width: 60px; height: 60px; border-radius: 20px; font-size: 26px; font-weight: 900; display: grid; place-items: center; object-fit: cover; flex: none; background: var(--glass-up); box-shadow: var(--glass-up-shadow); }
+.store-hall .port { background: radial-gradient(circle at 50% 32%, color-mix(in srgb, var(--c) 62%, var(--glass-portrait-mix)), var(--glass-portrait-base) 95%); }
+.store-hall .cloud > div { position: relative; color: var(--glass-cloud-ink); padding: 32px 44px 32px 60px; filter: drop-shadow(0 8px 10px var(--glass-cloud-shadow)); }
+.store-hall .cloud > div > small, .store-hall .cloud > div > p { position: relative; }
+.store-hall .cloud small { display: block; color: var(--glass-cloud-ink2); }
+.store-hall .cloud p { color: var(--glass-cloud-ink); font-size: 20px; line-height: 1.32; margin-top: 2px; }
+
+/* карточка того, кто подошёл */
+.store-hall .hall-card > .who {
+  position: absolute; z-index: 6; left: 50%; bottom: 44px; width: 980px; margin-left: -490px; display: grid; grid-template-columns: 220px 1fr; gap: 28px; padding: 22px; border-radius: 40px;
+  -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(calc(var(--glass-brightness) * 0.86));
+  backdrop-filter: blur(26px) saturate(1.8) brightness(calc(var(--glass-brightness) * 0.86));
+}
+.store-hall.zd .hall-card > .who { left: 28px; margin-left: 0; width: 1200px; }
+.store-hall .who > img, .store-hall .who > .ini { width: 220px; height: 227px; object-fit: cover; border-radius: 26px; }
+.store-hall .who > .ini { display: grid; place-items: center; font-size: 84px; font-weight: 900; background: var(--glass-tile); }
+.store-hall .wt { display: grid; gap: 14px; align-content: center; }
+.store-hall .who .q { font-size: 29px; line-height: 1.2; }
+.store-hall .who .say { height: 38px; padding: 0 14px; font-size: 15px; margin-left: 12px; vertical-align: middle; }
+.store-hall .who .qa { display: grid; gap: 10px; grid-template-columns: repeat(3, auto); }
+.store-hall .who .qa .op { align-items: center; }
+.store-hall .who .free { opacity: 0.8; font-size: 15px; }
+
+.store-hall.nogl .hall-names, .store-hall.nogl .zin .tg:not(.cur) { display: none; }
+.store-hall.nogl .hall-tags::after { content: "3D на этом компьютере недоступно, зал показан картинкой"; position: absolute; left: 30px; bottom: 26px; color: var(--glass-tag-ink); text-shadow: var(--glass-label-shadow); width: 260px; font-size: 16px; line-height: 1.3; }
+
+@keyframes hall-toast { 0% { opacity: 0; translate: 0 -24px; } 7%, 86% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes hall-note { from { translate: -60px 0; opacity: 0; } }
+@keyframes hall-come { from { transform: translateY(120px) scale(0.94); opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .store-hall .nt { animation: hall-note 0.5s cubic-bezier(0.2, 0.9, 0.25, 1.1); }
+  .store-hall .still .nt, .store-hall .hall-notes.still .nt { animation: none; }
+  .store-hall .hall-card > .who { animation: hall-come 0.5s cubic-bezier(0.2, 0.9, 0.25, 1.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .store-hall * { transition: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .store-hall .lg, .store-hall .tg { background: var(--glass-opaque); }
+}
