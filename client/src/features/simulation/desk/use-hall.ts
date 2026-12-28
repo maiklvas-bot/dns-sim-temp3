@@ -81,5 +81,5 @@ export function useHall(container: RefObject<HTMLDivElement>, { run, seed, readO
   };
 
   const ready = Boolean(hall) && progress >= 1;
-  return { hall, ready, unavailable: failed || (late && !ready), progress, hot, report, keep };
+  return { hall, ready, unavailable: failed || (late && !ready), failed, progress, hot, report, keep };
 }

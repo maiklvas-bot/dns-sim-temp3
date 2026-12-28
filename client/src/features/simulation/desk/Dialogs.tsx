@@ -33,8 +33,11 @@ function Dialog({ label, className = "", onEscape, children }: { label: string; 
     return () => window.removeEventListener("keydown", keys);
   }, []);
   // Кнопка бывает недоступна в первый миг (зал грузится, ответ уходит): фокус ставим, когда она оживёт.
+  // У звонка и строки о связи фокус не забираем.
   useEffect(() => {
-    if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
+    const active = document.activeElement;
+    if (ref.current?.contains(active) || active?.closest(OUTSIDE)) return;
+    ref.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
   });
   return (
     <div className="sd-veil">

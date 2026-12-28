@@ -138,7 +138,6 @@ async function assertNoHiddenScroll(page) {
 
 async function playShift(browser, base, staff) {
   // Смена с запасом: на медленном раннере все шаги должны успеть случиться.
-  // Смена с запасом: на медленном раннере все шаги должны успеть случиться.
   const config = await staff.create("Приёмка С. Т.", { timeLimit: 40 });
   const { context, page, errors, requests } = await participant(browser, base, config.accessCode);
   const id = (name) => page.getByTestId(name);
@@ -176,6 +175,7 @@ async function playShift(browser, base, staff) {
       if (need.has("missed")) {
         await shot(page, "04-call");
         // Перезагрузка во время звонка. На паузе срок звонка стоит, поэтому результат не зависит от скорости машины.
+        // Перезагрузка идущего звонка без паузы здесь не проверяется: она закрыта только call-controller-check.
         await id("desk-dock-pause").click();
         await id("desk-resume").waitFor();
         await page.reload();
@@ -471,6 +471,26 @@ async function visitorFlow(browser, base, staff) {
   await context.close();
 }
 
+/** Звонок поверх «Завершить смену?»: фокус с клавиатуры доходит до «Ответить», окно его не забирает. */
+async function callOverDialog(browser, base, staff) {
+  const { context, page, errors } = await join(browser, base, staff, "Приёмка З. В.", { selectedCaseIds: ["CASE-03"] });
+  const id = (testId) => page.getByTestId(testId);
+  await start(page);
+  await front(page, 2);
+  await id("button-end").click();
+  await id("desk-finish-confirm").waitFor();
+  await id("desk-call").waitFor({ timeout: 120_000 });
+  await tabTo(page, "call-answer");
+  await page.waitForTimeout(2000);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "call-answer", "окно забрало фокус у «Ответить»");
+  await shot(page, "26-call-over-dialog");
+  await page.keyboard.press("Enter");
+  await id("desk-call").waitFor({ state: "detached" });
+  await page.waitForFunction(() => sessionStorage.getItem("rrs.runtime-draft")?.includes('"outcome":"answered"'));
+  assert.deepEqual(errors, [], errors.join("\n"));
+  await context.close();
+}
+
 /** Модуль зала не загрузился: задачи зала на дашборде, есть «Повторить»; заодно лимит пауз и окна. */
 async function brokenHall(browser, base, staff) {
   const block = async (route) => {
@@ -546,6 +566,10 @@ async function hungHall(browser, base, staff) {
   await front(page, 1);
   await page.getByText("Загружаю зал").waitFor();
   await shot(page, "25-hall-hung");
+  // Зависший, но не упавший модуль: через 20 секунд говорим «дольше обычного», а не «не загрузился».
+  await page.getByText("Зал загружается дольше обычного, задачи приходят на дашборд").waitFor({ timeout: 30_000 });
+  assert.equal(await page.getByText("Зал не загрузился").count(), 0);
+  await shot(page, "25-hall-slow");
   await context.close();
 }
 
@@ -579,7 +603,7 @@ try {
       if (storeScene === "on") {
         await oldScreen(browser, server.base, staff, { width: 1000, height: 700 }, "narrow");
         await playShift(browser, server.base, staff);
-        for (const scenario of [visitorFlow, lostAccess, brokenHall, hungHall]) {
+        for (const scenario of [callOverDialog, visitorFlow, lostAccess, brokenHall, hungHall]) {
           await scenario(browser, server.base, staff);
           console.log(`  ${scenario.name}`);
         }

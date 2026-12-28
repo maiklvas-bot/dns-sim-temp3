@@ -453,7 +453,7 @@ export default function ShiftDesk({ theme, status, tools, onResults }: {
           <div className="sd-hall-host" ref={hallRef} />
           {hall.unavailable ? (
             <div className="sd-hall-wait sd-glass" data-testid="desk-hall-failed" role="alert">
-              <b>Зал не загрузился, задачи приходят на дашборд</b>
+              <b>{hall.failed ? "Зал не загрузился" : "Зал загружается дольше обычного"}, задачи приходят на дашборд</b>
               {/* Неудачную загрузку модуля браузер запоминает до перезагрузки; смена восстановится из черновика. */}
               <button type="button" className="sd-btn sd-primary" onClick={() => window.location.reload()}>Повторить</button>
             </div>
