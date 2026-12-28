@@ -1,4 +1,5 @@
 /** Главная: что проверить до запуска и профиль компетенций «надо и факт». */
+import { stagesText } from "./words";
 import { useState } from "react";
 import { Check, ChevronRight, Plus, TriangleAlert, XCircle } from "lucide-react";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
@@ -39,7 +40,7 @@ export default function AdminHome({ admin, onOpen }: { admin: AdminWorkspaceApi;
             const content = (
               <>
                 <span className={TONE_CLASS[item.tone]}>{TONE[item.tone]}</span>
-                <span className="cab-pair cab-sp"><b>{item.title}</b><small>{item.note}</small></span>
+                <span className="cab-pair cab-sp"><b>{stagesText(item.title)}</b><small>{stagesText(item.note)}</small></span>
                 {item.tab && <ChevronRight />}
               </>
             );
@@ -49,12 +50,12 @@ export default function AdminHome({ admin, onOpen }: { admin: AdminWorkspaceApi;
           })}
         </section>
         <section className="cab-pn" data-testid="adm-profile">
-          <div className="cab-row"><h2 className="cab-sp">Профиль: надо и факт</h2><small>черта: надо</small></div>
+          <div className="cab-row"><h2 className="cab-sp">Профиль: ожидание и результат</h2><small>черта: ожидание</small></div>
           <small>
-            «Надо» — средний ожидаемый уровень по активным кейсам.{" "}
+            «Ожидание» — средний ожидаемый уровень по активным кейсам.{" "}
             {factOf
-              ? `«Факт» — результат одного прохождения: ${factOf} (выбран в «Результатах»).`
-              : "«Факт» появится, когда будет выбран результат в «Результатах»."}
+              ? `«Результат» — итог одного прохождения: ${factOf} (выбран в «Результатах»).`
+              : "«Результат» появится, когда будет выбрано прохождение в «Результатах»."}
           </small>
           {radarChartData.length === 0 && <p className="cab-mute">Нет данных о компетенциях.</p>}
           {rows.map((row) => (
@@ -64,7 +65,7 @@ export default function AdminHome({ admin, onOpen }: { admin: AdminWorkspaceApi;
                 {factOf && <i style={{ width: `${Math.min(100, row.fact * 20)}%` }} />}
                 {row.target > 0 && <u style={{ left: `${Math.min(99, row.target * 20)}%` }} />}
               </span>
-              <b className="cab-n">{factOf && row.fact > 0 ? score(row.fact) : "—"}</b>
+              {factOf && row.fact > 0 ? <b className="cab-n">{score(row.fact)}</b> : <small className="adm-none">{factOf ? "не измерялось" : "—"}</small>}
             </div>
           ))}
           {radarChartData.length > SHORT && (

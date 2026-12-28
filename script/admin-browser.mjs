@@ -118,6 +118,17 @@ async function screen(admin, name, tag) {
   const clipped = await page.locator(".cab-nav-items").evaluate((box) => box.scrollHeight - box.clientHeight);
   assert.ok(clipped <= 1, `меню обрезано на ${clipped}px: ${name} ${tag}`);
   await shot(page, `${name}-${tag}`);
+  await assertStickyHeader(page, `${name} ${tag}`);
+}
+
+/** Прокрутка до конца не уводит шапку экрана с её кнопками. */
+async function assertStickyHeader(page, where) {
+  const header = page.locator(".cab-main.adm-cab > .cab-hd");
+  if (!(await header.count())) return;
+  const scrolled = await page.locator(".cab-main.adm-cab").evaluate((node) => { node.scrollTop = node.scrollHeight; return node.scrollTop; });
+  const box = await header.first().boundingBox();
+  assert.ok(box && box.y >= -1 && box.y <= 40, `шапка ушла (${where}): y=${box?.y}, прокрутка ${scrolled}`);
+  await page.locator(".cab-main.adm-cab").evaluate((node) => { node.scrollTop = 0; });
 }
 
 async function homeUsersLog(admin, tag) {
@@ -278,7 +289,7 @@ async function results(admin, tag) {
   const rows = page.locator("[data-testid=adm-results] tbody tr");
   await open(page, "results");
   await rows.first().waitFor();
-  assert.equal(await rows.count(), 3);
+  assert.equal(await rows.count(), 7);
   assert.equal(await rows.filter({ hasText: "Пробный Ульян" }).locator("input[type=checkbox]").isDisabled(), true, "незавершённое попало в сравнение");
   await id("adm-results-status").selectOption("in_progress");
   await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 1);
@@ -286,7 +297,7 @@ async function results(admin, tag) {
   await id("adm-results-name").fill("Карина");
   await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 1);
   await id("adm-results-name").fill("");
-  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 3);
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 7);
   await screen(admin, "results", tag);
 
   // Выгрузки ограничены сервером (10 за 15 минут), поэтому только в тёмной теме.
@@ -299,6 +310,10 @@ async function results(admin, tag) {
   await rows.filter({ hasText: "Пробный Алексей" }).getByRole("button", { name: "Открыть" }).click();
   await id("adm-result-answers").getByText("штраф: -1").waitFor();
   await screen(admin, "results", `detail-${tag}`);
+  assert.equal(await page.getByText("main_case").count(), 0, "служебное слово в ответах");
+  await assertRadarLabels(page);
+  await id("adm-result-profile").scrollIntoViewIfNeeded();
+  await shot(page, `result-profile-${tag}`);
   if (download) {
     const pdf = page.waitForEvent("download");
     await id("adm-result-pdf").click();
@@ -319,6 +334,12 @@ async function results(admin, tag) {
   await id("adm-compare-table").waitFor();
   await page.locator("[data-testid=adm-compare-insights] article").nth(1).waitFor();
   assert.equal(await page.locator(".adm-person").count(), 2);
+  const planning = id("adm-compare-table").locator("tbody tr").filter({ has: page.locator("td:first-child", { hasText: /^Планирование$/ }) });
+  assert.match(await planning.innerText(), /не измерялось/);
+  assert.doesNotMatch(await id("adm-compare-table").innerText(), /\b0\.0\b/);
+  const karina = page.locator("[data-testid=adm-compare-insights] article").filter({ hasText: "Пробная Карина" });
+  assert.doesNotMatch(await karina.locator("ul").first().innerText(), /Планирование/);
+  assert.doesNotMatch(await karina.locator("ul").nth(1).innerText(), /Планирование/);
   await screen(admin, "comparison", tag);
   await id("adm-compare-insights").scrollIntoViewIfNeeded();
   await shot(page, `comparison-insights-${tag}`);
@@ -335,6 +356,22 @@ async function results(admin, tag) {
   await id("adm-compare-empty").waitFor();
   await id("adm-compare-pick").click();
   await rows.first().waitFor();
+
+  const five = ["Алексей", "Карина", "Борис", "Вера", "Глеб"];
+  for (const [index, name] of five.entries()) {
+    await rows.filter({ hasText: name }).locator("input[type=checkbox]").check();
+    if (index < 2) continue;
+    await id("adm-results-compare").click();
+    await page.waitForFunction((count) => document.querySelectorAll(".adm-person").length === count
+      && !document.querySelector("[data-testid=adm-compare-table]")?.textContent.includes("..."), index + 1);
+    await screen(admin, "comparison", `${index + 1}-${tag}`);
+    await id("adm-compare-pick").click();
+    await rows.first().waitFor();
+  }
+  assert.equal(await rows.filter({ hasText: "Дина" }).locator("input[type=checkbox]").isDisabled(), true, "шестой человек попал в сравнение");
+  await id("adm-results-compare").click();
+  await id("adm-compare-clear").click();
+  await id("adm-compare-pick").click();
 }
 
 /** Удаление результата — один раз за прогон: база общая. */
@@ -347,11 +384,88 @@ async function removeResult(admin) {
   const answer = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/api/admin/results/"));
   await page.getByTestId("adm-result-remove").click();
   assert.ok((await answer).ok(), "удаление результата");
-  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 2);
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 6);
   await page.waitForTimeout(800);
   // Общий хук до обновления списка успевает снова запросить детали удалённого (так и в прежнем виде).
-  const gone = admin.errors.filter((text) => !/404.*\/api\/staff\/results\/3/.test(text));
+  const gone = admin.errors.filter((text) => !/404.*\/api\/staff\/results\/7/.test(text));
   admin.errors.splice(0, admin.errors.length, ...gone);
+}
+
+/** Подписи радара целиком внутри своей панели. */
+async function assertRadarLabels(page) {
+  const outside = await page.locator(".adm-radar").evaluate((box) => {
+    const frame = box.getBoundingClientRect();
+    return [...box.querySelectorAll(".recharts-polar-angle-axis text")]
+      .filter((node) => { const r = node.getBoundingClientRect(); return r.left < frame.left - 1 || r.right > frame.right + 1; })
+      .map((node) => node.textContent);
+  });
+  assert.deepEqual(outside, [], "подписи радара за краем");
+}
+
+/**
+ * Письма трёх видов и удаление результата: прежний и новый вид шлют одно и то же.
+ * Ответ сервера подменяется, поэтому письма не уходят и база не меняется.
+ */
+async function sameRequests(browser, base) {
+  const sent = [];
+  for (const size of [[1000, 700], SIZES[1]]) {
+    const fresh = size[0] >= 1024;
+    const admin = await adminPage(browser, base, size, "dark");
+    const { page } = admin;
+    await page.route((url) => url.pathname.startsWith("/api/staff/mail/") || url.pathname.startsWith("/api/admin/results/"),
+      (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+    page.on("dialog", (dialog) => dialog.accept());
+    const oldNav = (name) => page.locator(".dns-admin-structure-nav").getByRole("button", { name }).click();
+    if (fresh) {
+      await open(page, "results");
+      await page.locator("[data-testid=adm-results] tbody tr").filter({ hasText: "Алексей" }).locator("input[type=checkbox]").check();
+      await page.getByTestId("adm-results-compare").click();
+    } else {
+      await oldNav("Сравнение");
+      await page.getByRole("button", { name: "Очистить" }).click();
+      await page.locator("label").filter({ hasText: "Пробный Алексей" }).locator("input[type=checkbox]").check();
+    }
+    const mails = [];
+    for (const [mode, oldTitle, cta, fill] of [
+      ["contact", "Связаться с участником", "Отправить письмо", [["Сообщение", "Приходите на разбор"]]],
+      ["results", "Отправить отчёт на почту", "Отправить с PDF", [["Комментарий к результатам", "Хорошая смена"]]],
+      ["training", "Назначить обучение", "Назначить и уведомить", [["Дата обучения", "2027-01-15"], ["Комментарий (необязательно)", "Зал 2"]]],
+    ]) {
+      const opener = fresh ? page.locator(`[data-testid^=adm-mail-${mode}-]`).first() : page.getByTitle(oldTitle).first();
+      await page.waitForFunction(() => !document.body.textContent.includes("Загрузка деталей"));
+      await opener.click();
+      const dialog = page.getByRole("dialog");
+      for (const [label, value] of fill) await dialog.locator("label").filter({ hasText: label }).locator("input, textarea").fill(value);
+      const request = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname.startsWith("/api/staff/mail/"));
+      await dialog.getByRole("button", { name: cta }).click();
+      const posted = await request;
+      mails.push({ path: new URL(posted.url()).pathname, body: posted.postDataJSON() });
+      await dialog.getByRole("button", { name: "Готово" }).click();
+      await dialog.waitFor({ state: "detached" });
+    }
+    const removal = page.waitForRequest((r) => r.method() === "DELETE");
+    if (fresh) {
+      await open(page, "passes");
+      await page.locator("[data-testid=adm-results] tbody tr").filter({ hasText: "Карина" }).getByRole("button", { name: "Открыть" }).click();
+      await page.getByTestId("adm-result-delete").click();
+      await page.getByTestId("adm-result-remove").click();
+    } else {
+      await oldNav("Результаты");
+      await page.getByRole("button", { name: /Пробная Карина/ }).click();
+      await page.getByRole("button", { name: "Удалить" }).click();
+    }
+    const removed = await removal;
+    sent.push({ mails, removed: new URL(removed.url()).pathname });
+    assert.deepEqual(admin.errors, [], admin.errors.join("\n"));
+    await admin.context.close();
+  }
+  const [before, after] = sent;
+  assert.equal(before.mails.length, 3);
+  assert.equal(before.mails[0].body.to, "proba0@example.test");
+  assert.equal(before.mails[2].body.trainingDate, "2027-01-15");
+  // Дата внутри PDF — момент формирования, она у двух прогонов своя.
+  const strip = (value) => JSON.parse(JSON.stringify(value, (key, item) => (key === "generatedAt" || key === "exportedAt" ? undefined : item)));
+  assert.deepEqual(strip(after), strip(before), "письма или удаление расходятся с прежним видом");
 }
 
 /** off или окно уже 1024 px: прежний кабинет. */
@@ -373,6 +487,7 @@ try {
       if (storeScene === "on") {
         await oldView(browser, server.base, [1000, 700], "narrow");
         await sameSettings(browser, server.base);
+        await sameRequests(browser, server.base);
         await newView(browser, server.base);
       } else {
         await oldView(browser, server.base, SIZES[1], "off");

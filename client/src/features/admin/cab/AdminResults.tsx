@@ -4,6 +4,7 @@ import { ArrowLeft, Download, FileSpreadsheet, Trash2 } from "lucide-react";
 import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip } from "recharts";
 import { CabDialog } from "@/features/cabinet/CabDialog";
 import { MAX_COMPARISON_ITEMS, formatDateTimeLabel, formatScoreValue, formatTechnicalStatus } from "../admin-model";
+import { measured, sourceName } from "./words";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 
 const comparable = (item: any) => item.technicalStatus === "completed" || item.technicalStatus === "interrupted";
@@ -62,8 +63,8 @@ function List({ admin, onCompare, onOpen }: { admin: AdminWorkspaceApi; onCompar
                           <td><b>{item.participantName}</b></td>
                           <td>{formatDateTimeLabel(item.startedAt)}</td>
                           <td><Status value={item.technicalStatus} /></td>
-                          <td><b className="cab-n">{item.totalScore}</b></td>
-                          <td className="cab-n">{formatScoreValue(item.averageScore)}</td>
+                          <td>{measured(item.averageScore) ? <b className="cab-n">{item.totalScore}</b> : "—"}</td>
+                          <td className="cab-n">{measured(item.averageScore) ? formatScoreValue(item.averageScore) : "—"}</td>
                           <td className="cab-mute cab-n">#{id}</td>
                           <td className="adm-end"><button type="button" className="cab-btn" onClick={() => onOpen(item.id)} data-testid={`adm-result-open-${id}`}>Открыть</button></td>
                         </tr>
@@ -76,6 +77,54 @@ function List({ admin, onCompare, onOpen }: { admin: AdminWorkspaceApi; onCompar
         {exported && <small>В Excel вторым листом уйдут ответы из выделенной строки: {exported.participantName}.</small>}
       </section>
     </>
+  );
+}
+
+/** Подпись оси в несколько строк: длинные названия не выходят за край. */
+function AxisLabel({ x, y, textAnchor, payload }: any) {
+  const lines = String(payload.value).split(" ");
+  return (
+    <text x={x} y={y - (lines.length - 1) * 6} textAnchor={textAnchor} fill="var(--cab-ink2)" fontSize={12}>
+      {lines.map((line, index) => <tspan key={index} x={x} dy={index ? 13 : 0}>{line}</tspan>)}
+    </text>
+  );
+}
+
+/** Ожидание и результат только по измеренным компетенциям: пропуск не рисуется нулём. */
+function Profile({ data, participant }: { data: Array<{ competency: string; target: number; fact: number }>; participant?: string }) {
+  const known = data.filter((row) => measured(row.fact));
+  const rest = data.filter((row) => !measured(row.fact));
+  return (
+    <section className="cab-pn" data-testid="adm-result-profile">
+      <h2>Компетенции: ожидание и результат</h2>
+      <small>Ожидание — профиль по текущему набору кейсов. Результат — выбранное прохождение{participant ? `: ${participant}` : ""}.</small>
+      {known.length >= 3 ? (
+        <div className="adm-radar">
+          <ResponsiveContainer width="100%" height="100%">
+            <RadarChart data={known.map((row) => ({ ...row, target: measured(row.target) }))} outerRadius="62%">
+              <PolarGrid stroke="var(--cab-fill-hover)" />
+              <PolarAngleAxis dataKey="competency" tick={<AxisLabel />} />
+              <PolarRadiusAxis angle={90} domain={[0, 5]} tick={{ fill: "var(--cab-ink2)", fontSize: 10 }} />
+              <Tooltip contentStyle={{ background: "var(--cab-opaque)", border: "none", borderRadius: 12 }} labelStyle={{ color: "var(--glass-ink)" }} />
+              <Legend wrapperStyle={{ fontSize: 13 }} />
+              <Radar name="Ожидание" dataKey="target" stroke="var(--cab-ink2)" strokeDasharray="5 4" fill="var(--cab-ink2)" fillOpacity={0.08} strokeWidth={2} />
+              <Radar name="Результат" dataKey="fact" stroke="var(--glass-accent-ring)" fill="var(--glass-accent-ring)" fillOpacity={0.18} strokeWidth={2} />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+      ) : known.map((row) => (
+        <div key={row.competency} className="adm-comp">
+          <span>{row.competency}</span>
+          <span className="cab-ln">
+            <i style={{ width: `${Math.min(100, row.fact * 20)}%` }} />
+            {measured(row.target) && <u style={{ left: `${Math.min(99, row.target * 20)}%` }} />}
+          </span>
+          <b className="cab-n">{row.fact.toFixed(1)}</b>
+        </div>
+      ))}
+      {known.length > 0 && known.length < 3 && <small>Черта — ожидание. Диаграмма строится от трёх измеренных компетенций.</small>}
+      {rest.length > 0 && <small data-testid="adm-result-unmeasured">Не измерялось: {rest.map((row) => row.competency).join(", ")}.</small>}
+    </section>
   );
 }
 
@@ -99,7 +148,7 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
       {!data ? <p className="cab-mute">{resultDetailQuery.isError ? "Детали результата не загрузились." : "Загрузка деталей результата…"}</p> : (
         <>
           <div className="cab-equal cab-col3">
-            {([["Начало", formatDateTimeLabel(session.startedAt)], ["Завершение", formatDateTimeLabel(session.completedAt)], ["Баллы и средний", `${data.result?.totalScore || 0} / ${data.result?.averageScore || 0}`]] as const).map(([label, value]) => (
+            {([["Начало", formatDateTimeLabel(session.startedAt)], ["Завершение", formatDateTimeLabel(session.completedAt)], ["Баллы и средний", measured(data.result?.averageScore) ? `${data.result.totalScore} / ${data.result.averageScore}` : "не измерялось"]] as const).map(([label, value]) => (
               <div key={label} className="cab-tile"><small>{label}</small><b className="cab-n">{value}</b></div>
             ))}
           </div>
@@ -114,7 +163,7 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
                       <b>{answer.caseTitle}</b>
                       <b className="cab-n">{answer.score}</b>
                     </div>
-                    <small>{answer.details?.channelLabel || answer.sourceType} • {answer.simTime}</small>
+                    <small>{answer.details?.channelLabel || sourceName(answer.sourceType)} • {answer.simTime}</small>
                     <span>{answer.optionText}</span>
                     {(answer.details?.timerPenalty ?? 0) > 0 && <span className="cab-chip cab-bad">штраф: -{answer.details.timerPenalty}</span>}
                     {answer.details?.timer?.label && (
@@ -128,23 +177,7 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
                 ))}
               </div>
             </section>
-            <section className="cab-pn">
-              <h2>Компетенции: надо и факт</h2>
-              <small>НАДО — ожидаемый профиль по текущему набору кейсов. ФАКТ — результат выбранного прохождения{selectedResultSummary ? `: ${selectedResultSummary.participantName}` : ""}.</small>
-              <div className="adm-radar">
-                <ResponsiveContainer width="100%" height="100%">
-                  <RadarChart data={radarChartData} outerRadius="72%">
-                    <PolarGrid stroke="var(--cab-fill-hover)" />
-                    <PolarAngleAxis dataKey="competency" tick={{ fill: "var(--cab-ink2)", fontSize: 12 }} />
-                    <PolarRadiusAxis angle={90} domain={[0, 5]} tick={{ fill: "var(--cab-ink2)", fontSize: 10 }} />
-                    <Tooltip contentStyle={{ background: "var(--cab-opaque)", border: "none", borderRadius: 12 }} labelStyle={{ color: "var(--glass-ink)" }} />
-                    <Legend wrapperStyle={{ fontSize: 13 }} />
-                    <Radar name="НАДО" dataKey="target" stroke="var(--cab-ink2)" strokeDasharray="5 4" fill="var(--cab-ink2)" fillOpacity={0.08} strokeWidth={2} />
-                    <Radar name="ФАКТ" dataKey="fact" stroke="var(--glass-accent-ring)" fill="var(--glass-accent-ring)" fillOpacity={0.18} strokeWidth={2} />
-                  </RadarChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
+            <Profile data={radarChartData} participant={selectedResultSummary?.participantName} />
           </div>
         </>
       )}

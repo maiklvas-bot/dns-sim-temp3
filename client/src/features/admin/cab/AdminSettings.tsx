@@ -1,4 +1,5 @@
 /** Настройки: ритм смены, звуки и картинки, инструкция участнику, почта сервера. */
+import FileButton from "./FileButton";
 import { Pause, Play } from "lucide-react";
 import { getSignalSoundOptions, resolveChannelSoundSource, type SignalSoundOption } from "@/data/audio-map";
 import {
@@ -122,16 +123,10 @@ function Upload({ label, accept, onUploaded, admin, testId }: {
   testId: string;
 }) {
   return (
-    <label className="cab-label">
-      <span>{label}</span>
-      <input type="file" accept={accept} className="cab-field adm-file" data-testid={testId} disabled={admin.uploading}
-        onChange={async (event) => {
-          const file = event.target.files?.[0];
-          if (!file) return;
-          const assetId = await admin.handleUploadAsset(file);
-          if (assetId) onUploaded(assetId);
-        }} />
-    </label>
+    <FileButton label={label} accept={accept} testId={testId} disabled={admin.uploading} onFile={async (file) => {
+      const assetId = await admin.handleUploadAsset(file);
+      if (assetId) onUploaded(assetId);
+    }} />
   );
 }
 
@@ -170,7 +165,7 @@ function Media({ admin }: { admin: AdminWorkspaceApi }) {
             {selected && <small>{selected.description}</small>}
             <Upload admin={admin} label="Загрузить звук" accept={AUDIO_TYPES} testId={`adm-upload-${field.key}`} onUploaded={(id) => set(field.key, id)} />
             <div className="cab-row">
-              <button type="button" className="cab-btn" onClick={() => togglePreviewAudio(previewKey, url)} data-testid={`adm-play-${field.key}`}><Play />Плей</button>
+              <button type="button" className="cab-btn" onClick={() => togglePreviewAudio(previewKey, url)} data-testid={`adm-play-${field.key}`}><Play />Слушать</button>
               <button type="button" className="cab-btn" onClick={() => playing && togglePreviewAudio(previewKey, url)}><Pause />Пауза</button>
             </div>
           </section>

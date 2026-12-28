@@ -1,6 +1,6 @@
 /* Кабинет администратора в новом виде. Дополняет cabinet.css, всё под .cab-scope; цвета из tokens.css. */
 .cab-scope .adm-filter { width: auto; flex: 0 1 230px; height: 46px; }
-.cab-scope .adm-comp { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) 40px; gap: 14px; align-items: center; padding: 4px 0; }
+.cab-scope .adm-comp { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) 62px; gap: 14px; align-items: center; padding: 4px 0; }
 .cab-scope .adm-comp b { text-align: right; }
 .cab-scope td.adm-wrap { max-width: 320px; overflow-wrap: anywhere; }
 .cab-scope .adm-pre { max-height: 40vh; margin: 6px 0 0; overflow: auto; padding: 12px 14px; border-radius: 14px; background: var(--cab-fill); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -10,7 +10,6 @@
 .cab-scope .adm-scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
 .cab-scope .adm-scale i { height: 10px; border-radius: 5px; background: var(--glass-down); box-shadow: var(--glass-down-shadow); }
 .cab-scope .adm-scale i.adm-on { background: var(--glass-accent-fill); }
-.cab-scope .adm-file { padding-top: 13px; font-size: 15px; }
 .cab-scope .adm-preview { width: 100%; max-height: 240px; border-radius: 16px; object-fit: contain; background: var(--cab-fill); }
 .cab-scope textarea.adm-code { min-height: 320px; font-family: ui-monospace, monospace; font-size: 13px; }
 .cab-scope .cab-tile .cab-label > span { font-weight: 700; }
@@ -33,7 +32,7 @@
 .cab-scope .adm-check { width: 22px; height: 22px; accent-color: var(--glass-accent-ring); }
 .cab-scope tr.adm-current td { background: var(--cab-fill); }
 .cab-scope td.adm-end { padding-right: 0; text-align: right; }
-.cab-scope .adm-radar { height: 380px; }
+.cab-scope .adm-radar { height: 440px; }
 .cab-scope .adm-answer-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .cab-scope .cab-tile .cab-chip { justify-self: start; }
 .cab-scope .adm-people { display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
@@ -48,3 +47,15 @@
 .cab-scope .adm-best { color: var(--cab-ok); }
 .cab-scope .adm-ul { margin: 2px 0 0; padding-left: 18px; list-style: disc; }
 .cab-scope .adm-ol { list-style: decimal; }
+
+.cab-scope .adm-none { font-size: 13px; font-weight: 400; color: var(--cab-ink2); }
+.cab-scope .adm-comp small.adm-none { grid-column: auto; text-align: right; line-height: 1.2; }
+.cab-scope .adm-pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cab-scope .adm-pick small { min-width: 0; overflow-wrap: anywhere; }
+.cab-scope .adm-pick label.cab-btn { position: relative; flex: none; cursor: pointer; }
+.cab-scope .adm-pick label.cab-btn:focus-within { outline: 2px solid var(--glass-accent-ring); }
+.cab-scope .adm-pick-input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+
+/* Шапка с действиями остаётся на виду при прокрутке. */
+.cab2 .cab-main.adm-cab { padding-top: 0; }
+.cab2 .cab-main.adm-cab > .cab-hd { position: sticky; top: 0; z-index: 6; margin-top: 20px; background: var(--cab-opaque); }

@@ -1,16 +1,20 @@
-// Три прохождения для приёмки кабинета администратора: два завершённых и одно в работе.
+// Прохождения для приёмки кабинета администратора: шесть завершённых и одно в работе.
 // Пишет только в базу из SQLITE_PATH.
 import { sessionStorage } from "../server/session-storage";
 
 if (!process.env.SQLITE_PATH) throw new Error("SQLITE_PATH не задан");
 
 const people = [
-  ["Пробный Алексей", "completed", 4],
-  ["Пробная Карина", "completed", 3],
-  ["Пробный Ульян", "in_progress", 2],
+  ["Пробный Алексей", "completed", 4, { communication: 4, responsibility: 5, planning: 3 }],
+  ["Пробная Карина", "completed", 3, { communication: 3, responsibility: 4 }],
+  ["Пробный Борис", "completed", 2, { communication: 2 }],
+  ["Пробная Вера", "completed", 5, { planning: 5 }],
+  ["Пробный Глеб", "completed", 1, { communication: 1 }],
+  ["Пробная Дина", "completed", 3, { responsibility: 3 }],
+  ["Пробный Ульян", "in_progress", 2, { communication: 2 }],
 ] as const;
 
-people.forEach(([participantName, technicalStatus, score], index) => {
+people.forEach(([participantName, technicalStatus, score, competencies], index) => {
   const session = sessionStorage.createSimulationSession({
     participantName,
     participantEmail: `proba${index}@example.test`,
@@ -35,6 +39,6 @@ people.forEach(([participantName, technicalStatus, score], index) => {
     sessionId: session.id,
     totalScore: score,
     averageScore: score,
-    competencyAveragesJson: JSON.stringify({ communication: score, responsibility: 5 - index }),
+    competencyAveragesJson: JSON.stringify(competencies),
   });
 });
