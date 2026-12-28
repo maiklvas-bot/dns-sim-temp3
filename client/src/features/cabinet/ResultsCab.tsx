@@ -1,6 +1,8 @@
 /** Итоги в новом виде: пять вкладок, предпросмотр, PDF и Excel. Данные и действия — из useResultsReport. */
 import { AlertTriangle, ArrowLeft, Download, FileText, Loader2, Mail, RotateCcw } from "lucide-react";
 import LinkBanner from "@/components/link-banner";
+import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
+import { ruleLabel } from "@shared/skipped-tasks";
 import type { ResultsReport } from "@/hooks/useResultsReport";
 import type { useShiftExtras } from "@/hooks/useShiftExtras";
 import type { useResultsViewState } from "@/hooks/useResultsViewState";
@@ -87,7 +89,7 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
           <span className="cab-av" aria-hidden="true">{initials}</span>
           <div className="cab-hd-title">
             <h1>{participantName || "Результаты симуляции"}</h1>
-            <small>Оценщик: {assessorName || "—"} • Сложность: {DIFFICULTY[difficulty] ?? "Средний"} • {totalMinutes} мин{completedAt && ` • ${completedAt}`}</small>
+            <small>Оценщик: {assessorName || "—"} • Сложность: {DIFFICULTY[difficulty] ?? "Средний"} • {totalMinutes} мин{completedAt && ` • ${completedAt}`}{staff && ` • ${ruleLabel(report.scoringRule)}`}</small>
           </div>
           {persistedSessionId == null && (
             <button type="button" className="cab-btn" onClick={handleRestart} data-testid="button-restart"><RotateCcw />Новая симуляция</button>
@@ -124,6 +126,8 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
         {preview ? (
           <div className="cab-stack cab-gap" data-testid="results-preview">
             <P.Verdict {...part} />
+            <SkippedNotice skipped={report.skipped} className="cab-pn" />
+            {staff && <SkippedList report={report.taskReport} className="cab-pn" />}
             <P.Numbers {...part} preview />
             <P.Pauses {...part} />
             <P.Competencies {...part} />
@@ -141,6 +145,8 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
             {tab === 0 ? (
               <div className="cab-stack cab-gap">
                 <P.RedFlags {...part} />
+                <SkippedNotice skipped={report.skipped} className="cab-pn" />
+                {staff && <SkippedList report={report.taskReport} className="cab-pn" />}
                 <div className="cab-split">
                   <div className="cab-stack cab-gap"><P.Verdict {...part} /><P.Impactful {...part} /></div>
                   <div className="cab-stack cab-gap"><P.Numbers {...part} /><P.Strengths {...part} /><P.Patterns {...part} /></div>
@@ -166,7 +172,7 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
                 <div className="cab-stack cab-gap">
                   {staff && <P.Timers {...part} />}
                   <P.Pauses {...part} />
-                  {staff && <P.CallLog calls={persistedSessionId != null ? extras.callLog : state.callLog} />}
+                  {staff && <P.CallLog calls={persistedSessionId == null ? state.callLog : report.calls.length ? report.calls : extras.callLog} />}
                 </div>
               </div>
             ) : (

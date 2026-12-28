@@ -32,7 +32,8 @@ export function splitMeasured(results: ResultsReport) {
     }
   }
   const all = results.report.compScores;
-  const isMeasured = (item: { id: string; avg: number }) => item.avg > 0 || seen.has(item.id);
+  const isMeasured = (item: { id: string; avg: number }) =>
+    item.avg > 0 || seen.has(item.id) || results.report.measuredIds.includes(item.id);
   return {
     total: all.length,
     measured: all.filter(isMeasured),
@@ -47,7 +48,7 @@ export function Verdict({ results }: PartProps) {
     <section className="cab-pn">
       <div className="cab-row cab-wrap" style={{ alignItems: "flex-start", gap: 28 }}>
         <div>
-          <div className={`cab-score cab-n ${verdictTone(overallAvg)}`}>{overallAvg}</div>
+          <div className={`cab-score cab-n ${verdictTone(overallAvg)}`}>{results.report.noData ? "—" : overallAvg}</div>
           <small>общий балл из 5</small>
         </div>
         <div className="cab-stack" style={{ flex: "1 1 280px" }}>

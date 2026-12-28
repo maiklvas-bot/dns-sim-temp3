@@ -701,6 +701,16 @@ export const pdfExportSchema = z.object({
   retestDate: pdfSafeText(120).optional().default(""),
   impactfulDecisions: z.array(pdfImpactfulDecisionSchema).max(100).optional().default([]),
   redFlags: z.array(pdfRedFlagSchema).max(20).optional().default([]),
+  scoringRule: z.number().int().min(1).max(100).optional().default(1),
+  measuredIds: z.array(pdfSafeText(120)).max(60).optional().default([]),
+  ruleLabel: pdfSafeText(120).optional().default(""),
+  skippedNotice: pdfSafeText(400).optional().default(""),
+  skippedSections: z.array(z.object({
+    title: pdfSafeText(120),
+    rows: z.array(z.object({ time: pdfSafeText(80), title: pdfSafeText(400) }).strict()).max(500),
+  }).strict()).max(3).optional().default([]),
+  calls: z.array(z.object({ time: pdfSafeText(80), title: pdfSafeText(400), outcome: pdfSafeText(200) }).strict())
+    .max(200).optional().default([]),
 }).strict();
 
 /** «Отправить обратную связь на почту» — итоги/отчёт участнику, PDF формируется на сервере из того же payload, что и /api/export-pdf. */

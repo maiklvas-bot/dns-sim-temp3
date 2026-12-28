@@ -28,6 +28,8 @@ import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import storeBg from "@assets/store_bg.png";
 import LinkBanner from "@/components/link-banner";
+import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
+import { ruleLabel } from "@shared/skipped-tasks";
 
 // ============================================================
 // Иконки для компетенций
@@ -312,7 +314,7 @@ export default function ResultsPage(props: any) {
               </div>
               {/* Общий балл */}
               <div className="text-right flex-shrink-0">
-                <div className="text-3xl font-bold tabular-nums" style={{ color: verdict.color }}>{overallAvg}/5</div>
+                <div className="text-3xl font-bold tabular-nums" style={{ color: verdict.color }}>{report.noData ? "—" : `${overallAvg}/5`}</div>
                 <div className="text-xs" style={{ color: DNS_COLORS.textMuted }}>Общий балл</div>
               </div>
             </div>
@@ -336,6 +338,15 @@ export default function ResultsPage(props: any) {
               </div>
             </div>
           </div>
+
+          {/* Пропущенные задачи: участнику число и баллы, оценщику список */}
+          <SkippedNotice skipped={report.skipped} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-6 text-white" />
+          {(persistedSessionId != null || results.isReadOnly) && (
+            <>
+              <p className="text-xs mb-2" style={{ color: DNS_COLORS.textSecondary }}>{ruleLabel(report.scoringRule)}</p>
+              <SkippedList report={report.taskReport} calls={report.calls} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-6 text-white" />
+            </>
+          )}
 
           {/* ═══════════════════════════════════════════
               ОЖИДАЕМЫЙ vs ФАКТИЧЕСКИЙ — сравнение
@@ -366,7 +377,7 @@ export default function ResultsPage(props: any) {
                       className="text-xs font-bold tabular-nums w-10 text-right flex-shrink-0"
                       style={{ color: getScoreColor(c.avg) }}
                     >
-                      {actual > 0 ? actual.toFixed(1) : '—'}
+                      {actual > 0 || report.measuredIds.includes(c.id) ? actual.toFixed(1) : '—'}
                     </span>
                     {/* Статус */}
                     <span className="text-[10px] w-24 flex-shrink-0 flex items-center gap-1">
@@ -740,12 +751,21 @@ export default function ResultsPage(props: any) {
                 </div>
                 <h2 className="text-lg font-bold" style={{ color: verdict.color }}>{verdict.level}</h2>
               </div>
-              <span className="text-2xl font-bold tabular-nums" style={{ color: verdict.color }}>{overallAvg}/5</span>
+              <span className="text-2xl font-bold tabular-nums" style={{ color: verdict.color }}>{report.noData ? "—" : `${overallAvg}/5`}</span>
             </div>
             <p className="text-sm leading-relaxed" style={{ color: DNS_COLORS.textSecondary }}>{verdict.description}</p>
           </div>
 
           {/* KPI Summary */}
+          {/* Пропущенные задачи: участнику число и баллы, оценщику список */}
+          <SkippedNotice skipped={report.skipped} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-4 text-white" />
+          {(persistedSessionId != null || results.isReadOnly) && (
+            <>
+              <p className="text-xs mb-2" style={{ color: DNS_COLORS.textSecondary }}>{ruleLabel(report.scoringRule)}</p>
+              <SkippedList report={report.taskReport} calls={report.calls} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-4 text-white" />
+            </>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[{
               label: "Решений", value: totalDecisions,
@@ -797,7 +817,7 @@ export default function ResultsPage(props: any) {
                     </div>
                     <span className="text-xs w-36 truncate flex-shrink-0" style={{ color: DNS_COLORS.textSecondary }}>{c.name}</span>
                     <GradientProgressBar score={c.avg} />
-                    <span className="text-xs font-bold tabular-nums w-8 text-right flex-shrink-0" style={{ color: getScoreColor(c.avg) }}>{c.avg > 0 ? c.avg.toFixed(1) : "—"}</span>
+                    <span className="text-xs font-bold tabular-nums w-8 text-right flex-shrink-0" style={{ color: getScoreColor(c.avg) }}>{c.avg > 0 || report.measuredIds.includes(c.id) ? c.avg.toFixed(1) : "—"}</span>
                   </div>
                 ))}
               </div>

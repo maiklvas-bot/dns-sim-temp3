@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ChatInfo, CompetencyDefinition, EmailCase, MessengerCase, SimCase, VideoCase } from "@shared/simulation-content";
 import type { NotificationChannelKey } from "@/data/audio-map";
 import { buildReportFromSessionDetails } from "@/lib/report-data";
+import { ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 import { DEFAULT_SIMULATION_BRIEFING_HTML } from "@/lib/runtime-content";
 import type { AdminChannelTab as ChannelTab, SystemSoundSettingKey } from "./admin-types";
 import type { AdminTabKey as TabKey } from "./admin-types";
@@ -604,12 +605,16 @@ export function formatCompetencyHighlights(
 }
 
 export function getComparisonOverallScore(row: ComparisonResultRow) {
+  // Правило 2: без измеренных компетенций общей оценкой служит средний балл.
+  if (row.report?.scoringRule === SCORING_RULE && row.report.measuredIds.length === 0) return row.averageScore;
   return Number(row.report?.overallAvg ?? row.averageScore ?? 0);
 }
 
 /** Какие баллы считать измеренными. Прежний вид: только выше нуля. */
 export type KnownScore = (row: ComparisonResultRow, competencyId: string) => boolean;
-const hasScore: KnownScore = (row, id) => Number(row.competencyAverages[id] || 0) > 0;
+const hasScore: KnownScore = (row, id) => (row.report?.scoringRule === SCORING_RULE
+  ? row.report.measuredIds.includes(id)
+  : Number(row.competencyAverages[id] || 0) > 0);
 
 export function buildComparisonCompetencyInsights(
   row: ComparisonResultRow,
@@ -979,6 +984,8 @@ export function buildComparisonMetricRows(
 export const COMPARISON_CHARACTERISTICS = [
     { label: "Код результата", render: (row: ComparisonResultRow) => `#${row.id}` },
     { label: "Статус", render: (row: ComparisonResultRow) => formatTechnicalStatus(row.technicalStatus) },
+    { label: "Правило оценки", render: (row: ComparisonResultRow) => ruleLabel(row.report?.scoringRule) },
+    { label: "Пропущено задач", render: (row: ComparisonResultRow) => (row.report?.scoringRule === SCORING_RULE ? String(row.report.skipped?.count ?? 0) : "не учитывались") },
     { label: "Сложность", render: (row: ComparisonResultRow) => formatDifficultyLabel(row.difficulty) },
     { label: "Оценщик", render: (row: ComparisonResultRow) => row.evaluatorName || "—" },
     { label: "Старт", render: (row: ComparisonResultRow) => formatDateTimeLabel(row.startedAt) },

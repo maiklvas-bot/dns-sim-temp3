@@ -5,13 +5,16 @@ import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, 
 import { CabDialog } from "@/features/cabinet/CabDialog";
 import { MAX_COMPARISON_ITEMS, formatDateTimeLabel, formatScoreValue, formatTechnicalStatus } from "../admin-model";
 import { factOf, measured, sourceName } from "./words";
+import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
+import { hasResultScore } from "@/lib/result-rules";
+import { ruleLabel } from "@shared/skipped-tasks";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 
 const comparable = (item: any) => item.technicalStatus === "completed" || item.technicalStatus === "interrupted";
 const statusTone = (status: string) => (status === "completed" ? "cab-ok" : status === "in_progress" ? "cab-warn" : "cab-bad");
 
-// В строке списка числа ответов нет: о них говорят записанные компетенции.
-const scored = (item: any) => Number(item.averageScore) > 0 || Object.keys(item.competencyAverages || {}).length > 0;
+// В строке списка числа ответов нет: о них говорят записанные компетенции и пропуски.
+const scored = hasResultScore;
 
 function Status({ value }: { value: string }) {
   return <span className={`cab-chip ${statusTone(value)}`}>{formatTechnicalStatus(value)}</span>;
@@ -55,7 +58,7 @@ function List({ admin, onCompare, onOpen }: { admin: AdminWorkspaceApi; onCompar
             : (
               <div className="cab-tbl-wrap">
                 <table data-testid="adm-results">
-                  <thead><tr><th scope="col" aria-label="В сравнение" /><th scope="col">Участник</th><th scope="col">Начало</th><th scope="col">Статус</th><th scope="col">Баллы</th><th scope="col">Средний</th><th scope="col">Код</th><th scope="col" aria-label="Действия" /></tr></thead>
+                  <thead><tr><th scope="col" aria-label="В сравнение" /><th scope="col">Участник</th><th scope="col">Начало</th><th scope="col">Статус</th><th scope="col">Баллы</th><th scope="col">Средний</th><th scope="col">Правило</th><th scope="col">Код</th><th scope="col" aria-label="Действия" /></tr></thead>
                   <tbody>
                     {results.map((item) => {
                       const id = Number(item.id);
@@ -68,6 +71,7 @@ function List({ admin, onCompare, onOpen }: { admin: AdminWorkspaceApi; onCompar
                           <td><Status value={item.technicalStatus} /></td>
                           <td>{scored(item) ? <b className="cab-n">{item.totalScore}</b> : "—"}</td>
                           <td className="cab-n">{scored(item) ? formatScoreValue(item.averageScore) : "—"}</td>
+                          <td className="cab-mute">{ruleLabel(item.scoringRule)}</td>
                           <td className="cab-mute cab-n">#{id}</td>
                           <td className="adm-end"><button type="button" className="cab-btn" onClick={() => onOpen(item.id)} data-testid={`adm-result-open-${id}`}>Открыть</button></td>
                         </tr>
@@ -149,7 +153,7 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
         <button type="button" className="cab-btn" onClick={onBack} data-testid="adm-result-back"><ArrowLeft />К списку</button>
         <div className="cab-hd-title">
           <h1>{session?.participantName || "Результат"}</h1>
-          {session && <small>Оценщик: {session.evaluatorName || "—"} • {formatTechnicalStatus(session.technicalStatus)}</small>}
+          {session && <small>Оценщик: {session.evaluatorName || "—"} • {formatTechnicalStatus(session.technicalStatus)} • {ruleLabel(session.scoringRule)}</small>}
         </div>
         <button type="button" className="cab-btn" onClick={admin.exportSelectedResultPdf} disabled={admin.pdfLoading || !admin.selectedResultReport} data-testid="adm-result-pdf"><Download />{admin.pdfLoading ? "PDF…" : "Скачать PDF"}</button>
         <button type="button" className="cab-btn cab-danger" onClick={() => setAsking(true)} disabled={admin.deleteResultLoading || !data} data-testid="adm-result-delete"><Trash2 />{admin.deleteResultLoading ? "Удаляем…" : "Удалить"}</button>
@@ -157,10 +161,12 @@ function Detail({ admin, onBack }: { admin: AdminWorkspaceApi; onBack: () => voi
       {!data ? <p className="cab-mute">{resultDetailQuery.isError ? "Детали результата не загрузились." : "Загрузка деталей результата…"}</p> : (
         <>
           <div className="cab-equal cab-col3">
-            {([["Начало", formatDateTimeLabel(session.startedAt)], ["Завершение", formatDateTimeLabel(session.completedAt)], ["Баллы и средний", data.result && (answers > 0 || Number(data.result.averageScore) > 0) ? `${data.result.totalScore} / ${data.result.averageScore}` : "не измерялось"]] as const).map(([label, value]) => (
+            {([["Начало", formatDateTimeLabel(session.startedAt)], ["Завершение", formatDateTimeLabel(session.completedAt)], ["Баллы и средний", data.result && (answers > 0 || Number(data.result.averageScore) > 0 || admin.selectedResultReport?.skipped?.count) ? `${data.result.totalScore} / ${data.result.averageScore}` : "не измерялось"]] as const).map(([label, value]) => (
               <div key={label} className="cab-tile"><small>{label}</small><b className="cab-n">{value}</b></div>
             ))}
           </div>
+          <SkippedNotice skipped={admin.selectedResultReport?.skipped} className="cab-pn" />
+          <SkippedList report={admin.selectedResultReport?.taskReport} calls={admin.selectedResultReport?.calls} className="cab-pn" />
           <div className="cab-split">
             <section className="cab-pn">
               <h2>Ответы</h2>

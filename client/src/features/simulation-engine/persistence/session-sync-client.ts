@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/queryClient";
-import type { DecideRequest, DecideResponse } from "@shared/simulation-content";
+import type { DecideRequest, DecideResponse, ServerResultSummary, TaskEventsPayload } from "@shared/simulation-content";
 import {
   buildSimulationAccessHeaders,
   setSimulationSessionCredential,
@@ -62,6 +62,18 @@ export function appendPersistedMetrics(sessionId: number, payload: unknown) {
   return sessionRequest("POST", sessionId, "/metrics", payload);
 }
 
-export function savePersistedResult(sessionId: number, payload: unknown) {
-  return sessionRequest("PUT", sessionId, "/result", payload);
+export function sendTaskEvents(sessionId: number, payload: TaskEventsPayload) {
+  return sessionRequest("POST", sessionId, "/tasks", payload, { timeoutMs: REQUEST_TIMEOUT_MS });
+}
+
+export async function savePersistedResult(sessionId: number, payload: unknown): Promise<ServerResultSummary> {
+  const response = await sessionRequest("PUT", sessionId, "/result", payload);
+  const body = await response.json();
+  return {
+    scoringRule: body.scoringRule ?? null,
+    totalScore: body.totalScore,
+    averageScore: body.averageScore,
+    competencyAverages: JSON.parse(body.competencyAveragesJson || "{}"),
+    skipped: body.skipped ?? null,
+  };
 }

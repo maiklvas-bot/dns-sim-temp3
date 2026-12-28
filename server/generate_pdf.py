@@ -11,6 +11,7 @@ import io
 import urllib.request
 import tempfile
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 from datetime import datetime
 
 from reportlab.lib.pagesizes import A4
@@ -637,6 +638,15 @@ def generate(data: dict) -> bytes:
     v_desc  = verdict.get("description", "")
     v_score = f"{avg_score:.1f}/5"
 
+    # Правило оценки 2: измеренный ноль — оценка, неизмеренное нулём не показывается.
+    rule2 = data.get("scoringRule", 1) == 2
+    measured_ids = set(data.get("measuredIds", []))
+    if rule2 and v_level == "Недостаточно данных":
+        v_score = "—"
+    skipped_notice = data.get("skippedNotice", "")
+    skipped_sections = data.get("skippedSections", [])
+    calls = data.get("calls", [])
+
     decisions_count = len(decisions_raw)
     strong = sum(1 for d in decisions_raw if d.get("score", 0) >= 4)
     weak_d = sum(1 for d in decisions_raw if d.get("score", 0) <= 2)
@@ -707,6 +717,26 @@ def generate(data: dict) -> bytes:
     ]))
     story.append(kpi_t)
 
+    if skipped_notice:
+        story.append(Spacer(1, 4*mm))
+        note_t = Table([[[
+            Paragraph(skipped_notice, styles["hero_body"]),
+            Paragraph("Непройденное снижает средний балл.", styles["hero_body"]),
+        ]]], colWidths=[164*mm])
+        note_t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), C_NAVY_2),
+            ("BOX", (0, 0), (-1, -1), 0.8, C_ORANGE),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ("LEFTPADDING", (0, 0), (-1, -1), 13),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 13),
+        ]))
+        story.append(note_t)
+    rule_note = data.get("ruleLabel", "")
+    if rule_note:
+        story.append(Spacer(1, 3*mm))
+        story.append(Paragraph(rule_note, styles["meta_dark"]))
+
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 2 — Competency Profile: radar chart + table + strengths/weaknesses
     # ══════════════════════════════════════════════════════════════════════════
@@ -720,7 +750,10 @@ def generate(data: dict) -> bytes:
     comp_rows = []
     for index, comp in enumerate(competencies_list):
         score = comp_scores.get(comp["id"], 0.0)
+        unmeasured = rule2 and comp["id"] not in measured_ids
         fg, bg = score_color(score)
+        if unmeasured:
+            fg = HexColor("#6f7d90")
         bar_filled = int(score / 5 * 20)
         bar = "█" * bar_filled + "░" * (20 - bar_filled)
         comp_rows.append([
@@ -730,9 +763,9 @@ def generate(data: dict) -> bytes:
                 "cn", fontName=FONT_BOLD, fontSize=7.8, leading=9.5, textColor=HexColor("#203049"))),
             Paragraph(bar, ParagraphStyle(
                 "cb", fontName="Courier", fontSize=6.4, textColor=fg)),
-            Paragraph(f"{score:.1f}", ParagraphStyle(
+            Paragraph("—" if unmeasured else f"{score:.1f}", ParagraphStyle(
                 "cs", fontName=FONT_BOLD, fontSize=8.2, textColor=fg, alignment=TA_RIGHT)),
-            Paragraph(level_label(score), ParagraphStyle(
+            Paragraph("Не измерялось" if unmeasured else level_label(score), ParagraphStyle(
                 "cl", fontName=FONT_BODY, fontSize=7.2, leading=8.2, textColor=fg)),
         ])
 
@@ -761,8 +794,9 @@ def generate(data: dict) -> bytes:
 
     # Strengths & Weaknesses
     sorted_comps = sorted(comp_scores.items(), key=lambda x: x[1], reverse=True)
-    top3    = [(cid, sc) for cid, sc in sorted_comps if sc > 0][:3]
-    bottom3 = [(cid, sc) for cid, sc in sorted_comps if sc > 0][-3:]
+    counted = [(cid, sc) for cid, sc in sorted_comps if (cid in measured_ids if rule2 else sc > 0)]
+    top3    = counted[:3]
+    bottom3 = counted[-3:]
     bottom3 = [b for b in bottom3 if b[1] < 4.0]
 
     sw_data = [[
@@ -814,6 +848,30 @@ def generate(data: dict) -> bytes:
         ]))
         story.append(red_t)
         story.append(Paragraph("Порог критического флага: ниже 2.0/5. Зона требует отдельного разбора и не компенсируется средним результатом профиля.", ParagraphStyle("rf_note", parent=styles["body"], fontSize=7.5, textColor=HexColor("#7f1d1d"), spaceBefore=4)))
+
+    # Список оценщика: что пропущено и почему не учтено. В отчёт участника не передаётся.
+    if skipped_sections or calls:
+        story.append(PageBreak())
+        cell = styles["caption"]
+
+        def listing(heading, rows, widths):
+            story.append(Paragraph(heading, styles["h1"]))
+            story.append(HRFlowable(width="100%", thickness=0.5, color=HexColor("#e0e0e0"), spaceAfter=6))
+            table = Table([[Paragraph(xml_escape(str(value)), cell) for value in row] for row in rows], colWidths=widths)
+            table.setStyle(TableStyle([
+                ("GRID", (0, 0), (-1, -1), 0.3, HexColor("#e0e0e0")),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story.append(table)
+            story.append(Spacer(1, 6*mm))
+
+        for section in skipped_sections:
+            listing(section["title"], [[row["time"] or "—", row["title"]] for row in section["rows"]], [24*mm, 140*mm])
+        if calls:
+            listing("Звонки без ответа (на балл не влияют)",
+                    [[c["time"], c["title"], c["outcome"]] for c in calls], [24*mm, 90*mm, 50*mm])
 
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 3 — Behavioral Patterns + Final Store Metrics (combined)
@@ -1010,7 +1068,7 @@ def generate(data: dict) -> bytes:
     # LAST PAGES — ИПР (Individual Development Plan)
     # ══════════════════════════════════════════════════════════════════════════
     weak_comps = [(cid, sc) for cid, sc in sorted(comp_scores.items(), key=lambda x: x[1])
-                  if sc < 5.0 and sc > 0]
+                  if sc < 5.0 and (cid in measured_ids if rule2 else sc > 0)]
 
     if weak_comps:
         story.append(PageBreak())

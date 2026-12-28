@@ -26,7 +26,7 @@ export default function AdminHome({ admin, onOpen }: { admin: AdminWorkspaceApi;
     [String(m.total), m.noCycles > 0 ? `кейсов, без этапов: ${m.noCycles}` : "кейсов, все с этапами"],
     [String(m.channelSignals), "событий в каналах"],
     [String(m.completed), "завершённых прохождений"],
-    [m.avg > 0 ? score(m.avg) : "—", "средний балл"],
+    [m.avgCount > 0 && (m.avgRule === 2 || m.avg > 0) ? score(m.avg) : "—", `средний балл: правило ${m.avgRule}, прохождений ${m.avgCount}`],
     [`${m.readiness}%`, "готовность кейсов"],
   ];
 

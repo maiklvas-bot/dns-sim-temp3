@@ -1,3 +1,6 @@
+import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
+import { mixedRulesWarning } from "@/lib/result-rules";
+import { ruleLabel } from "@shared/skipped-tasks";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "wouter";
@@ -108,6 +111,7 @@ import {
   nextNumber,
   nextOrder,
   COMPARISON_CHARACTERISTICS,
+  getComparisonOverallScore,
   buildComparisonMetricRows,
 } from "./admin-model";
 import { ChannelInfluencePanel } from "./components/ChannelInfluencePanel";
@@ -419,7 +423,7 @@ export default function AdminPage() {
               {[
                 { label: "Кейсов в библиотеке", value: String(overviewMetrics.total), accent: "rgba(255,107,0,0.5)", hint: `${overviewMetrics.withCycles} с циклами` },
                 { label: "Завершённых прохождений", value: String(overviewMetrics.completed), accent: "rgba(0,212,170,0.5)", hint: "за всё время" },
-                { label: "Средний балл", value: overviewMetrics.avg > 0 ? overviewMetrics.avg.toFixed(1) : "—", accent: "rgba(74,158,255,0.5)", hint: "по завершённым" },
+                { label: "Средний балл", value: overviewMetrics.avgCount > 0 && (overviewMetrics.avgRule === 2 || overviewMetrics.avg > 0) ? overviewMetrics.avg.toFixed(1) : "—", accent: "rgba(74,158,255,0.5)", hint: `правило ${overviewMetrics.avgRule}, прохождений: ${overviewMetrics.avgCount}` },
                 { label: "Готовность кейсов", value: `${overviewMetrics.readiness}%`, accent: "rgba(255,193,7,0.5)", hint: overviewMetrics.noCycles > 0 ? `${overviewMetrics.noCycles} без циклов` : "все с циклами" },
               ].map((kpi) => (
                 <div key={kpi.label} className="relative overflow-hidden rounded-xl border border-[#2a3a4e] bg-[#141c2b]/72 p-4 backdrop-blur">
@@ -1085,6 +1089,7 @@ export default function AdminPage() {
                           {item.technicalStatus === "completed" ? "Прошел" : "Не прошел"}
                         </div>
                         <div className="text-xs text-[#8890a8]">Средний: {item.averageScore}</div>
+                        <div className="text-xs text-[#8890a8]">{ruleLabel(item.scoringRule)}</div>
                       </div>
                     </div>
                   </button>
@@ -1104,7 +1109,7 @@ export default function AdminPage() {
                     <div className="min-w-0">
                       <div className="text-lg font-semibold text-white">{resultDetailQuery.data.session.participantName}</div>
                       <div className="mt-1 text-sm text-[#d3deee]">
-                        Оценщик: {resultDetailQuery.data.session.evaluatorName || "—"} • {formatTechnicalStatus(resultDetailQuery.data.session.technicalStatus)}
+                        Оценщик: {resultDetailQuery.data.session.evaluatorName || "—"} • {formatTechnicalStatus(resultDetailQuery.data.session.technicalStatus)} • {ruleLabel(resultDetailQuery.data.session.scoringRule)}
                       </div>
                       <div className="mt-1 text-xs leading-relaxed text-[#8aa2c4]">
                         Итоговая карточка прохождения. Здесь можно скачать отчёт или удалить ошибочный/тестовый результат.
@@ -1179,6 +1184,8 @@ export default function AdminPage() {
                         : "Результат пока не выбран: график НАДО уже показывает ожидаемый профиль симуляции."}
                     </div>
                   </div>
+                  <SkippedNotice skipped={selectedResultReport?.skipped} className="rounded-lg border border-[#2a3a4e] bg-[#141c2b]/50 p-4 text-white" />
+                  <SkippedList report={selectedResultReport?.taskReport} calls={selectedResultReport?.calls} className="rounded-lg border border-[#2a3a4e] bg-[#141c2b]/50 p-4 text-white" />
                   <div className="rounded-lg border border-[#2a3a4e] bg-[#141c2b]/50 p-4">
                     <div className="text-sm font-semibold text-white mb-3">Ответы</div>
                     <div className="space-y-2 max-h-[320px] overflow-y-auto">
@@ -1301,6 +1308,12 @@ export default function AdminPage() {
               </div>
             )}
 
+            {mixedRulesWarning(comparisonRows.filter((row) => row.report).map((row) => row.report!.scoringRule)) && (
+              <div role="alert" className="rounded-xl border border-[#ffc107]/40 bg-[#ffc107]/10 px-4 py-3 text-sm text-white">
+                {mixedRulesWarning(comparisonRows.filter((row) => row.report).map((row) => row.report!.scoringRule))}
+              </div>
+            )}
+
             {comparisonRows.length > 0 && (
               <>
                 <div className="rounded-xl border border-[#2a3a4e] bg-[#1e2a3acc] p-4">
@@ -1313,7 +1326,7 @@ export default function AdminPage() {
                     style={{ gridTemplateColumns: `repeat(${comparisonRows.length}, minmax(14rem, 1fr))` }}
                   >
                     {comparisonRows.map((row, index) => {
-                      const overallScore = Number(row.report?.overallAvg || row.averageScore || 0);
+                      const overallScore = getComparisonOverallScore(row);
                       const accentColor = ["#00d4aa", "#4a9eff", "#ff9f43", "#ff5e7a", "#a78bfa"][index % 5];
 
                       return (

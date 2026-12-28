@@ -373,7 +373,24 @@ export interface SessionResultDecision {
   timer: TimerSnapshot | null;
 }
 
+export interface TaskEventsPayload {
+  shown: Array<{ sourceType: SessionSourceType; contentId: string; cycle: number; elapsed: number }>;
+  calls: Array<{ key: string; [field: string]: unknown }>;
+}
+
+/** Итог, посчитанный сервером, в ответе участнику. */
+export interface ServerResultSummary {
+  scoringRule: number | null;
+  totalScore: number;
+  averageScore: number;
+  competencyAverages: Record<string, number>;
+  /** правило 2: только число пропущенных и баллы, без названий */
+  skipped: { count: number; possibleGain: number } | null;
+}
+
 export interface SessionResultPayload {
+  endReason?: "manual" | "time_up" | "pause_limit" | "auto" | null;
+  elapsedSeconds?: number | null;
   decisions?: SessionResultDecision[];
   totalScore: number;
   averageScore: number;

@@ -25,12 +25,15 @@ import {
   savePersistedResult,
   sendDecision,
   updatePersistedSession,
+  sendTaskEvents,
 } from "./persistence/session-sync-client";
 import { classifyDecisionError, RETRY_DELAYS_SECONDS } from "./persistence/decision-errors";
 import { clearSimulationSessionCredential, getSimulationSessionToken } from "@/lib/simulation-session-access";
 import { ApiError } from "@/lib/queryClient";
 import { resolveNextCaseCycleIndex, toCycleMeta } from "@shared/case-flow";
 import { startDecisionSending } from "./persistence/decision-sender";
+import { createTaskReporter } from "./persistence/task-reporter";
+import { listCalls, mainCallKey, videoCallKey } from "../simulation/desk/call-controller";
 import { startJoinPolling } from "./persistence/join-polling";
 import {
   buildConfiguredDeadline,
@@ -44,6 +47,8 @@ import type {
   DecideResponse,
   RuntimeOption,
   SessionResultPayload,
+  ServerResultSummary,
+  TaskEventsPayload,
   SessionSourceType,
   SimulationRuntimeSettings,
   TimerSnapshot,
@@ -293,6 +298,10 @@ export interface SimulationState {
   runKey: string;
   /** Исходы звонков смены на двух мониторах. В старых черновиках поля нет: читать через ?? []. */
   callLog?: CallRecord[];
+  /** Чем кончилась смена: от этого зависит судьба открытых задач. */
+  endReason?: "manual" | "time_up" | "pause_limit" | "auto" | null;
+  /** Итог, посчитанный сервером. */
+  serverResult?: ServerResultSummary | null;
 }
 
 function clamp(val: number, min: number, max: number) {
@@ -1066,6 +1075,30 @@ function buildSessionMetricPayload(metrics: RealisticMetrics, timestamp: string)
   };
 }
 
+/**
+ * Что участнику уже показано: пришедшие и не отвеченные задачи и исходы звонков.
+ * На двух мониторах звонки в очереди ещё не видны: показан только первый из них.
+ */
+export function buildShownTasks(state: SimulationState, deskView: boolean): TaskEventsPayload {
+  const queued = new Set(deskView ? listCalls(state).slice(1).map((call) => call.key) : []);
+  const channel = (sourceType: "email" | "messenger" | "video", arrived: string[], answered: string[], meta: SimulationState["emailSignalMeta"]) =>
+    arrived
+      .filter((id) => !answered.includes(id) && !queued.has(videoCallKey(id)))
+      .map((contentId) => ({ sourceType, contentId, cycle: 1, elapsed: Math.round(meta[contentId]?.arrivedAt ?? state.elapsedSeconds) }));
+
+  return {
+    shown: [
+      ...state.activeSignals
+        .filter((signal) => !signal.isExpired && !queued.has(mainCallKey(signal)))
+        .map((signal) => ({ sourceType: "main_case" as const, contentId: signal.caseId, cycle: signal.cycle, elapsed: Math.round(signal.arrivedAt) })),
+      ...channel("email", state.arrivedEmailIds, state.answeredEmailIds, state.emailSignalMeta),
+      ...channel("messenger", state.arrivedMessengerIds, state.answeredMessengerIds, state.messengerSignalMeta),
+      ...channel("video", state.arrivedVideoIds, state.answeredVideoIds, state.videoSignalMeta),
+    ],
+    calls: (state.callLog ?? []).map((record) => ({ ...record })),
+  };
+}
+
 function buildSessionResultPayload(state: SimulationState): SessionResultPayload {
   const summary = buildAdjustedSessionSummary(state);
 
@@ -1085,6 +1118,8 @@ function buildSessionResultPayload(state: SimulationState): SessionResultPayload
     },
     timers: collectAllTimers(state),
     pauses: state.pauses,
+    endReason: state.endReason ?? null,
+    elapsedSeconds: Math.round(state.elapsedSeconds),
     decisions: state.decisions.map((decision) => ({
       sourceType: decision.sourceType,
       contentId: decision.caseId,
@@ -1547,6 +1582,8 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         lastOptionText: "",
         pauses: [],
         callLog: [],
+        endReason: null,
+        serverResult: null,
         arrivedEmailIds: [],
         answeredEmailIds: [],
         openedEmailIds: [],
@@ -1574,6 +1611,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
           isRunning: false,
           isPaused: false,
           isCompleted: true,
+          endReason: "pause_limit",
           pauseStartedAt: null,
           lastOptionText: "Симуляция остановлена: превышены ограничения по паузам (макс. 5 пауз и 30 минут суммарно).",
         };
@@ -1601,6 +1639,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
           isRunning: violatesPauseLimits ? false : state.isRunning,
           isPaused: false,
           isCompleted: violatesPauseLimits ? true : state.isCompleted,
+          endReason: violatesPauseLimits ? "pause_limit" : state.endReason,
           pauseStartedAt: null,
           pauses: resumedPauses,
           lastOptionText: violatesPauseLimits
@@ -1654,6 +1693,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
           isRunning: false,
           isPaused: false,
           isCompleted: true,
+          endReason: state.endReason ?? "time_up",
           pauseStartedAt: null,
           pauses: finalizedPauses,
         };
@@ -1683,6 +1723,7 @@ export function reducer(state: SimulationState, action: Action): SimulationState
           isRunning: false,
           isPaused: false,
           isCompleted: true,
+          endReason: state.endReason ?? "time_up",
           timeRemaining: 0,
           elapsedSeconds: newElapsed,
           simDateTime: newSimTime,
@@ -2023,10 +2064,14 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         isRunning: false,
         isPaused: false,
         isCompleted: true,
+        endReason: state.endReason ?? action.reason ?? "manual",
         pauseStartedAt: null,
         pauses: finalizedPauses,
       };
     }
+
+    case "SERVER_RESULT":
+      return state.sessionId === action.payload.sessionId ? { ...state, serverResult: action.payload.result } : state;
 
     case "RESET":
       return getInitialState();
@@ -2468,6 +2513,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   });
   const stateRef = useRef(state);
   const [monitorState, setMonitorState] = useState<SimulationState | null>(null);
+  const [resultRetry, setResultRetry] = useState(0);
   const [livePresence, setLivePresence] = useState<LiveSimulationPresence>({
     assessorConnected: false,
     studentConnected: false,
@@ -3045,7 +3091,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     if (shouldAutoCompleteSimulation(state)) {
-      dispatch({ type: "COMPLETE_SIMULATION" });
+      dispatch({ type: "COMPLETE_SIMULATION", reason: "auto" });
     }
   }, [
     dispatch,
@@ -3062,6 +3108,30 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     state.isCompleted,
     state.isPaused,
     state.isRunning,
+  ]);
+
+  // Правило оценки 2: сервер должен знать, что участнику показали.
+  const reporterRef = useRef<{ sessionId: number; reporter: ReturnType<typeof createTaskReporter> } | null>(null);
+  const getReporter = (sessionId: number) => {
+    if (reporterRef.current?.sessionId !== sessionId) {
+      reporterRef.current?.reporter.stop();
+      reporterRef.current = { sessionId, reporter: createTaskReporter((payload) => sendTaskEvents(sessionId, payload)) };
+    }
+    return reporterRef.current.reporter;
+  };
+  useEffect(() => () => reporterRef.current?.reporter.stop(), []);
+  useEffect(() => {
+    if (isReadOnly || !state.sessionId || !hasCredential || state.isCompleted) return;
+    getReporter(state.sessionId).add(buildShownTasks(state, isDeskViewActive()));
+  }, [
+    credentialVersion,
+    state.activeSignals,
+    state.arrivedEmailIds,
+    state.arrivedMessengerIds,
+    state.arrivedVideoIds,
+    state.callLog,
+    state.isCompleted,
+    state.sessionId,
   ]);
 
   // Ответы сохраняет /decide; отдельно пишутся только показатели магазина.
@@ -3112,9 +3182,15 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
     const totalPauseSeconds = state.pauses.reduce((sum, pause) => sum + Math.max(0, pause.durationSeconds || 0), 0);
     const violatesPauseLimits = state.pauses.length > MAX_PAUSE_COUNT || totalPauseSeconds > MAX_PAUSE_TOTAL_SECONDS;
 
+    const reporter = getReporter(sessionId);
+    if (!isReadOnly) reporter.add(buildShownTasks(state, isDeskViewActive()));
+
     (async () => {
       try {
-        await savePersistedResult(sessionId, resultPayload);
+        // Сначала показ: после итога сервер его уже не примет.
+        await reporter.drained();
+        const saved = await savePersistedResult(sessionId, resultPayload);
+        dispatch({ type: "SERVER_RESULT", payload: { sessionId, result: saved } });
         await updatePersistedSession(sessionId, {
           technicalStatus: violatesPauseLimits ? "interrupted" : "completed",
           completedAt: new Date().toISOString(),
@@ -3123,6 +3199,10 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
         flushPersistedDraft();
       } catch (error) {
         console.error("Failed to sync simulation result", error);
+        // Обрыв связи: без итога пропуски не учтутся, поэтому повторяем.
+        if (classifyDecisionError(error) === "retry") {
+          window.setTimeout(() => setResultRetry((value) => value + 1), RETRY_DELAYS_SECONDS[RETRY_DELAYS_SECONDS.length - 2] * 1000);
+        }
       } finally {
         resultSyncInFlightRef.current = false;
       }
@@ -3130,6 +3210,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   }, [
     credentialVersion,
     flushPersistedDraft,
+    resultRetry,
     state.pendingDecision,
     state.competencyTotals,
     state.decisions,

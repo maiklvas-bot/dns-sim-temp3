@@ -1,4 +1,4 @@
-import type { DecideResponse, SessionSourceType } from "@shared/simulation-content";
+import type { DecideResponse, SessionSourceType, ServerResultSummary } from "@shared/simulation-content";
 import type { ActiveSignal, AnsweredOption, DecisionMoment, SimulationState } from "./SimulationProvider";
 import type { CallRecord } from "./simulation-types";
 
@@ -34,7 +34,9 @@ export type SimulationAction =
   | { type: "CLEAR_ACTION_PANEL" }
   | { type: "EXPIRE_SIGNAL"; payload: string }
   | { type: "TOGGLE_JOURNAL" }
-  | { type: "COMPLETE_SIMULATION" }
+  /** auto — задач не осталось; без причины смену завершил сам участник */
+  | { type: "COMPLETE_SIMULATION"; reason?: "auto" }
+  | { type: "SERVER_RESULT"; payload: { sessionId: number; result: ServerResultSummary } }
   | { type: "RESET" }
   | { type: "OPEN_EMAIL"; payload: string }
   | { type: "ANSWER_EMAIL"; payload: { emailId: string; option: AnsweredOption; at?: DecisionMoment } }

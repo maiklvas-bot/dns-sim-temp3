@@ -5,6 +5,7 @@ import type { SimulationState } from "@/context/SimulationContext";
 import { BarChart3, Brain, Target, Users } from "lucide-react";
 import { calculateSimulationScoreSummary } from "@shared/simulation-scoring";
 import { findRedFlags } from "@shared/competency-profile";
+import { ruleLabel, SCORING_RULE, skippedNotice, skippedSections, unansweredCalls, type TaskReport } from "@shared/skipped-tasks";
 
 const EXPECTED_COMPETENCY_LEVEL = 4.0;
 
@@ -50,7 +51,14 @@ export function getVerdict(avgScore: number): { level: string; color: string; de
   };
 }
 
-export function analyzePatterns(decisions: any[]): { label: string; value: string; icon: ReactNode }[] {
+/** Правило 2: нет ни одного ответа и ни одной игнорированной задачи — оценивать нечего. */
+const NO_DATA_VERDICT = {
+  level: "Недостаточно данных",
+  color: "#6b7699",
+  description: "Нет ни одного ответа и ни одной пропущенной задачи, по которым можно вывести оценку.",
+};
+
+export function analyzePatterns(decisions: any[], rule = 1): { label: string; value: string; icon: ReactNode }[] {
   if (!decisions || decisions.length === 0) return [];
   const patterns: { label: string; value: string; icon: ReactNode }[] = [];
 
@@ -61,7 +69,8 @@ export function analyzePatterns(decisions: any[]): { label: string; value: strin
     ? delegationScores.reduce((a, b) => a + b, 0) / delegationScores.length
     : 2.5;
 
-  patterns.push({
+  // Правило 2: без измерения вывод о стиле не делается (раньше подставлялась середина шкалы).
+  if (rule !== SCORING_RULE || delegationScores.length > 0) patterns.push({
     label: "Стиль управления",
     value: avgDelegation >= 3.5 ? "Склонность к делегированию" : "Склонность делать всё самому",
     icon: <Users className="w-4 h-4" />,
@@ -74,7 +83,7 @@ export function analyzePatterns(decisions: any[]): { label: string; value: strin
     ? planningScores.reduce((a, b) => a + b, 0) / planningScores.length
     : 2.5;
 
-  patterns.push({
+  if (rule !== SCORING_RULE || planningScores.length > 0) patterns.push({
     label: "Подход к работе",
     value: avgPlanning >= 3.5 ? "Системный подход" : "Реактивное управление",
     icon: <Brain className="w-4 h-4" />,
@@ -135,19 +144,22 @@ function onlyMeasured(source: Record<string, number>, summary: Record<string, nu
   return Object.fromEntries(Object.entries(source).filter(([id, value]) => Number(value) > 0 || id in summary));
 }
 
-function buildCompetencyRows(source: Record<string, number>, measured: Record<string, number>) {
+function buildCompetencyRows(source: Record<string, number>, measured: Record<string, number>, rule: number) {
   const compScores = COMPETENCIES.map((c) => ({
     ...c,
     avg: Number(source[c.id] || 0),
   }));
-  const overallAvg = compScores.filter((c) => c.avg > 0).length > 0
-    ? Math.round((compScores.filter((c) => c.avg > 0).reduce((a, c) => a + c.avg, 0) / compScores.filter((c) => c.avg > 0).length) * 10) / 10
+  // Правило 2: измеренный ноль — оценка. Прежнее правило считает только баллы выше нуля.
+  const counted = compScores.filter((c) => (rule === SCORING_RULE ? c.id in measured : c.avg > 0));
+  const overallAvg = counted.length > 0
+    ? Math.round((counted.reduce((a, c) => a + c.avg, 0) / counted.length) * 10) / 10
     : 0;
-  const sorted = [...compScores].filter((c) => c.avg > 0).sort((a, b) => b.avg - a.avg);
+  const sorted = [...counted].sort((a, b) => b.avg - a.avg);
 
   return {
     compScores,
     compScoresMap: Object.fromEntries(compScores.map((item) => [item.id, item.avg])),
+    measuredIds: counted.map((item) => item.id),
     overallAvg,
     strengths: sorted.slice(0, 3),
     weaknesses: sorted.slice(-3).reverse(),
@@ -159,6 +171,13 @@ function buildCompetencyRows(source: Record<string, number>, measured: Record<st
     // Считался и раньше, но до отчёта не доходил — комиссия его не видела.
     redFlags: findRedFlags(measured),
   };
+}
+
+/** Вердикт по правилу смены. Правило 2 различает «ноль» и «нечего оценивать». */
+function verdictFor(rule: number, rows: ReturnType<typeof buildCompetencyRows>, averageScore: number, hasData: boolean) {
+  if (rule !== SCORING_RULE) return null;
+  if (!hasData) return NO_DATA_VERDICT;
+  return getVerdict(rows.measuredIds.length > 0 ? rows.overallAvg : averageScore);
 }
 
 export function buildReportFromState(
@@ -174,10 +193,21 @@ export function buildReportFromState(
     competencyTotals: state.competencyTotals,
   });
 
+  // Правило 2: нули за пропуски знает только сервер, его итог заменяет местный.
+  const server = state.serverResult;
+  const rule = server?.scoringRule ?? 1;
+  const skipped = server?.skipped ?? null;
   const directCompetencySource = Object.fromEntries(COMPETENCIES.map((competency) => [competency.id, getCompetencyAverage(competency.id)]));
   const hasDirectCompetencies = Object.values(directCompetencySource).some((value) => Number(value) > 0);
-  const competencySource = hasDirectCompetencies ? directCompetencySource : scoreSummary.competencyAverages;
-  const competencyRows = buildCompetencyRows(competencySource, onlyMeasured(competencySource, scoreSummary.competencyAverages));
+  const competencySource: Record<string, number> = skipped?.count
+    ? server!.competencyAverages
+    : hasDirectCompetencies ? directCompetencySource : scoreSummary.competencyAverages;
+  const measured = skipped?.count
+    ? server!.competencyAverages
+    : onlyMeasured(competencySource, scoreSummary.competencyAverages);
+  const competencyRows = buildCompetencyRows(competencySource, measured, rule);
+  const totalScore = skipped?.count ? server!.totalScore : scoreSummary.totalScore;
+  const avgScore = skipped?.count ? server!.averageScore : scoreSummary.averageScore;
   const expectedCompScoresMap = buildExpectedCompetencyScores();
   const totalTime = state.timeLimit * 60 - state.timeRemaining;
   const pauseEntries = state.pauses.filter((pause) => pause.durationSeconds > 0);
@@ -190,14 +220,20 @@ export function buildReportFromState(
     isTestMode: state.isTestMode,
     decisions,
     totalDecisions: decisions.length,
-    totalScore: scoreSummary.totalScore,
-    avgScore: scoreSummary.averageScore,
+    totalScore,
+    avgScore,
+    scoringRule: rule,
+    noData: rule === SCORING_RULE && decisions.length === 0 && !skipped?.count,
+    skipped,
+    taskReport: null as TaskReport | null,
+    calls: [] as any[],
     totalMinutes: Math.floor(totalTime / 60),
     pauseEntries,
     totalPauseSeconds,
     impactfulDecisions: getImpactfulDecisions(decisions),
-    patterns: analyzePatterns(decisions),
-    verdict: getVerdict(competencyRows.overallAvg),
+    patterns: analyzePatterns(decisions, rule),
+    verdict: verdictFor(rule, competencyRows, avgScore, decisions.length > 0 || Boolean(skipped?.count))
+      ?? getVerdict(competencyRows.overallAvg),
     finalMetrics: {
       customersInStore: state.metrics.customersInStore,
       avgCheck: state.metrics.avgCheck,
@@ -247,7 +283,16 @@ export function buildReportFromSessionDetails(
   const competencySource = isServerScore || hasPersistedCompetencies
     ? persistedCompetencySource
     : fallbackSummary.competencyAverages;
-  const competencyRows = buildCompetencyRows(competencySource, onlyMeasured(competencySource, fallbackSummary.competencyAverages));
+  const rule = Number(detail?.result?.scoringRule ?? session.scoringRule ?? 1);
+  const taskReport = (detail?.result?.taskReport ?? null) as TaskReport | null;
+  // У правила 2 с итогом сервера всё, что в сводке, измерено, в том числе ноль за пропуск.
+  const competencyRows = buildCompetencyRows(
+    competencySource,
+    rule === SCORING_RULE && isServerScore
+      ? persistedCompetencySource
+      : onlyMeasured(competencySource, fallbackSummary.competencyAverages),
+    rule,
+  );
   const expectedCompScoresMap = buildExpectedCompetencyScores();
   const startedAtMs = session.startedAt ? new Date(session.startedAt).getTime() : 0;
   const completedAtMs = session.completedAt ? new Date(session.completedAt).getTime() : 0;
@@ -271,8 +316,14 @@ export function buildReportFromSessionDetails(
     pauseEntries,
     totalPauseSeconds,
     impactfulDecisions: getImpactfulDecisions(decisions),
-    patterns: analyzePatterns(decisions),
-    verdict: getVerdict(competencyRows.overallAvg || averageScore),
+    scoringRule: rule,
+    noData: rule === SCORING_RULE && decisions.length === 0 && !taskReport?.ignoredCount,
+    skipped: taskReport ? { count: taskReport.ignoredCount, possibleGain: taskReport.possibleGain } : null,
+    taskReport,
+    calls: (detail?.calls ?? []) as any[],
+    patterns: analyzePatterns(decisions, rule),
+    verdict: verdictFor(rule, competencyRows, averageScore, decisions.length > 0 || Boolean(taskReport?.ignoredCount))
+      ?? getVerdict(competencyRows.overallAvg || averageScore),
     finalMetrics: {
       ...(detail?.result?.finalMetrics || {}),
       nps: normalizeClientRating(detail?.result?.finalMetrics?.nps),
@@ -287,8 +338,25 @@ export function buildReportFromSessionDetails(
   };
 }
 
-export function buildPdfPayloadFromReport(report: ReturnType<typeof buildReportFromState> | ReturnType<typeof buildReportFromSessionDetails>) {
+export function buildPdfPayloadFromReport(
+  report: ReturnType<typeof buildReportFromState> | ReturnType<typeof buildReportFromSessionDetails>,
+  /** staff — отчёт оценщика: со списком пропущенных. Участнику уходят только число и баллы. */
+  { staff = false }: { staff?: boolean } = {},
+) {
   return {
+    scoringRule: report.scoringRule,
+    measuredIds: report.measuredIds,
+    ruleLabel: ruleLabel(report.scoringRule),
+    skippedNotice: skippedNotice(report.skipped) ?? "",
+    skippedSections: staff
+      ? skippedSections(report.taskReport).map((section) => ({
+          title: section.title,
+          rows: section.tasks.map((task) => ({ time: task.shownSimTime, title: task.title })),
+        }))
+      : [],
+    calls: staff
+      ? unansweredCalls(report.calls).map(({ time, title, outcome }) => ({ time, title, outcome }))
+      : [],
     sessionId: report.sessionId || undefined,
     participantName: report.participantName,
     assessorName: report.assessorName,

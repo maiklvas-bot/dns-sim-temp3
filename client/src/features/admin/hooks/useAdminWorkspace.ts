@@ -16,6 +16,9 @@ import type {
 } from "@shared/simulation-content";
 import { apiRequest } from "@/lib/queryClient";
 import { buildPdfPayloadFromReport, buildReportFromSessionDetails } from "@/lib/report-data";
+import { ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
+import { skippedSheets } from "@/lib/skipped-export";
+import { homeAverage } from "@/lib/result-rules";
 import { autoAssignScheduleTimes, buildScheduleRows, type ScheduleRow } from "../schedule/schedule-utils";
 import type { AdminChannelTab as ChannelTab, AdminTabKey as TabKey } from "../admin-types";
 import { initialMasterView, type MasterView } from "../cases/master/CaseMaster";
@@ -304,16 +307,13 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     const withCycles = list.filter((item) => (item.cycles?.length || 0) > 0).length;
     const noCycles = total - withCycles;
     const completed = completedResults.length;
-    const scores = completedResults
-      .map((item) => Number(item.report?.overallAvg ?? item.averageScore ?? 0))
-      .filter((value) => value > 0);
-    const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+    const { avg, count: avgCount, rule: avgRule } = homeAverage(completedResults);
     const readiness = total > 0 ? Math.round((withCycles / total) * 100) : 0;
     const channelSignals = ((data?.emailCases || []) as any[]).length
       + ((data?.messengerCases || []) as any[]).length
       + ((data?.videoCases || []) as any[]).length;
     const mediaCount = ((data?.assets || []) as any[]).length;
-    return { total, withCycles, noCycles, completed, avg, readiness, channelSignals, mediaCount };
+    return { total, withCycles, noCycles, completed, avg, avgCount, avgRule, readiness, channelSignals, mediaCount };
   }, [contentQuery.data, completedResults]);
 
   const overviewReadinessItems = useMemo(() => {
@@ -911,6 +911,8 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
           "Статус прохождения",
           "Итоговый балл",
           "Средний балл",
+          "Правило оценки",
+          "Пропущено задач",
         ],
         ...((resultsQuery.data || []).map((item: any) => ([
           item.participantName,
@@ -920,6 +922,8 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
           formatTechnicalStatus(item.technicalStatus),
           item.totalScore ?? 0,
           item.averageScore ?? 0,
+          ruleLabel(item.scoringRule),
+          item.scoringRule === SCORING_RULE ? item.ignoredCount : "",
         ]))),
       ];
 
@@ -959,6 +963,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
         sheets: [
           { name: "Результаты", rows: summaryRows },
           ...(detailRows ? [{ name: "Кейсы участника", rows: detailRows }] : []),
+          ...(detail ? skippedSheets(detail.result?.taskReport, detail.calls) : []),
         ],
       });
 
@@ -988,7 +993,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     setError("");
     setNotice("");
     try {
-      const payload = buildPdfPayloadFromReport(selectedResultReport);
+      const payload = buildPdfPayloadFromReport(selectedResultReport, { staff: true });
       const response = await apiRequest("POST", "/api/export-pdf", payload);
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);

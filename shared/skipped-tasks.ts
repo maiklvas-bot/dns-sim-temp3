@@ -132,3 +132,20 @@ export function isHonestZero(result: { scoringRule?: number | null; taskReportJs
   if (result?.scoringRule !== SCORING_RULE) return false;
   return Number((JSON.parse(result.taskReportJson || "{}") as Partial<TaskReport>).ignoredCount || 0) > 0;
 }
+
+/** Звонки, на которые участник не ответил сразу: наблюдение оценщику, не оценка. */
+export function unansweredCalls(calls: Array<{ key?: string; kind: string; outcome: string; message?: string; simTime: string; title?: string }>) {
+  return calls.filter((call) => call.outcome !== "answered").map((call) => ({
+    key: String(call.key ?? `${call.simTime}:${call.title}`),
+    time: call.simTime,
+    title: `${call.kind === "video" ? "Видеозвонок" : "Звонок"}: ${call.title || "без названия"}`,
+    outcome: call.outcome === "message" ? `Ответил сообщением: «${call.message ?? ""}»` : "Пропущен",
+  }));
+}
+
+/** Разделы списка оценщика: порядок тот же на экране, в PDF и Excel. */
+export function skippedSections(report: TaskReport | null | undefined) {
+  return (["ignored", "error", "not_enough_time"] as const)
+    .map((state) => ({ state, title: TASK_STATE_TITLES[state], tasks: (report?.tasks ?? []).filter((task) => task.state === state) }))
+    .filter((section) => section.tasks.length > 0);
+}
