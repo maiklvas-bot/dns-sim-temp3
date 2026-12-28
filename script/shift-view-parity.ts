@@ -71,7 +71,8 @@ async function main() {
     return list.find((o: any) => o.id === id);
   };
 
-  function shift(desk: boolean) {
+  /** answerUntil — с этой секунды участник не отвечает, а на 2400-й завершает смену сам. */
+  function shift(desk: boolean, answerUntil = Infinity) {
     engine.setDeskViewFlag(desk);
     played.length = 0;
     // Пояснения к последствиям выбираются случайно: оба прогона идут с одним зерном.
@@ -156,7 +157,7 @@ async function main() {
           order += 1;
         }
       }
-      const ready = tasks.find((task) => due.get(task.key)! <= second);
+      const ready = second < answerUntil ? tasks.find((task) => due.get(task.key)! <= second) : undefined;
       if (ready) {
         if (ready.sourceType === "main_case") act({ type: "SELECT_SIGNAL", payload: ready.signal.id, ...(desk ? { silent: true } : {}) });
         else act({ type: ready.sourceType === "email" ? "OPEN_EMAIL" : ready.sourceType === "messenger" ? "OPEN_MESSENGER" : "OPEN_VIDEO", payload: ready.contentId });
@@ -177,12 +178,14 @@ async function main() {
         act({ type: "DISMISS_CONSEQUENCE" });
       }
       trace.push([state.elapsedSeconds, state.nextSignalAt, state.caseQueue.join(",")]);
-      if (engine.shouldAutoCompleteSimulation(state)) act({ type: "COMPLETE_SIMULATION" });
+      if (engine.shouldAutoCompleteSimulation(state)) act({ type: "COMPLETE_SIMULATION", reason: "auto" });
+      if (answerUntil < Infinity && second >= 2400) act({ type: "COMPLETE_SIMULATION" });
     }
     engine.stopCurrentAudio();
     engine.setDeskViewFlag(false);
     return {
       state,
+      shown: engine.buildShownTasks(state, desk).shown,
       played: [...played],
       result: {
         decisions: state.decisions.map(({ timestamp, ...rest }: any) => rest),
@@ -216,6 +219,25 @@ async function main() {
   for (const key of ["decisions", "competencyTotals", "metrics", "deadlines", "trace", "summary"] as const) {
     check(`совпадает: ${key}`, () => assert.deepStrictEqual(desk.result[key], old.result[key]));
   }
+  check("с пропусками: оба вида сообщают серверу одни и те же задачи и причину конца", () => {
+    const left = shift(false, 900);
+    const right = shift(true, 900);
+    assert.ok(left.shown.length > 3, `открытых задач ${left.shown.length}`);
+    assert.deepStrictEqual(right.shown, left.shown);
+    assert.deepStrictEqual(right.result.decisions, left.result.decisions);
+    assert.deepStrictEqual([left.state.endReason, right.state.endReason], ["manual", "manual"]);
+  });
+
+  check("причина конца смены: по времени и по пределу пауз", () => {
+    let state = engine.reducer(engine.getInitialState(), { type: "BOOTSTRAP_SIMULATION", payload: { participantName: "p", timeLimit: 1 } });
+    for (let second = 0; second < 61; second += 1) state = engine.reducer(state, { type: "TICK" });
+    assert.equal(state.endReason, "time_up");
+    state = engine.reducer(state, { type: "START_SIMULATION" });
+    assert.equal(state.endReason, null);
+    for (let n = 0; n < 11 && !state.isCompleted; n += 1) state = engine.reducer(state, { type: "TOGGLE_PAUSE" });
+    assert.equal(state.endReason, "pause_limit");
+  });
+
   check("молчаливое открытие не играет запись, ответ на звонок играет", () => {
     const answered = (desk.state.callLog ?? []).filter((c: any) => c.outcome === "answered" && c.caseId && c.cycle === 1);
     const voices = desk.played.filter((src) => src.startsWith("/voice/"));

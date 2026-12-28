@@ -11,6 +11,7 @@ import {
   type ShiftEnd,
   type TaskFacts,
 } from "../shared/skipped-tasks";
+import { createTaskReporter } from "../client/src/features/simulation-engine/persistence/task-reporter";
 
 const timeUp: ShiftEnd = { reason: "time_up", finishedAt: 600_000, elapsed: 600, speed: 1 };
 const manual: ShiftEnd = { ...timeUp, reason: "manual" };
@@ -65,4 +66,27 @@ assert.equal(possibleGain(
   { difficulty: "medium", settings: { caseWeights: { a: 50 } } },
 ), 7);
 
-console.log("skipped-tasks: проверки правила пройдены");
+// Очередь показа: при обрыве то же уходит ещё раз, повторы не дублируются, отказ по существу не повторяется.
+void (async () => {
+  const sent: string[][] = [];
+  let failures: Array<{ status?: number }> = [{}, { status: 503 }];
+  const reporter = createTaskReporter(async (payload) => {
+    const failure = failures.shift();
+    if (failure) throw failure;
+    sent.push(payload.shown.map((task) => task.contentId));
+  }, () => 1);
+  const task = { sourceType: "main_case" as const, contentId: "a", cycle: 1, elapsed: 1 };
+  reporter.add({ shown: [task], calls: [] });
+  reporter.add({ shown: [task, { ...task, contentId: "b" }], calls: [] });
+  await reporter.drained();
+  assert.deepEqual(sent.flat(), ["a", "b"]);
+  failures = [{ status: 409 }];
+  reporter.add({ shown: [{ ...task, contentId: "c" }], calls: [] });
+  await reporter.drained();
+  assert.deepEqual(sent.flat(), ["a", "b"]);
+  reporter.stop();
+  console.log("skipped-tasks: проверки правила и очереди пройдены");
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
