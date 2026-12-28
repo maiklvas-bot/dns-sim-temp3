@@ -18,7 +18,7 @@ type AssessorWikiFocus =
   | "metrics"
   | "sessions";
 
-const ASSESSOR_WIKI_BLOCKS: Array<{
+export const ASSESSOR_WIKI_BLOCKS: Array<{
   id: string;
   focus: AssessorWikiFocus;
   title: string;
@@ -200,7 +200,7 @@ const ASSESSOR_WIKI_BLOCKS: Array<{
   },
 ];
 
-const WIKI_PROCESS_STEPS = [
+export const WIKI_PROCESS_STEPS = [
   { lane: "Оценщик", title: "Вводит участников", note: "ФИО связывают сессию и отчет." },
   { lane: "Оценщик", title: "Выбирает сложность", note: "Зависимость: кейсы, каналы, время." },
   { lane: "Оценщик", title: "Настраивает сценарий", note: "Зависимость: покрытие компетенций." },

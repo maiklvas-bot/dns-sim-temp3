@@ -1,8 +1,5 @@
-import { useState } from "react";
 import { useLocation } from "wouter";
 import { ArrowLeft, BookOpen, Rocket } from "lucide-react";
-import type { SimulationRuntimeSettings } from "@shared/simulation-content";
-import { useSimulation } from "@/context/SimulationContext";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -13,66 +10,31 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { BrandAccessShell, BrandMiniHeader } from "@/components/brand-access-shell";
-import { primeAudioPlayback } from "@/data/audio-map";
-import {
-  joinRemoteLiveSimulation,
-  resetLiveSimulation,
-  setPendingLiveSimulationState,
-  setLiveSimulationRole,
-} from "@/lib/live-session";
 import { BRAND_ASSETS, hideMissingBrandAsset } from "@/lib/brand-assets";
-import { getSimulationContentSnapshot, getSimulationSettingsSnapshot, resolveSimulationBriefingHtml } from "@/lib/runtime-content";
-import { joinByCode } from "@/lib/join-by-code";
-import { joinZrdMatch } from "@/features/zrd/zrd-match-api";
-import { storeZrdSeat } from "@/features/zrd/useZrdMatch";
+import JoinCab from "@/features/cabinet/JoinCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
+import { useBriefingHtml } from "@/hooks/useBriefingHtml";
+import { useJoinByCode } from "@/hooks/useJoinByCode";
 
 export default function StudentJoinPage() {
   const [, navigate] = useLocation();
-  const { dispatch } = useSimulation();
-  const settings = getSimulationSettingsSnapshot<SimulationRuntimeSettings>();
-  const briefingHtml = resolveSimulationBriefingHtml({
-    instructionHtml: settings?.preSimulationInstructionHtml,
-    instructionVideoAssetId: settings?.preSimulationInstructionVideoAssetId,
-    assets: getSimulationContentSnapshot().assets,
-  });
-  const [accessCode, setAccessCode] = useState("");
-  const [participantEmail, setParticipantEmail] = useState("");
-  const [joinError, setJoinError] = useState<string | null>(null);
-  const [isJoining, setIsJoining] = useState(false);
+  const briefingHtml = useBriefingHtml();
+  const newView = useStoreScene();
+  const join = useJoinByCode();
+  const { accessCode, setAccessCode, participantEmail, setParticipantEmail, joinError, isJoining, handleJoin } = join;
 
-  const handleJoin = async () => {
-    const normalizedCode = accessCode.trim().toUpperCase();
-    if (!normalizedCode) {
-      setJoinError("Введите код сессии, который передал оценщик.");
-      return;
-    }
-
-    setJoinError(null);
-    setIsJoining(true);
-
-    try {
-      await primeAudioPlayback();
-      dispatch({ type: "RESET" });
-      resetLiveSimulation();
-      const joined = await joinByCode({
-        joinZrd: () => joinZrdMatch(normalizedCode),
-        joinLive: () => joinRemoteLiveSimulation(normalizedCode, participantEmail.trim() || undefined),
-      });
-      if (joined.kind === "zrd") {
-        storeZrdSeat(joined.seat.matchId, joined.seat.seatIdx, joined.seat.token);
-        navigate("/zrd");
-        return;
-      }
-      setPendingLiveSimulationState(joined.session);
-      setLiveSimulationRole("student");
-      navigate("/simulation");
-    } catch (error) {
-      console.error("Failed to join live session", error);
-      setJoinError((error as { status?: number }).status === 429 ? "Слишком много попыток. Подождите и попробуйте снова." : "Код не найден: ни живой сессии, ни матча ЗРД. Проверьте код у оценщика.");
-    } finally {
-      setIsJoining(false);
-    }
-  };
+  if (newView) {
+    return (
+      <JoinCab
+        join={join}
+        briefingHtml={briefingHtml}
+        onSubmit={() => void handleJoin()}
+        onStaffLogin={() => navigate("/staff-login")}
+        onManual={() => navigate("/zrd/manual")}
+        onBack={() => navigate("/")}
+      />
+    );
+  }
 
   return (
     <BrandAccessShell className="flex flex-col items-center justify-center">

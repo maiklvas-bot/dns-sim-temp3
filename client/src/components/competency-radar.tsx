@@ -7,6 +7,18 @@ interface CompetencyRadarProps {
   showExpectedLine?: boolean; // Показать пунктирную линию ожидаемого уровня (4.0)
 }
 
+// Цвета берутся из переменных темы, если вид их задаёт; без них — прежние значения.
+const TONE = {
+  good: "var(--radar-good, #00C853)",
+  mid: "var(--radar-mid, #FFB300)",
+  low: "var(--radar-low, #FF6B35)",
+  bad: "var(--radar-bad, #FF1744)",
+  none: "var(--radar-none, #94A3B8)",
+  node: "var(--radar-node, #0F1923)",
+  nodeInk: "var(--radar-node-ink, #FFFFFF)",
+  onTone: "var(--radar-on-tone, #0F1923)",
+};
+
 /**
  * Радарная диаграмма компетенций с опциональной линией ожиданий
  *
@@ -72,7 +84,7 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
   }).join(" ");
 
   const valueColor = (v: number) =>
-    v >= 4 ? "#00C853" : v >= 3 ? "#FFB300" : v >= 2 ? "#FF6B35" : v > 0 ? "#FF1744" : "#94A3B8";
+    v >= 4 ? TONE.good : v >= 3 ? TONE.mid : v >= 2 ? TONE.low : v > 0 ? TONE.bad : TONE.none;
 
   // ─── Тултип активной оси ──────────────────────────────────
   const activeComp = active !== null ? comps[active] : null;
@@ -167,15 +179,13 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
             const isActive = active === i;
             return (
               <g key={i}>
-                {isActive && <circle cx={p.x} cy={p.y} r={11} fill={color} opacity={0.18} />}
+                {isActive && <circle cx={p.x} cy={p.y} r={11} style={{ fill: color }} opacity={0.18} />}
                 <circle
                   cx={p.x}
                   cy={p.y}
                   r={isActive ? 6.5 : 5}
-                  fill={isActive ? "#FFFFFF" : color}
-                  stroke={color}
                   strokeWidth={isActive ? 3 : 2}
-                  style={{ transition: "r 0.15s" }}
+                  style={{ fill: isActive ? "#FFFFFF" : color, stroke: color, transition: "r 0.15s" }}
                 />
               </g>
             );
@@ -193,8 +203,7 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
                   cx={p.x}
                   cy={p.y}
                   r={12}
-                  fill={isActive ? baseColor : "#0F1923"}
-                  stroke={isActive ? "#f68b1f" : baseColor}
+                  style={{ fill: isActive ? baseColor : TONE.node, stroke: isActive ? "#f68b1f" : baseColor }}
                   strokeWidth={isActive ? 2 : 1.5}
                 />
                 <text
@@ -202,7 +211,7 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
                   y={p.y}
                   textAnchor="middle"
                   dominantBaseline="middle"
-                  fill={isActive ? "#0F1923" : "#FFFFFF"}
+                  style={{ fill: isActive ? TONE.onTone : TONE.nodeInk }}
                   fontSize={9}
                   fontWeight={700}
                   fontFamily="Inter, sans-serif"
@@ -244,7 +253,7 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
             <div className="flex items-center gap-2 text-[12.5px] font-bold leading-tight text-white">
               <span
                 className="flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full text-[10px] font-bold"
-                style={{ backgroundColor: valueColor(activeValue), color: "#0F1923" }}
+                style={{ backgroundColor: valueColor(activeValue), color: TONE.onTone }}
               >
                 {active! + 1}
               </span>
@@ -261,7 +270,7 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
                 <span>К ожиданию (4.0)</span>
                 <span
                   className="tabular-nums font-bold"
-                  style={{ color: activeDelta >= 0 ? "#00C853" : "#FF1744" }}
+                  style={{ color: activeDelta >= 0 ? TONE.good : TONE.bad }}
                 >
                   {activeDelta >= 0 ? "+" : ""}
                   {activeDelta.toFixed(1)}
@@ -276,15 +285,15 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
       <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
         {comps.map((competency, index) => {
           const value = getAverage(competency.id);
-          const color = value >= 4 ? "#00C853" : value >= 3 ? "#FFB300" : value >= 2 ? "#FF6B35" : value > 0 ? "#FF1744" : "#94A3B8";
+          const color = valueColor(value);
           const gradient = value >= 4
-            ? 'linear-gradient(90deg, #00C853 0%, #00D4AA 100%)'
+            ? 'var(--radar-good-bar, linear-gradient(90deg, #00C853 0%, #00D4AA 100%))'
             : value >= 3
-              ? 'linear-gradient(90deg, #2979FF 0%, #4A9EFF 100%)'
+              ? 'var(--radar-mid-bar, linear-gradient(90deg, #2979FF 0%, #4A9EFF 100%))'
               : value >= 2
-                ? 'linear-gradient(90deg, #FFB300 0%, #FF6B35 100%)'
+                ? 'var(--radar-low-bar, linear-gradient(90deg, #FFB300 0%, #FF6B35 100%))'
                 : value > 0
-                  ? 'linear-gradient(90deg, #FF1744 0%, #FF6B35 100%)'
+                  ? 'var(--radar-bad-bar, linear-gradient(90deg, #FF1744 0%, #FF6B35 100%))'
                   : '#334155';
           const isActive = active === index;
           return (
@@ -299,7 +308,7 @@ export default function CompetencyRadar({ getAverage, size = 320, showExpectedLi
               {/* Номер компетенции */}
               <span
                 className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
-                style={{ backgroundColor: color, color: '#0F1923' }}
+                style={{ backgroundColor: color, color: TONE.onTone }}
               >
                 {index + 1}
               </span>

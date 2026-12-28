@@ -3,7 +3,9 @@
  * Шаги: сценарий/сложность/режим победы → состав стола (4 РРС) → миссии →
  * чёрные лебеди → темп → создать → экран кодов входа + мини-наблюдение.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useZrdLaunch } from "./hooks/useZrdLaunch";
+import { joinLink, useZrdMonitor } from "./hooks/useZrdMonitor";
+import type { SeatMode } from "./hooks/zrd-types";
 import {
   X, Play, Copy, Check, Eye, Pause, AlertTriangle, Users, Bot, CircleOff, Crown, Loader2,
 } from "lucide-react";
@@ -17,12 +19,9 @@ import { MISSION_CATALOG, getMission } from "@shared/zrd/content-missions";
 import { BLACK_SWANS } from "@shared/zrd/content-swans";
 import { AI_LEVEL_LABEL } from "../zrd/zrd-player-scenarios";
 import {
-  createZrdMatch, fetchObserverView, triggerMatchSwan, setMatchPaused, attachZrdPlayer,
-  type CreatedMatchSeat, type ObserverResponse,
+  type CreatedMatchSeat,
 } from "../zrd/zrd-match-api";
 
-type SeatMode = "human" | "ai" | "off";
-interface SeatDraft { rrsId: RrsId; mode: SeatMode; name: string; aiLevel: AiLevel }
 
 const SWAN_FREQ_LABEL: Record<SwanFrequency, string> = {
   off: "Выключены",
@@ -31,88 +30,42 @@ const SWAN_FREQ_LABEL: Record<SwanFrequency, string> = {
   storm: "Шторм",
 };
 
-function joinLink(matchId: number, code: string): string {
-  return `${window.location.origin}/?id=${matchId}&seat=${code}#/zrd`;
-}
-
 /** Оценщик заводит ФИО участников один раз на шаге 1 («Кто проходит оценку»);
  *  здесь — только выбор из уже введённых имён (плюс ручной ввод как запасной путь). */
 export function ZrdLaunchWizard({ onClose, knownNames = [] }: { onClose: () => void; knownNames?: string[] }) {
-  const [scenario, setScenario] = useState<ScenarioId>("conquest");
-  const [difficulty, setDifficulty] = useState<Difficulty>(3);
-  const [winMode, setWinMode] = useState<WinMode>("year");
-  const [missionMode, setMissionMode] = useState<MissionMode>("auto");
-  const [missionIds, setMissionIds] = useState<string[]>(SCENARIOS.conquest.missionIds);
-  const [keyMissionId, setKeyMissionId] = useState<string>(SCENARIOS.conquest.keyMissionId);
-  // «Гонка»: своя цель финиша вместо встроенного порога ключевой миссии (KPI гарантированно связан с картами — computeKpi считается из тех же ресурсов/метрик, что и все остальные миссии)
-  const [customRaceTarget, setCustomRaceTarget] = useState(false);
-  const [raceTargetKpi, setRaceTargetKpi] = useState<KpiId>("sales_growth");
-  const [raceTargetValue, setRaceTargetValue] = useState(75);
-  const [swanFrequency, setSwanFrequency] = useState<SwanFrequency>("standard");
-  const [minutesPerTick, setMinutesPerTick] = useState(6);
-  const [seats, setSeats] = useState<SeatDraft[]>(
-    RRS_IDS.map((rrsId, i) => ({ rrsId, mode: i === 0 ? "human" : "ai", name: "", aiLevel: 3 as AiLevel })),
-  );
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: number; seats: CreatedMatchSeat[] } | null>(null);
-
-  // выбор сценария подтягивает его дефолты (режим победы, лебеди, авто-миссии)
-  const pickScenario = (id: ScenarioId) => {
-    const sc = SCENARIOS[id];
-    setScenario(id);
-    setWinMode(sc.winModeDefault);
-    setSwanFrequency(sc.swanFrequencyDefault);
-    setMissionIds(sc.missionIds);
-    setKeyMissionId(sc.keyMissionId);
-  };
-
-  const toggleMission = (id: string) => {
-    setMissionIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      if (!next.includes(keyMissionId) && next.length > 0) setKeyMissionId(next[0]);
-      return next;
-    });
-  };
-
-  const updateSeat = (idx: number, patch: Partial<SeatDraft>) =>
-    setSeats((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
-
-  const activeSeats = seats.filter((s) => s.mode !== "off").length;
-  const humanSeats = seats.filter((s) => s.mode === "human");
-  const canCreate = activeSeats >= 1
-    && (missionMode === "auto" || missionIds.length > 0)
-    && humanSeats.every((s) => s.name.trim().length > 0);
-
-  const handleCreate = async () => {
-    setError(null);
-    setCreating(true);
-    try {
-      const result = await createZrdMatch({
-        scenario,
-        difficulty,
-        winMode,
-        missionMode,
-        missionIds: missionMode === "manual" ? missionIds : undefined,
-        keyMissionId: winMode === "race" ? keyMissionId : undefined,
-        raceTargetKpi: winMode === "race" && customRaceTarget ? raceTargetKpi : undefined,
-        raceTargetValue: winMode === "race" && customRaceTarget ? raceTargetValue : undefined,
-        swanFrequency,
-        minutesPerTick,
-        seats: seats.map((s) => ({
-          rrsId: s.rrsId,
-          controller: s.mode,
-          participantName: s.mode === "human" ? s.name.trim() : undefined,
-          aiLevel: s.mode === "ai" ? s.aiLevel : undefined,
-        })),
-      });
-      setCreated(result);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось создать матч");
-    } finally {
-      setCreating(false);
-    }
-  };
+  const {
+    scenario,
+    difficulty,
+    setDifficulty,
+    winMode,
+    setWinMode,
+    missionMode,
+    setMissionMode,
+    missionIds,
+    keyMissionId,
+    setKeyMissionId,
+    customRaceTarget,
+    setCustomRaceTarget,
+    raceTargetKpi,
+    setRaceTargetKpi,
+    raceTargetValue,
+    setRaceTargetValue,
+    swanFrequency,
+    setSwanFrequency,
+    minutesPerTick,
+    setMinutesPerTick,
+    seats,
+    creating,
+    error,
+    created,
+    pickScenario,
+    toggleMission,
+    updateSeat,
+    activeSeats,
+    humanSeats,
+    canCreate,
+    handleCreate,
+  } = useZrdLaunch();
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(8,12,22,0.7)", backdropFilter: "blur(4px)" }} role="dialog" aria-modal="true" aria-label="Запуск симуляции ЗРД">
@@ -402,60 +355,24 @@ export function ZrdLaunchWizard({ onClose, knownNames = [] }: { onClose: () => v
 /** Экран после создания: коды входа + мини-наблюдение (поллинг observer-view); переиспользуется и из «Активных сессий».
  *  К запущенной сессии можно ПОДКЛЮЧАТЬ игроков: место ИИ/пустое → человек, ему выдаётся личный код. */
 export function ZrdMatchCodesAndMonitor({ matchId, seats, knownNames = [] }: { matchId: number; seats: CreatedMatchSeat[]; knownNames?: string[] }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const [obs, setObs] = useState<ObserverResponse | null>(null);
-  const [swanId, setSwanId] = useState(BLACK_SWANS[0].id);
-  const [swanTarget, setSwanTarget] = useState<RrsId | "all">("all");
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const [attachNames, setAttachNames] = useState<Record<number, string>>({});
-  const [attaching, setAttaching] = useState<number | null>(null);
-
-  const load = async () => {
-    try {
-      const data = await fetchObserverView(matchId);
-      setObs(data);
-    } catch { /* повторим на следующем тике */ }
-  };
-  useEffect(() => {
-    let alive = true;
-    const tick = async () => { if (alive) await load(); };
-    void tick();
-    const t = setInterval(tick, 5000);
-    return () => { alive = false; clearInterval(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matchId]);
-
-  const copy = async (text: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(key);
-      setTimeout(() => setCopied(null), 1500);
-    } catch { /* clipboard недоступен */ }
-  };
-
-  // живой состав мест: после подключения игрока observer отдаёт свежие коды
-  const liveSeats = obs?.seatAccess ?? seats;
-  const humanSeats = useMemo(() => liveSeats.filter((s) => s.controllerKind === "human"), [liveSeats]);
-  const attachableSeats = useMemo(
-    () => (obs && obs.status !== "completed" ? liveSeats.filter((s) => s.controllerKind !== "human") : []),
-    [liveSeats, obs],
-  );
-
-  const attach = async (seatIdx: number) => {
-    const name = (attachNames[seatIdx] ?? "").trim();
-    if (!name) return;
-    setAttaching(seatIdx);
-    setActionMsg(null);
-    try {
-      await attachZrdPlayer(matchId, seatIdx, name);
-      await load();
-      setActionMsg(`Игрок ${name} подключён — передайте ему код`);
-    } catch (e) {
-      setActionMsg(e instanceof Error ? e.message : "Не удалось подключить игрока");
-    } finally {
-      setAttaching(null);
-    }
-  };
+  const {
+    copied,
+    obs,
+    swanId,
+    setSwanId,
+    swanTarget,
+    setSwanTarget,
+    actionMsg,
+    attachNames,
+    setAttachNames,
+    attaching,
+    copy,
+    humanSeats,
+    attachableSeats,
+    attach,
+    triggerSwan,
+    togglePause,
+  } = useZrdMonitor(matchId, seats);
 
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
@@ -572,20 +489,12 @@ export function ZrdMatchCodesAndMonitor({ matchId, seats, knownNames = [] }: { m
                   {obs.observer.seats.map((s) => <option key={s.rrsId} value={s.rrsId}>{RRS_LABEL[s.rrsId as RrsId]}</option>)}
                 </select>
                 <button type="button"
-                  onClick={async () => {
-                    setActionMsg(null);
-                    try { await triggerMatchSwan(matchId, swanId, swanTarget); setActionMsg("Лебедь запущен"); }
-                    catch (e) { setActionMsg(e instanceof Error ? e.message : "Не удалось запустить"); }
-                  }}
+                  onClick={triggerSwan}
                   className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold" style={{ borderColor: "rgba(232,90,90,0.5)", color: "#e85a5a", cursor: "pointer" }}>
                   Запустить
                 </button>
                 <button type="button"
-                  onClick={async () => {
-                    setActionMsg(null);
-                    try { await setMatchPaused(matchId, !obs.paused); setActionMsg(obs.paused ? "Возобновлено" : "Пауза"); }
-                    catch (e) { setActionMsg(e instanceof Error ? e.message : "Не удалось переключить"); }
-                  }}
+                  onClick={togglePause}
                   className="ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-white/80" style={{ borderColor: "rgba(255,255,255,0.14)", cursor: "pointer" }}>
                   {obs.paused ? <Play className="h-3.5 w-3.5" aria-hidden /> : <Pause className="h-3.5 w-3.5" aria-hidden />}
                   {obs.paused ? "Возобновить" : "Пауза"}

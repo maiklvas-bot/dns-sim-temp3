@@ -22,27 +22,37 @@ import {
 } from "@/components/ui/dialog";
 import { BRAND_ASSETS, hideMissingBrandAsset } from "@/lib/brand-assets";
 import { clearLiveSimulationRole, resetLiveSimulation } from "@/lib/live-session";
-import {
-  getSimulationContentSnapshot,
-  getSimulationSettingsSnapshot,
-  resolveSimulationBriefingHtml,
-} from "@/lib/runtime-content";
-import type { SimulationRuntimeSettings } from "@shared/simulation-content";
+import { useBriefingHtml } from "@/hooks/useBriefingHtml";
+import JoinCab from "@/features/cabinet/JoinCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
+import { useJoinByCode } from "@/hooks/useJoinByCode";
 
 export default function RoleSelectPage() {
   const [, navigate] = useLocation();
-  const settings = getSimulationSettingsSnapshot<SimulationRuntimeSettings>();
-  const briefingHtml = resolveSimulationBriefingHtml({
-    instructionHtml: settings?.preSimulationInstructionHtml,
-    instructionVideoAssetId: settings?.preSimulationInstructionVideoAssetId,
-    assets: getSimulationContentSnapshot().assets,
-  });
+  const briefingHtml = useBriefingHtml();
+  const newView = useStoreScene();
+  const join = useJoinByCode();
 
   const handleStudentRoute = () => {
     clearLiveSimulationRole();
     resetLiveSimulation();
     navigate("/student");
   };
+
+  if (newView) {
+    return (
+      <JoinCab
+        join={join}
+        briefingHtml={briefingHtml}
+        onSubmit={() => {
+          clearLiveSimulationRole();
+          void join.handleJoin();
+        }}
+        onStaffLogin={() => navigate("/staff-login")}
+        onManual={() => navigate("/zrd/manual")}
+      />
+    );
+  }
 
   return (
     <BrandAccessShell className="dns-home-shell">

@@ -99,3 +99,35 @@ jobs:
 
       - name: Shift desk acceptance
         run: npm run test:desk
+
+  # Приёмка нового вида кабинета: вход, итоги, запуск смен и матчей. Выгрузка PDF требует reportlab.
+  cabinet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install PDF dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-reportlab fonts-noto-core
+
+      - name: Build
+        run: npm run build
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Cabinet acceptance
+        run: npm run test:cabinet

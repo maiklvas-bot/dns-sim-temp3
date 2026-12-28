@@ -5,7 +5,7 @@ interface DevelopmentPlanProps {
 }
 
 // Extended IPR data with tools, techniques, metrics, and modern Russian resources
-const EXTENDED_IPR: Record<string, {
+export const EXTENDED_IPR: Record<string, {
   description: string;
   tools: string[];
   metrics: string[];
@@ -639,7 +639,7 @@ const EXTENDED_IPR: Record<string, {
   },
 };
 
-const TYPE_ICONS: Record<string, typeof BookOpen> = {
+export const TYPE_ICONS: Record<string, typeof BookOpen> = {
   книга: BookOpen,
   курс: ExternalLink,
   внутренний: Wrench,
@@ -649,7 +649,7 @@ const TYPE_ICONS: Record<string, typeof BookOpen> = {
   "правовой портал": ExternalLink,
 };
 
-function getLearningBenefit(compId: string, item: string, fallbackDescription: string) {
+export function getLearningBenefit(compId: string, item: string, fallbackDescription: string) {
   const normalized = item.toLowerCase();
 
   if (normalized.includes("хороший стресс")) {
@@ -692,7 +692,11 @@ function getLearningBenefit(compId: string, item: string, fallbackDescription: s
     return "Поможет связывать ежедневные действия с KPI магазина и работать на измеримый результат.";
   }
 
-  return `Поддержит развитие компетенции: ${fallbackDescription.toLowerCase()}`;
+  // Строчной становится только первая буква и только у обычного слова: ЗоЗПП, ТК РФ, KPI и DNS не трогаем.
+  const lowered = /^[A-ZА-ЯЁ][a-zа-яё\s]/.test(fallbackDescription)
+    ? fallbackDescription[0].toLowerCase() + fallbackDescription.slice(1)
+    : fallbackDescription;
+  return `Поддержит развитие компетенции: ${lowered}`;
 }
 
 export default function DevelopmentPlan({ weakCompetencies }: DevelopmentPlanProps) {
