@@ -195,3 +195,42 @@
 .cab-scope.cab-dialog > button svg { color: var(--glass-ink); }
 /* Строки входа под карточкой лежат на фото: цвет основной, а не приглушённый. */
 .cab2 .cab-join-body > small, .cab2 .cab-join-body .dns-product-footer * { color: var(--glass-ink); }
+
+/* ── Кабинет оценщика ── */
+.cab-scope .cab-three { display: grid; grid-template-columns: minmax(280px, 330px) minmax(0, 1fr) minmax(280px, 340px); gap: 20px; align-items: start; }
+.cab-scope .cab-three.cab-manual { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cab-scope .cab-inline { grid-auto-flow: column; align-items: center; gap: 10px; }
+.cab-scope .cab-search { width: auto; flex: 0 1 260px; }
+.cab-scope .cab-short { width: 110px; }
+.cab-scope .cab-check { gap: 12px; }
+.cab-scope .cab-check input { width: 22px; height: 22px; flex: none; accent-color: var(--glass-accent-ring); }
+.cab-scope .cab-range { accent-color: var(--glass-accent-ring); min-width: 180px; }
+.cab-scope .cab-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.cab-scope button.cab-tile:disabled { opacity: 0.55; }
+.cab-scope button.cab-sw { position: relative; flex: none; width: 56px; height: 32px; border-radius: 16px; background: var(--glass-down); box-shadow: var(--glass-down-shadow); }
+.cab-scope button.cab-sw::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--cab-ink2); transition: left 0.16s; }
+.cab-scope button.cab-sw[aria-checked="true"] { background: var(--glass-accent-fill); }
+.cab-scope button.cab-sw[aria-checked="true"]::after { left: 28px; background: var(--glass-accent-ink); }
+.cab-scope .cab-btn.cab-code-copy { letter-spacing: 0.14em; }
+.cab-scope select option { background: var(--cab-opaque); color: var(--glass-ink); }
+.cab-scope select.cab-field { cursor: pointer; }
+.cab-scope .cab-fold > summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.cab-scope .cab-fold > .cab-stack { padding: 4px 0 8px; }
+.cab-scope .cab-note.cab-note-ok { background: var(--cab-ok-fill); }
+.cab-scope .cab-note.cab-note-plain { background: var(--cab-fill); }
+.cab-scope .cab-note.cab-stack { align-items: stretch; gap: 8px; }
+.cab-scope.cab-side { left: auto; right: 12px; top: 12px; bottom: 12px; transform: none !important; width: min(480px, calc(100vw - 24px)); max-width: none; display: block; }
+.cab-scope.cab-side .cab-dialog-body { max-height: 100%; height: 100%; }
+.cab-scope.cab-side .cab-dialog-body > * { flex: none; }
+.cab2 .cab-nav button.cab-sub { height: 40px; padding-left: 47px; font-size: 15px; }
+.cab2 .cab-count { margin-left: auto; padding: 1px 9px; border-radius: 9px; background: var(--cab-fill); font-size: 14px; }
+.cab2 .cab-user { padding: 0 14px; }
+@media (max-width: 1500px) {
+  .cab-scope .cab-three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cab-scope .cab-three.cab-manual { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cab-scope .cab-three > :first-child:not(:only-child) { grid-row: span 2; }
+}
+@media (max-width: 1200px) {
+  .cab-scope .cab-three, .cab-scope .cab-three.cab-manual { grid-template-columns: minmax(0, 1fr); }
+  .cab-scope .cab-three > :first-child { grid-row: auto; }
+}

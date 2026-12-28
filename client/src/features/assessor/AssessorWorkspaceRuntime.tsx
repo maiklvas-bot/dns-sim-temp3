@@ -87,6 +87,10 @@ import { FeedbackButton } from "@/components/feedback-dialog";
 import { ProductFooter } from "@/components/product-footer";
 import { ReleaseHistoryDialog } from "@/components/release-history-dialog";
 import { useAssessorWorkspace, type AssessorWorkspaceState } from "./hooks/useAssessorWorkspace";
+import EvaluatorCab, { EvaluatorDialogs } from "@/features/cabinet/EvaluatorCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
+import { useEvaluatorCab } from "@/hooks/useEvaluatorCab";
+import type { StaffExit } from "@/hooks/useStaffExit";
 
 // ═══════════════════════════════════════════════════════════
 // Main component
@@ -97,7 +101,17 @@ export interface AssessorPageProps {
 
 export default function AssessorPage({ staffRole = "evaluator" }: AssessorPageProps) {
   const workspace = useAssessorWorkspace(staffRole);
-  return <AssessorClassic staffRole={staffRole} workspace={workspace} />;
+  const newView = useStoreScene();
+  const cab = useEvaluatorCab(workspace, newView);
+  const exit: StaffExit = workspace;
+  return (
+    <>
+      {newView
+        ? <EvaluatorCab workspace={workspace} cab={cab} exit={exit} />
+        : <AssessorClassic staffRole={staffRole} workspace={workspace} />}
+      <EvaluatorDialogs workspace={workspace} cab={cab} exit={exit} wide={newView} />
+    </>
+  );
 }
 
 function AssessorClassic({ staffRole, workspace }: { staffRole: "admin" | "evaluator"; workspace: AssessorWorkspaceState }) {

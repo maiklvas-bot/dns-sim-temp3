@@ -17,7 +17,13 @@ import ResultsCab from "@/features/cabinet/ResultsCab";
 import MailDialog from "@/features/cabinet/MailDialog";
 import { useResultsViewState } from "@/hooks/useResultsViewState";
 import { useStoreScene } from "@/features/simulation/desk/store-scene";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useQuery } from "@tanstack/react-query";
+import { getQueryFn } from "@/lib/queryClient";
+import StaffServiceDialogs from "@/features/cabinet/StaffServiceDialogs";
+import { requestScreen, staffMenu, type CabScreen } from "@/features/cabinet/staff-menu";
+import { useStaffExit } from "@/hooks/useStaffExit";
+import { useStaffService } from "@/hooks/useStaffService";
+import { useStaffShiftCounts } from "@/hooks/useStaffShifts";
 import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import storeBg from "@assets/store_bg.png";
@@ -103,6 +109,20 @@ export default function ResultsPage(props: any) {
   const newView = useStoreScene();
   const extras = useShiftExtras(persistedSessionId, newView);
   const viewState = useResultsViewState();
+  // Меню сотрудника на итогах то же, что в кабинете. Участнику оно не положено.
+  const staffView = newView && (persistedSessionId != null || results.isReadOnly);
+  const principal = useQuery({
+    queryKey: ["/api/staff/me"],
+    queryFn: getQueryFn<{ displayName: string; role: "admin" | "evaluator" } | null>({ on401: "returnNull" }),
+    enabled: staffView,
+  });
+  const counts = useStaffShiftCounts(staffView);
+  const exit = useStaffExit(principal.data?.role ?? "evaluator");
+  const service = useStaffService();
+  const openCabinet = (screen: CabScreen) => {
+    requestScreen(screen);
+    navigate("/evaluator");
+  };
   const {
     persistedResultQuery, state, report, reportDecisions, reportPauses, getReportCompetencyAverage,
     sortedWeaknesses, excellentDecisions, weakDecisions, activeTab, setActiveTab,
@@ -122,11 +142,16 @@ export default function ResultsPage(props: any) {
         extras={extras}
         view={viewState}
         onCabinet={() => navigate("/evaluator")}
-        onLogout={async () => {
-          await apiRequest("POST", "/api/staff/logout");
-          queryClient.clear();
-          navigate("/staff-login");
-        }}
+        menu={staffView ? staffMenu({
+          screen: "report",
+          counts,
+          user: principal.data?.displayName,
+          go: openCabinet,
+          onHelp: () => service.setHelpOpen(true),
+          onFeedback: () => service.setFeedbackOpen(true),
+          onRoles: () => navigate("/"),
+          exit,
+        }) : undefined}
       />
     );
   }
@@ -972,6 +997,7 @@ export default function ResultsPage(props: any) {
   return (
     <>
       {renderView()}
+      <StaffServiceDialogs service={service} exit={exit} screen="report" showAdmin />
       {viewState.mail && (
         <MailDialog
           participantName={participantName}

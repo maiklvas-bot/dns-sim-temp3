@@ -1,10 +1,10 @@
 /** Итоги в новом виде: пять вкладок, предпросмотр, PDF и Excel. Данные и действия — из useResultsReport. */
-import { AlertTriangle, ArrowLeft, BarChart3, Download, FileText, LayoutDashboard, Loader2, LogOut, Mail, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, FileText, Loader2, Mail, RotateCcw } from "lucide-react";
 import LinkBanner from "@/components/link-banner";
 import type { ResultsReport } from "@/hooks/useResultsReport";
 import type { useShiftExtras } from "@/hooks/useShiftExtras";
 import type { useResultsViewState } from "@/hooks/useResultsViewState";
-import { CabShell, onTabKeys, TipButton, type CabMenuItem } from "./CabShell";
+import { CabShell, onTabKeys, TipButton, type CabMenu } from "./CabShell";
 import * as P from "./results-parts";
 
 const TABS = ["Вывод", "Компетенции", "Решения", "Магазин и сроки", "План развития"];
@@ -15,26 +15,17 @@ export interface ResultsCabProps {
   extras: ReturnType<typeof useShiftExtras>;
   view: ReturnType<typeof useResultsViewState>;
   onCabinet: () => void;
-  onLogout: () => void;
+  /** Меню сотрудника; участнику его не показывают. */
+  menu?: CabMenu;
 }
 
-export default function ResultsCab({ results, extras, view, onCabinet, onLogout }: ResultsCabProps) {
+export default function ResultsCab({ results, extras, view, onCabinet, menu }: ResultsCabProps) {
   const {
     persistedSessionId, persistedResultQuery, state, isReadOnly, report, activeTab, setActiveTab,
     pdfLoading, pdfError, excelLoading, excelError, handleRestart, handleExportPdf, handleExportExcel,
   } = results;
   const { tab, setTab, plan, setPlan, setMail } = view;
   const staff = persistedSessionId != null || isReadOnly;
-  const menu: { items: CabMenuItem[]; bottom: CabMenuItem[] } | undefined = staff
-    ? {
-        items: [
-          { id: "results", icon: <BarChart3 />, label: "Результат", active: true, onClick: () => {} },
-          { id: "cabinet", icon: <LayoutDashboard />, label: "Кабинет оценщика", onClick: onCabinet },
-        ],
-        bottom: [{ id: "logout", icon: <LogOut />, label: "Выйти", onClick: onLogout }],
-      }
-    : undefined;
-
   if (persistedSessionId != null && persistedResultQuery.isLoading) {
     return (
       <CabShell menu={menu}>

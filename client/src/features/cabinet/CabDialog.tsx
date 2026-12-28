@@ -3,18 +3,20 @@ import type { ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCabScope } from "./CabShell";
 
-export function CabDialog({ title, description, onClose, wide = false, testId, children }: {
+export function CabDialog({ title, description, onClose, wide = false, side = false, testId, children }: {
   title: string;
   description?: string;
   onClose: () => void;
   wide?: boolean;
+  /** Панель у правого края: справка поверх текущего экрана. */
+  side?: boolean;
   testId?: string;
   children: ReactNode;
 }) {
   const { scope } = useCabScope();
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className={`${scope} cab-dialog ${wide ? "max-w-4xl" : "max-w-xl"}`} data-testid={testId} {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent className={`${scope} cab-dialog ${side ? "cab-side" : wide ? "max-w-4xl" : "max-w-xl"}`} data-testid={testId} {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="cab-stack cab-dialog-body">
           <DialogHeader className="text-left">
             <DialogTitle className="cab-dialog-title">{title}</DialogTitle>

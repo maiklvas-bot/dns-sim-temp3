@@ -2,7 +2,7 @@
  * Каркас нового вида кабинетов: фон, боковое меню, прокручиваемая середина.
  * Подсказки и окна идут порталом и получают тот же класс и тему (useCabScope).
  */
-import { createContext, useContext, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Moon, PanelLeftClose, Sun } from "lucide-react";
 import storeBg from "@assets/store_bg.png";
 import { FloatingCard } from "@/components/floating-card";
@@ -78,11 +78,21 @@ export interface CabMenuItem {
   icon: ReactNode;
   label: string;
   active?: boolean;
+  /** Счётчик справа: сколько смен идёт или завершено. */
+  count?: number;
+  /** Подразделы открытого раздела. */
+  children?: Array<{ id: string; label: string; active: boolean; onClick: () => void }>;
   onClick: () => void;
 }
 
+export interface CabMenu {
+  items: CabMenuItem[];
+  bottom: CabMenuItem[];
+  user?: string;
+}
+
 function MenuButton({ item, collapsed }: { item: CabMenuItem; collapsed: boolean }) {
-  const content = <>{item.icon}<span className="cab-tx">{item.label}</span></>;
+  const content = <>{item.icon}<span className="cab-tx">{item.label}</span>{item.count ? <span className="cab-tx cab-count cab-n">{item.count}</span> : null}</>;
   const props = {
     className: `cab-item${item.active ? " cab-on" : ""}`,
     onClick: item.onClick,
@@ -94,7 +104,7 @@ function MenuButton({ item, collapsed }: { item: CabMenuItem; collapsed: boolean
     : <button type="button" {...props}>{content}</button>;
 }
 
-function CabNav({ items, bottom }: { items: CabMenuItem[]; bottom: CabMenuItem[] }) {
+function CabNav({ items, bottom, user }: CabMenu) {
   const { light, toggleTheme } = useCabScope();
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(NAV_KEY) === "collapsed");
   const toggle = () => {
@@ -102,6 +112,9 @@ function CabNav({ items, bottom }: { items: CabMenuItem[]; bottom: CabMenuItem[]
     setCollapsed(!collapsed);
   };
   const theme: CabMenuItem = { id: "theme", icon: light ? <Moon /> : <Sun />, label: light ? "Тёмная тема" : "Светлая тема", onClick: toggleTheme };
+  // Тема стоит после обратной связи, как в образце; без неё — первой.
+  const after = bottom.findIndex((item) => item.id === "feedback") + 1;
+  const order = [...bottom.slice(0, after), theme, ...bottom.slice(after)];
   return (
     <nav className={`cab-nav${collapsed ? " cab-collapsed" : ""}`} aria-label="Меню">
       <div className="cab-nav-head">
@@ -110,14 +123,24 @@ function CabNav({ items, bottom }: { items: CabMenuItem[]; bottom: CabMenuItem[]
           <PanelLeftClose />
         </TipButton>
       </div>
-      {items.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+      {items.map((item) => (
+        <Fragment key={item.id}>
+          <MenuButton item={item} collapsed={collapsed} />
+          {!collapsed && item.active && item.children?.map((child) => (
+            <button key={child.id} type="button" className={`cab-item cab-sub${child.active ? " cab-on" : ""}`} aria-current={child.active ? "page" : undefined} onClick={child.onClick} data-testid={`cab-menu-${child.id}`}>
+              <span className="cab-tx">{child.label}</span>
+            </button>
+          ))}
+        </Fragment>
+      ))}
       <span className="cab-sp" />
-      {[theme, ...bottom].map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+      {!collapsed && user && <small className="cab-user">{user}</small>}
+      {order.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
     </nav>
   );
 }
 
-export function CabShell({ menu, entry = false, children }: { entry?: boolean; menu?: { items: CabMenuItem[]; bottom?: CabMenuItem[] }; children: ReactNode }) {
+export function CabShell({ menu, entry = false, children }: { entry?: boolean; menu?: CabMenu; children: ReactNode }) {
   const cab = useCabTheme();
   const { scope } = cab;
   return (
@@ -128,7 +151,7 @@ export function CabShell({ menu, entry = false, children }: { entry?: boolean; m
           <i className="cab-glow-cool" />
           <i className="cab-glow-warm" />
         </div>
-        {menu && <CabNav items={menu.items} bottom={menu.bottom ?? []} />}
+        {menu && <CabNav {...menu} />}
         {children}
       </div>
     </CabContext.Provider>

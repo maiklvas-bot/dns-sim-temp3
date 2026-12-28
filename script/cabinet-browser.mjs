@@ -514,6 +514,274 @@ async function walkResults(page, label) {
   await page.setViewportSize({ width: 1920, height: 950 });
 }
 
+/** Вход оценщика формой: так в браузере появляется токен для изменяющих запросов. */
+async function staffPage(browser, base, size, theme = "dark") {
+  const staff = await openPage(browser, size, theme);
+  await staff.page.goto(`${base}/#/staff-login`);
+  await staff.page.getByTestId("staff-login-username").fill("evaluator");
+  await staff.page.getByTestId("staff-login-password").fill(password);
+  await staff.page.getByTestId("staff-login-submit").click();
+  await staff.page.waitForURL(/#\/evaluator/);
+  return staff;
+}
+
+/** Тела запросов на создание: по ним сравниваются старый и новый вид. */
+function collect(page, endpoint) {
+  const bodies = [];
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === endpoint) bodies.push(request.postDataJSON()); });
+  return bodies;
+}
+
+const slide = async (slider, steps) => {
+  await slider.focus();
+  for (let step = 0; step < steps; step += 1) await slider.press("ArrowRight");
+};
+
+/** Трое участников: копия настроек, ручной состав и лёгкий режим — одни и те же действия в двух видах. */
+async function launchOld(page) {
+  await page.getByTestId("input-assessor-name").fill("Оценщик Сверка");
+  await page.getByTestId("input-participant-name").fill("Первый У. У.");
+  await page.locator(".dns-assessor-v2-rail-item", { hasText: "Настройка оценки" }).click({ force: true });
+  await page.locator(".dns-assessor-v2-choice-card", { hasText: "Сложный" }).click();
+  await page.locator(".dns-assessor-v2-setup-tab", { hasText: "Состав" }).click({ force: true });
+  await page.getByTestId("toggle-manual").click();
+  await page.locator(".dns-assessor-v2-check-row").first().locator("button").click();
+  await page.locator(".dns-assessor-v2-toggle-line", { hasText: "Разбор вместе" }).getByRole("switch").click();
+  await page.locator(".dns-assessor-v2-channel-card", { hasText: "Видеосообщения" }).click();
+  await page.locator(".dns-assessor-v2-info-card", { hasText: "Уровень 1" }).click();
+  await page.locator(".dns-assessor-v2-metric-grid input").nth(1).fill("4100");
+  await page.locator(".dns-assessor-v2-metric-grid input").nth(3).fill("4.5");
+  await page.locator(".dns-assessor-v2-toggle-line", { hasText: "Тренировочный режим" }).getByRole("switch").click();
+  await slide(page.locator(".dns-assessor-v2-slider-row [role=slider]"), 2);
+  await page.locator(".dns-assessor-v2-rail-item", { hasText: "Кандидаты" }).click({ force: true });
+  await page.getByRole("button", { name: "Копировать настройки" }).click();
+  await page.getByTestId("input-participant-name").fill("Второй У. У.");
+  await page.getByRole("button", { name: "Пустые поля" }).click();
+  await page.getByTestId("input-participant-name").fill("Третий У. У.");
+  await page.locator(".dns-assessor-v2-rail-item", { hasText: "Настройка оценки" }).click({ force: true });
+  await page.locator(".dns-assessor-v2-choice-card", { hasText: "Лёгкий" }).click();
+  await page.getByTestId("button-start").click();
+  await page.locator(".dns-assessor-v2-launch-result-row").nth(2).waitFor();
+}
+
+async function launchNew(page) {
+  await page.getByTestId("input-assessor-name").fill("Оценщик Сверка");
+  await page.getByTestId("input-participant-name").fill("Первый У. У.");
+  await page.getByTestId("mode-hard").click();
+  await page.getByTestId("cab-menu-manual").click();
+  await page.getByTestId("toggle-manual").click();
+  await page.locator(".cab-manual > section").first().locator(".cab-check input").first().click();
+  await page.getByRole("switch", { name: "Видеосообщения" }).click();
+  await page.getByTestId("metric-preset").selectOption("calm");
+  await page.getByTestId("metric-avgCheck").fill("4100");
+  await page.getByTestId("metric-nps").fill("4.5");
+  await page.getByRole("switch", { name: "Тренировочный режим" }).click();
+  await slide(page.getByRole("slider", { name: "Скорость" }), 2);
+  await page.getByRole("button", { name: "Готово" }).click();
+  await page.getByRole("switch", { name: "Разбор вместе с оценщиком" }).click();
+  await page.getByRole("button", { name: "Скопировать", exact: true }).click();
+  await page.getByTestId("input-participant-name").fill("Второй У. У.");
+  await page.getByRole("button", { name: "Пустой", exact: true }).click();
+  await page.getByTestId("input-participant-name").fill("Третий У. У.");
+  await page.getByTestId("mode-easy").click();
+  await page.getByTestId("button-start").click();
+  await page.getByTestId("last-launch").waitFor();
+  await page.getByTestId("last-launch").locator(".cab-tile").nth(2).waitFor();
+}
+
+/** Матч ЗРД: у выбора одинаковые подписи групп в обоих видах. */
+async function setupMatch(page) {
+  await page.getByRole("button", { name: /Покорение|Удержание|./ }).first().waitFor();
+  const group = (name) => page.getByRole("group", { name, exact: true });
+  await group("Сложность").getByRole("button", { name: "5", exact: true }).click();
+  await group("Режим победы").getByRole("button", { name: "Гонка к цели" }).click();
+  const second = await page.getByLabel("РРС места 2").locator("option:checked").innerText();
+  await group(`Контроллер ${second}`).getByRole("button", { name: "Пусто" }).click();
+  const third = await page.getByLabel("РРС места 3").locator("option:checked").innerText();
+  await page.getByLabel("РРС места 3").selectOption("chbo2");
+  const renamed = await page.getByLabel("РРС места 3").locator("option:checked").innerText();
+  assert.notEqual(renamed, third);
+  await page.getByLabel(/Выбор игрока/).selectOption("Игрок Матча");
+  await group("Режим миссий").getByRole("button", { name: /Вручную/ }).click();
+  await page.locator("input[type=checkbox]:not(:checked)").first().check();
+  await page.getByRole("button", { name: /^Ключевая миссия:/ }).nth(1).click();
+  await page.getByRole("group", { name: "Частота чёрных лебедей" }).getByRole("button", { name: "Шторм" }).click();
+  await slide(page.getByRole("slider", { name: "Минут на такт" }), 3);
+}
+
+async function zrdOld(page) {
+  await page.getByTestId("input-participant-name").fill("Игрок Матча");
+  await page.getByRole("button", { name: /^ЗРД/ }).click();
+  await page.getByTestId("button-start").click();
+  await page.getByRole("dialog").getByRole("button", { name: /Покорение|./ }).nth(2).click();
+  await setupMatch(page);
+  await page.getByRole("button", { name: "Создать матч" }).click();
+  await page.getByText("Коды входа участников").waitFor();
+}
+
+async function zrdNew(page) {
+  await page.getByTestId("input-participant-name").fill("Игрок Матча");
+  await page.getByRole("button", { name: /^ЗРД/ }).click();
+  await page.locator("[data-testid^=zrd-scenario-]").nth(1).click();
+  await setupMatch(page);
+  await page.getByTestId("zrd-create").click();
+  await page.getByTestId("zrd-match").waitFor();
+}
+
+async function samePayload(browser, base) {
+  for (const [label, endpoint, oldSteps, newSteps] of [
+    ["смена", "/api/live-sessions", launchOld, launchNew],
+    ["матч ЗРД", "/api/zrd/match", zrdOld, zrdNew],
+  ]) {
+    const oldView = await staffPage(browser, base, { width: 1000, height: 800 });
+    const oldBodies = collect(oldView.page, endpoint);
+    await oldSteps(oldView.page);
+    assert.equal(await oldView.page.getByTestId("cab2").count(), 0, "в узком окне должен быть старый вид");
+    const newView = await staffPage(browser, base, { width: 1920, height: 950 });
+    const newBodies = collect(newView.page, endpoint);
+    await newSteps(newView.page);
+    assert.ok(oldBodies.length > 0, `${label}: запроса нет`);
+    assert.deepEqual(newBodies, oldBodies, `${label}: тело запроса отличается от старого вида`);
+    assert.deepEqual([...oldView.errors, ...newView.errors], [], `запуск: ${label}`);
+    await oldView.context.close();
+    await newView.context.close();
+  }
+}
+
+async function cabinetScreens(browser, base) {
+  const staff = await staffPage(browser, base, { width: 1920, height: 950 });
+  const { page, errors, expected } = staff;
+  const menu = (id) => page.getByTestId(`cab-menu-${id}`).click();
+  const screen = (id) => page.getByTestId(`cab-screen-${id}`).waitFor();
+  const resize = async (width, height = 950) => {
+    await page.setViewportSize({ width, height });
+    await page.getByTestId("cab2").waitFor({ state: width < 1024 ? "detached" : "attached" });
+  };
+  await screen("new");
+  await page.getByTestId("input-assessor-name").fill("Оценщик");
+  await page.getByTestId("input-participant-name").fill("Обход Экранов");
+  await page.getByTestId("mode-medium").click();
+
+  for (const [width, height] of SIZES) {
+    for (const theme of THEMES) {
+      await page.setViewportSize({ width, height });
+      if ((await page.evaluate(() => localStorage.getItem("dns-simcenter-theme"))) !== theme) await menu("theme");
+      const tag = `ev-${width}-${theme}`;
+      for (const [item, id] of [["start", "new"], ["manual", "manual"], ["zrd", "zrd"], ["shifts", "shifts"], ["results", "results"]]) {
+        await menu(item);
+        await screen(id);
+        await assertNoSideScroll(page, `${tag} ${id}`);
+        const clipped = await page.locator(".cab-tbl-wrap").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).length);
+        await shot(page, `${tag}-${id}`);
+        assert.equal(clipped, 0, `таблица обрезана, ${tag} ${id}`);
+      }
+      await menu("help");
+      await page.getByTestId("help-panel").waitFor();
+      await shot(page, `${tag}-help`);
+      await page.keyboard.press("Escape");
+      await menu("feedback");
+      await page.getByTestId("feedback-dialog").waitFor();
+      await shot(page, `${tag}-feedback`);
+      await page.keyboard.press("Escape");
+    }
+  }
+  await page.setViewportSize({ width: 1920, height: 950 });
+
+  // Экран, выбранное и набранное переживают узкое окно.
+  await menu("start");
+  await menu("manual");
+  await resize(1000);
+  await resize(1920);
+  await screen("manual");
+  await menu("shifts");
+  await page.getByLabel("Найти участника").fill("Первый");
+  await page.getByRole("group", { name: "Фильтр смен" }).getByRole("button", { name: /^Ждут входа/ }).click();
+  await resize(1000);
+  await resize(1920);
+  assert.equal(await page.getByLabel("Найти участника").inputValue(), "Первый", "поиск после смены ширины");
+  assert.match(await page.locator(".cab-sg button.cab-on").innerText(), /Ждут входа/, "фильтр после смены ширины");
+  await menu("feedback");
+  await page.getByTestId("feedback-dialog").locator("textarea").fill("Черновик обращения");
+  await resize(1000);
+  await resize(1920);
+  assert.equal(await page.getByTestId("feedback-dialog").locator("textarea").inputValue(), "Черновик обращения", "черновик обращения");
+  await page.getByRole("button", { name: "Отмена" }).click();
+
+  // Смены: копия кода, наблюдение, удаление с подтверждением.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const row = page.getByTestId("shifts-table").locator("tbody tr").first();
+  await row.getByRole("button", { name: /^Скопировать код/ }).click();
+  const code = (await row.getByRole("button", { name: /^Скопировать код/ }).innerText()).trim();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code, "код в буфере");
+  const before = await page.getByTestId("shifts-table").locator("tbody tr").count();
+  await row.getByRole("button", { name: /^Удалить смену/ }).click();
+  await page.getByTestId("delete-dialog").getByRole("button", { name: "Отмена" }).click();
+  assert.equal(await page.getByTestId("shifts-table").locator("tbody tr").count(), before, "отмена не удаляет");
+  await row.getByRole("button", { name: /^Удалить смену/ }).click();
+  await shot(page, "ev-delete");
+  await page.getByTestId("confirm-delete").click();
+  await page.waitForFunction((count) => document.querySelectorAll("[data-testid=shifts-table] tbody tr").length === count, before - 1);
+  await page.getByLabel("Найти участника").fill("");
+  await page.getByRole("group", { name: "Фильтр смен" }).getByRole("button", { name: /^Все/ }).click();
+  await page.getByTestId("shifts-table").getByRole("button", { name: "Наблюдать" }).first().click();
+  await page.waitForURL(/#\/simulation/);
+  await page.goto(`${base}/#/evaluator`);
+  await page.getByTestId("cab2").waitFor();
+
+  // Матч: окно, подключение игрока, лебедь, пауза.
+  await menu("shifts");
+  await page.getByTestId("zrd-table").getByRole("button", { name: "Открыть матч" }).first().click();
+  const match = page.getByTestId("match-dialog");
+  await match.getByRole("button", { name: "Запустить" }).waitFor();
+  await match.getByRole("button", { name: "Запустить" }).click();
+  await match.getByRole("status").filter({ hasText: "Лебедь запущен" }).waitFor();
+  await match.getByRole("button", { name: "Пауза" }).click();
+  await match.getByRole("button", { name: "Возобновить" }).waitFor();
+  await shot(page, "ev-match");
+  await page.keyboard.press("Escape");
+
+  // Результаты: сохранённые отчёты из базы без повторов, отчёт с тем же меню.
+  await menu("results");
+  const rows = page.getByTestId("staff-results-table").locator("tbody tr");
+  await rows.first().waitFor();
+  const stored = await (await page.context().request.get(`${base}/api/staff/results`)).json();
+  assert.equal(await rows.count(), stored.filter((item) => item.technicalStatus === "completed").length, "строк результатов столько же, сколько завершённых смен");
+  await rows.first().getByRole("button", { name: "Открыть отчёт" }).click();
+  await page.waitForURL(/#\/results\//);
+  await page.getByRole("tab", { name: "Вывод" }).waitFor();
+  for (const id of ["start", "shifts", "results", "help", "feedback", "theme", "admin", "roles", "logout"]) {
+    assert.equal(await page.getByTestId(`cab-menu-${id}`).count(), 1, `в меню на итогах нет пункта ${id}`);
+  }
+  await shot(page, "ev-report-menu");
+  await menu("help");
+  await page.getByTestId("help-panel").getByRole("button", { name: "Что нового" }).click();
+  await page.getByTestId("help-panel").locator("summary").first().click();
+  await shot(page, "ev-help-news");
+  await page.getByTestId("help-panel").getByRole("button", { name: "Вся справка" }).click();
+  await page.getByTestId("help-panel").locator("summary").first().click();
+  await shot(page, "ev-help-all");
+  await page.keyboard.press("Escape");
+  await menu("shifts");
+  await page.waitForURL(/#\/evaluator/);
+  await screen("shifts");
+
+  // В администратора: пароль спрашивается, неверный не пускает.
+  await menu("admin");
+  expected.push(["/api/staff/elevate", 401], ["/api/staff/elevate", 403]);
+  await page.getByTestId("admin-access-password").fill("неверный-пароль");
+  await page.getByTestId("confirm-admin-access").click();
+  await page.getByRole("dialog").getByRole("alert").waitFor();
+  await shot(page, "ev-admin-access");
+  await page.getByRole("button", { name: "Отмена" }).click();
+  await menu("roles");
+  await page.getByTestId("role-participant").waitFor();
+  await page.goto(`${base}/#/evaluator`);
+  await menu("logout");
+  await page.waitForURL(/#\/staff-login/);
+  assert.deepEqual(errors.filter((text) => !/Failed to load resource|elevat/i.test(text)), [], "кабинет оценщика");
+  await staff.context.close();
+}
+
 async function results(browser, base) {
   const player = await playShift(browser, base, "Приёмка К. Б.");
   const { page, errors, expected, staffState, csrfToken, context } = player;
@@ -560,7 +828,7 @@ async function results(browser, base) {
   await view.getByRole("button", { name: "Назначить обучение" }).click();
   await view.getByRole("button", { name: "Close" }).click();
   await view.getByTestId("cab-menu-toggle").click();
-  await view.getByTestId("cab-menu-cabinet").hover();
+  await view.getByTestId("cab-menu-shifts").hover();
   await view.locator(".cab-tip").waitFor();
   await shot(view, "res-staff-collapsed-tip");
   await view.getByTestId("cab-menu-toggle").click();
@@ -594,6 +862,10 @@ try {
         console.log("Обрыв ответа на последнее решение: проверен.");
         await results(browser, server.base);
         console.log("Итоги участника и оценщика: проверены.");
+        await samePayload(browser, server.base);
+        console.log("Запуск смены и матча: тело запроса совпадает со старым видом.");
+        await cabinetScreens(browser, server.base);
+        console.log("Кабинет оценщика: проверен.");
       }
     } finally {
       server.stop();
