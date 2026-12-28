@@ -33,6 +33,7 @@ import { clearSimulationSessionCredential, getSimulationSessionToken } from "@/l
 import { ApiError } from "@/lib/queryClient";
 import { resolveNextCaseCycleIndex, toCycleMeta } from "@shared/case-flow";
 import { startDecisionSending } from "./persistence/decision-sender";
+import { createSingleFlight } from "./persistence/single-flight";
 import { createTaskReporter } from "./persistence/task-reporter";
 import { listCalls, mainCallKey, videoCallKey } from "../simulation/desk/call-controller";
 import { startJoinPolling } from "./persistence/join-polling";
@@ -2575,7 +2576,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
   const sessionCreationRef = useRef<{ key: string; promise: ReturnType<typeof createPersistedSession> } | null>(null);
   const submittedRef = useRef(false);
   const metricSyncInFlightRef = useRef(false);
-  const resultSyncInFlightRef = useRef(false);
+  const resultFlightRef = useRef(createSingleFlight());
   const persistedMetricCountRef = useRef(0);
   const completedSessionKeyRef = useRef<string | null>(null);
   const resumedSessionStatusRef = useRef<number | null>(null);
@@ -3224,7 +3225,7 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     // Итог ждёт ответа по последнему выбору.
-    if (!state.sessionId || !hasCredential || !state.isCompleted || state.pendingDecision || resultSyncInFlightRef.current) {
+    if (!state.sessionId || !hasCredential || !state.isCompleted || state.pendingDecision) {
       return;
     }
 
@@ -3260,11 +3261,15 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       dispatch({ type: "SERVER_RESULT", payload: { sessionId, result: saved } });
     };
 
-    resultSyncInFlightRef.current = true;
+    // Пока идёт отправка, зависимости могли смениться (новый токен, восстановление): повторим после неё.
+    if (!resultFlightRef.current.start()) {
+      return;
+    }
+    const finishSync = () => {
+      if (resultFlightRef.current.finish() && !stateRef.current.serverResult) setResultRetry((value) => value + 1);
+    };
     if (alreadySent) {
-      getPersistedResult(sessionId)
-        .then(accept, onFailure)
-        .finally(() => { resultSyncInFlightRef.current = false; });
+      getPersistedResult(sessionId).then(accept, onFailure).finally(finishSync);
       return;
     }
     const resultPayload = buildSessionResultPayload(state);
@@ -3290,13 +3295,14 @@ export function SimulationProvider({ children }: { children: React.ReactNode }) 
       } catch (error) {
         onFailure(error);
       } finally {
-        resultSyncInFlightRef.current = false;
+        finishSync();
       }
     })();
   }, [
     credentialVersion,
     flushPersistedDraft,
     resultRetry,
+    retryCount,
     state.pendingDecision,
     state.competencyTotals,
     state.decisions,

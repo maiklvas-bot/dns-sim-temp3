@@ -2,7 +2,7 @@ import { useLocation } from "wouter";
 import { useSimulation } from "@/context/SimulationContext";
 
 /** Связь с сервером во время смены: что случилось и что можно сделать. */
-export default function LinkBanner({ className = "" }: { className?: string }) {
+export default function LinkBanner({ className = "", cabinet = false }: { className?: string; cabinet?: boolean }) {
   const { linkProblem, retryLink, isReadOnly } = useSimulation();
   const [, navigate] = useLocation();
 
@@ -22,7 +22,9 @@ export default function LinkBanner({ className = "" }: { className?: string }) {
 
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary bg-card px-3 py-2 text-sm text-foreground ${className}`}
+      className={cabinet
+        ? `cab-note cab-wrap ${className}`
+        : `flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary bg-card px-3 py-2 text-sm text-foreground ${className}`}
       role="alert"
       data-testid="link-problem"
     >

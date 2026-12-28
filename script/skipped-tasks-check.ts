@@ -13,6 +13,9 @@ import {
   type TaskFacts,
 } from "../shared/skipped-tasks";
 import { createTaskReporter } from "../client/src/features/simulation-engine/persistence/task-reporter";
+import { createSingleFlight } from "../client/src/features/simulation-engine/persistence/single-flight";
+import { clearQueueDraft, openQueueDraft, readQueueDraft } from "../client/src/features/assessor/queue-draft";
+import { savePersistedResult, updatePersistedSession } from "../client/src/features/simulation-engine/persistence/session-sync-client";
 
 const timeUp: ShiftEnd = { reason: "time_up", finishedAt: 600_000, elapsed: 600, speed: 1 };
 const manual: ShiftEnd = { ...timeUp, reason: "manual" };
@@ -107,8 +110,47 @@ assert.deepEqual(picked([3, 0], 2), [[], [0, 3]]);
 assert.deepEqual(picked([3, 3, 3], 2), [[], [3, 3]]);
 assert.deepEqual(picked([4.5, 3, 3, 3], 3), [[4.5], [3, 3, 3]]);
 
+// Повторный запуск во время отправки не теряется.
+const flight = createSingleFlight();
+assert.equal(flight.start(), true);
+assert.equal(flight.finish(), false, "никто не просил повторить");
+assert.equal(flight.start(), true);
+assert.equal(flight.start(), false);
+assert.equal(flight.finish(), true, "просили во время отправки");
+assert.equal(flight.start(), true);
+assert.equal(flight.finish(), false);
+
+// Кабинет, оставшийся на экране после выхода, не записывает ФИО заново.
+const mounted = openQueueDraft();
+mounted.save({ setups: [], activeId: "a" });
+clearQueueDraft();
+mounted.save({ setups: [], activeId: "a" });
+assert.equal(readQueueDraft(), null, "запись после выхода");
+const next = openQueueDraft();
+next.save({ setups: [], activeId: "b" });
+assert.equal(readQueueDraft()?.activeId, "b");
+clearQueueDraft();
+
+// Отправка итога и статуса не висит бесконечно.
+async function requestTimeouts() {
+  const original = globalThis.fetch;
+  const limited: boolean[] = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    limited.push(Boolean(init?.signal));
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    await savePersistedResult(1, {});
+    await updatePersistedSession(1, {});
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(limited, [true, true], "PUT итога и PATCH статуса с таймаутом");
+}
+
 // Очередь показа: при обрыве то же уходит ещё раз, повторы не дублируются, отказ по существу не повторяется.
 export const reporterChecks = (async () => {
+  await requestTimeouts();
   const sent: string[][] = [];
   let failures: Array<{ status?: number }> = [{}, { status: 503 }];
   const reporter = createTaskReporter(async (payload) => {

@@ -50,7 +50,7 @@ export function updatePersistedSession(
   payload: unknown,
   options?: { keepalive?: boolean },
 ) {
-  return sessionRequest("PATCH", sessionId, "", payload, options);
+  return sessionRequest("PATCH", sessionId, "", payload, { timeoutMs: REQUEST_TIMEOUT_MS, ...options });
 }
 
 export async function sendDecision(sessionId: number, payload: DecideRequest): Promise<DecideResponse> {
@@ -78,7 +78,7 @@ async function toResultSummary(response: Response): Promise<ServerResultSummary>
 }
 
 export async function savePersistedResult(sessionId: number, payload: unknown): Promise<ServerResultSummary> {
-  return toResultSummary(await sessionRequest("PUT", sessionId, "/result", payload));
+  return toResultSummary(await sessionRequest("PUT", sessionId, "/result", payload, { timeoutMs: REQUEST_TIMEOUT_MS }));
 }
 
 /** Уже сохранённый итог: только чтение. */

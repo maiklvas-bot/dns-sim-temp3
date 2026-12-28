@@ -15,8 +15,11 @@ export const SCORING_RULE = 2;
 
 export type TaskState = "answered" | "ignored" | "not_shown" | "error" | "not_enough_time";
 
-/** null — причина неизвестна: обрыв связи или вкладка прежней версии. */
-/** link_lost — «Завершить», пока ответ не уходил из-за связи: считается по сроку, как конец по времени. */
+/**
+ * link_lost — «Завершить», пока ответ не уходил из-за связи: считается по сроку, как конец по времени.
+ * null — причина не прислана (вкладка прежней версии). Сам обрыв связи причину не меняет:
+ * срок задачи считается без отрезков, когда ответ ждал подтверждения.
+ */
 export type ShiftEndReason = "manual" | "time_up" | "pause_limit" | "auto" | "link_lost" | null;
 
 export interface ShiftEnd {

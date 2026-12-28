@@ -3,7 +3,7 @@ import LinkBanner from "@/components/link-banner";
 import { useSimulation } from "@/context/SimulationContext";
 
 /** Смена кончилась, а итога сервера ещё нет: чисел, PDF и Excel до него не показываем. */
-export default function AwaitingResult() {
+export default function AwaitingResult({ cabinet = false }: { cabinet?: boolean }) {
   const { resultProblem } = useSimulation();
   return (
     <div className="flex max-w-md flex-col items-center gap-3 px-4 text-center" data-testid="awaiting-result">
@@ -12,7 +12,7 @@ export default function AwaitingResult() {
         <span className="text-base">Итог считается</span>
       </div>
       {resultProblem && <p className="text-sm" role="alert">{resultProblem}</p>}
-      <LinkBanner />
+      <LinkBanner cabinet={cabinet} />
     </div>
   );
 }

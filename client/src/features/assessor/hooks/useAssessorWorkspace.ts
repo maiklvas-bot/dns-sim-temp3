@@ -22,7 +22,7 @@ import { DEFAULT_METRICS, DIFFICULTY_INFO, SIMULATION_ROLE_CARDS, TIME_PROFILE_R
 import type { AssessorChannelItemIds, AssessorChannels, AssessorDifficulty, AssessorLaunchResult, AssessorPanel, AssessorParticipantConfig, AssessorSetupMode, AssessorSimulationRoleId } from "../assessor-types";
 import { cloneChannelItemIds, cloneMetrics, createAssessorParticipantId, createDefaultParticipantSetup } from "../assessor-utils";
 import { fetchZrdMatchList } from "../../zrd/zrd-match-api";
-import { readQueueDraft, saveQueueDraft } from "../queue-draft";
+import { openQueueDraft } from "../queue-draft";
 import { useStaffExit } from "@/hooks/useStaffExit";
 import { useSetupValidation } from "../hooks/useSetupValidation";
 
@@ -59,7 +59,12 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
   const [assessorName, setAssessorName] = useState("");
   const [participantName, setParticipantName] = useState("");
   // Очередь, оставленная перед уходом из кабинета в этой же вкладке.
-  const [restoredQueue] = useState(readQueueDraft);
+  const [queueDraft] = useState(openQueueDraft);
+  const restoredQueue = queueDraft.restored;
+  // Участники, по которым смена уже создана (id → ФИО): в черновик очереди они не попадают.
+  const launched = useRef(new Map<string, string>());
+  const markLaunched = (setups: AssessorParticipantConfig[]) =>
+    setups.forEach((setup) => launched.current.set(setup.id, setup.name.trim()));
   const [participantSetups, setParticipantSetups] = useState<AssessorParticipantConfig[]>(() => restoredQueue?.setups ?? [
     createDefaultParticipantSetup("participant-1"),
   ]);
@@ -367,6 +372,7 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       await primeAudioPlayback();
       resetLiveSimulation();
       const result = await createLiveSessionForSetup(currentSetup);
+      markLaunched([currentSetup]);
       setLaunchResults([result]);
       setLiveSimulationRole("assessor-setup");
       // Список смен не ждём: без сети запрос стоит на паузе, а коды уже выданы.
@@ -409,6 +415,7 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       resetLiveSimulation();
       for (const setup of launchSetups) {
         results.push(await createLiveSessionForSetup(setup));
+        markLaunched([setup]);
         createdIds.push(setup.id);
       }
       publishLaunchResults(results);
@@ -495,7 +502,11 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       restoringQueue.current = false;
       return;
     }
-    saveQueueDraft({ setups: visibleParticipantSetups, activeId: activeParticipantId });
+    const waiting = visibleParticipantSetups.filter((item) => launched.current.get(item.id) !== item.name.trim());
+    queueDraft.save(waiting.length === 0 ? null : {
+      setups: waiting,
+      activeId: waiting.some((item) => item.id === activeParticipantId) ? activeParticipantId : waiting[0].id,
+    });
   });
   const activeParticipantLabel = participantName.trim() || `Участник ${activeParticipantIndex + 1}`;
   // имена, уже введённые на шаге 1 («Кто проходит оценку») — ЗРД-мастер выбирает из них, а не переспрашивает

@@ -62,7 +62,7 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
         <main className="cab-main">
           <div className="cab-center">
             <div className="cab-row" role="status"><Loader2 className="cab-spin" /><span>Отправляем…</span></div>
-            <LinkBanner />
+            <LinkBanner cabinet />
           </div>
         </main>
       </CabShell>
@@ -73,7 +73,7 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
     return (
       <CabShell>
         <main className="cab-main">
-          <div className="cab-center"><AwaitingResult /></div>
+          <div className="cab-center"><AwaitingResult cabinet /></div>
         </main>
       </CabShell>
     );

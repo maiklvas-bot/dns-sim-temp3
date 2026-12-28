@@ -1037,6 +1037,26 @@ async function cabinetScreens(browser, base) {
   await menu("roles");
   await page.getByTestId("role-participant").waitFor();
   await page.goto(`${base}/#/evaluator`);
+  // Участник, по которому смена уже создана, не возвращается в очередь после «Наблюдать».
+  await menu("start");
+  await screen("new");
+  await page.getByTestId("input-assessor-name").fill("Оценщик");
+  await page.getByTestId("input-participant-name").fill("Запущенный З. З.");
+  await page.getByTestId("mode-easy").click();
+  await page.getByRole("button", { name: "Пустой", exact: true }).click();
+  await page.getByTestId("input-participant-name").fill("Ждущий Ж. Ж.");
+  await page.getByTestId("button-start").click();
+  await page.getByTestId("last-launch").waitFor();
+  await menu("shifts");
+  await page.getByTestId("shifts-table").getByRole("button", { name: "Наблюдать" }).first().click();
+  await page.waitForURL(/#\/simulation/);
+  await page.getByTestId("cab2").waitFor({ state: "detached" });
+  await page.goto(`${base}/#/evaluator`);
+  await page.getByTestId("cab2").waitFor();
+  await menu("start");
+  await screen("new");
+  assert.equal(await page.getByTestId("input-participant-name").inputValue(), "Ждущий Ж. Ж.", "незапущенный остался в очереди");
+  assert.equal(await page.getByTestId("cab2").getByText("Запущенный З. З.").count(), 0, "запущенный участник вернулся в очередь");
   await menu("logout");
   await page.waitForURL(/#\/staff-login/);
   // После выхода ФИО из очереди не остаются следующему, кто войдёт в этой вкладке.

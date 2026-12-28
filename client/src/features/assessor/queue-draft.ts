@@ -11,7 +11,17 @@ export interface QueueDraft {
 }
 
 let draft: QueueDraft | null = null;
+/** Растёт при каждой очистке: кабинет, открытый до неё, писать черновик уже не может. */
+let generation = 0;
 
 export const readQueueDraft = () => draft;
-export const saveQueueDraft = (value: QueueDraft) => { draft = value; };
-export const clearQueueDraft = () => { draft = null; };
+
+/** Черновик на время жизни кабинета: прочитать при открытии и сохранять изменения. */
+export function openQueueDraft() {
+  const opened = generation;
+  return {
+    restored: draft,
+    save(value: QueueDraft | null) { if (opened === generation) draft = value; },
+  };
+}
+export const clearQueueDraft = () => { draft = null; generation += 1; };
