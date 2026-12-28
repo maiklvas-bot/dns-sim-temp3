@@ -3,7 +3,7 @@ import { COMPETENCIES } from "@/data/competencies";
 import type { SimulationRuntimeSettings } from "@shared/simulation-content";
 import type { SimulationState } from "@/context/SimulationContext";
 import { BarChart3, Brain, Target, Users } from "lucide-react";
-import { buildCompetencyCoverage, calculateSimulationScoreSummary } from "@shared/simulation-scoring";
+import { calculateSimulationScoreSummary } from "@shared/simulation-scoring";
 import { findRedFlags } from "@shared/competency-profile";
 
 const EXPECTED_COMPETENCY_LEVEL = 4.0;
@@ -127,14 +127,12 @@ function getRetestDateLabel() {
 }
 
 /**
- * Только измеренное: балл выше нуля, ответ с этой компетенцией или она есть в накопленной сводке.
+ * Только измеренное: балл выше нуля или компетенция есть в накопленной сводке.
+ * Ответ по кейсу с весом 0 в сводку не входит, поэтому измерением не считается.
  * Ноль у неизмеренной компетенции — это «нет данных», а не провал, и флагом он не становится.
  */
-function onlyMeasured(source: Record<string, number>, decisions: any[], summary: Record<string, number>) {
-  const answered = buildCompetencyCoverage(decisions);
-  return Object.fromEntries(
-    Object.entries(source).filter(([id, value]) => Number(value) > 0 || id in answered || id in summary),
-  );
+function onlyMeasured(source: Record<string, number>, summary: Record<string, number>) {
+  return Object.fromEntries(Object.entries(source).filter(([id, value]) => Number(value) > 0 || id in summary));
 }
 
 function buildCompetencyRows(source: Record<string, number>, measured: Record<string, number>) {
@@ -179,7 +177,7 @@ export function buildReportFromState(
   const directCompetencySource = Object.fromEntries(COMPETENCIES.map((competency) => [competency.id, getCompetencyAverage(competency.id)]));
   const hasDirectCompetencies = Object.values(directCompetencySource).some((value) => Number(value) > 0);
   const competencySource = hasDirectCompetencies ? directCompetencySource : scoreSummary.competencyAverages;
-  const competencyRows = buildCompetencyRows(competencySource, onlyMeasured(competencySource, decisions, scoreSummary.competencyAverages));
+  const competencyRows = buildCompetencyRows(competencySource, onlyMeasured(competencySource, scoreSummary.competencyAverages));
   const expectedCompScoresMap = buildExpectedCompetencyScores();
   const totalTime = state.timeLimit * 60 - state.timeRemaining;
   const pauseEntries = state.pauses.filter((pause) => pause.durationSeconds > 0);
@@ -249,7 +247,7 @@ export function buildReportFromSessionDetails(
   const competencySource = isServerScore || hasPersistedCompetencies
     ? persistedCompetencySource
     : fallbackSummary.competencyAverages;
-  const competencyRows = buildCompetencyRows(competencySource, onlyMeasured(competencySource, decisions, fallbackSummary.competencyAverages));
+  const competencyRows = buildCompetencyRows(competencySource, onlyMeasured(competencySource, fallbackSummary.competencyAverages));
   const expectedCompScoresMap = buildExpectedCompetencyScores();
   const startedAtMs = session.startedAt ? new Date(session.startedAt).getTime() : 0;
   const completedAtMs = session.completedAt ? new Date(session.completedAt).getTime() : 0;
