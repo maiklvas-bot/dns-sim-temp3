@@ -504,6 +504,23 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     }
   };
 
+  /** Новый вид: вес открытого кейса, которого ещё нет на сервере. */
+  const changedWeight = (caseId: string) => {
+    if (!keepUnsaved || !settingsBaseline.current) return null;
+    const stored = JSON.parse(settingsBaseline.current) as Record<string, any>;
+    const next = normalizeCaseWeightsDraft(settingsDraft)[caseId];
+    return next === undefined || next === normalizeCaseWeightsDraft(stored)[caseId] ? null : { stored, next };
+  };
+
+  // Вес кейса лежит в настройках: уходит вместе с кейсом, прочие настройки не трогает.
+  const saveCaseWeight = async (caseId: string) => {
+    const change = changedWeight(caseId);
+    if (!change) return;
+    const body = { ...change.stored, caseWeights: { ...normalizeCaseWeightsDraft(change.stored), [caseId]: change.next } };
+    await apiRequest("PUT", "/api/admin/settings", body);
+    settingsBaseline.current = JSON.stringify(body);
+  };
+
   /** Конфигурация почты и живое соединение, без отправки письма. */
   const runMailDiagnostics = async () => {
     setMailDiag({ loading: true, result: null });
@@ -523,6 +540,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       if (tab === "cases" && caseDraft) {
         const response = await apiRequest("POST", "/api/admin/cases", caseDraft);
         caseState.markSaved(caseDraft);
+        await saveCaseWeight(caseDraft.id);
         const payload = await response.json();
         setSelectedCaseId(payload.id);
         const issueCount = Array.isArray(payload.validationIssues) ? payload.validationIssues.length : 0;
@@ -579,6 +597,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       const response = await apiRequest("POST", "/api/admin/cases", publishedDraft);
       const payload = await response.json();
       caseState.load(publishedDraft);
+      await saveCaseWeight(publishedDraft.id);
       setSelectedCaseId(payload.id);
       await invalidateRuntimeContent();
       // Публикация меняет isActive, но не qaStatus, поэтому серверный гейт её не блокирует —
@@ -1105,6 +1124,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   const contentLoaded = !!contentQuery.data;
 
   return {
+    caseWeightDirty: Boolean(caseDraft && changedWeight(caseDraft.id)),
     drafts: {
       case: caseState,
       email: emailState,

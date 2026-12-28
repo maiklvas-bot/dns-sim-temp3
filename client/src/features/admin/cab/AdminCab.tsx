@@ -47,9 +47,10 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
     : tab === "cases" ? [admin.drafts.case]
     : tab === "channels" ? [admin.drafts[admin.channelTab], admin.drafts.chat]
       : [];
-  const dirty = (tab === "settings" && admin.settingsDirty) || drafts.some((item) => item.dirty);
+  const settingsOwner = tab === "settings" ? admin.settingsDirty : tab === "cases" && admin.caseWeightDirty;
+  const dirty = settingsOwner || drafts.some((item) => item.dirty);
   const discard = () => {
-    if (tab === "settings") admin.discardSettings();
+    if (settingsOwner) admin.discardSettings();
     drafts.forEach((item) => item.dirty && item.discard());
   };
   const [leave, setLeave] = useState<(() => void) | null>(null);

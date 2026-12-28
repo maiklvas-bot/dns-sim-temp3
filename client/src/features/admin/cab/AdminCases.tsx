@@ -95,7 +95,7 @@ function Editor({ admin, caseDraft }: { admin: AdminWorkspaceApi; caseDraft: Sim
         <button type="button" className="cab-btn" onClick={() => admin.setCaseEditorOpen(false)} data-testid="adm-case-back"><ArrowLeft />К списку</button>
         <div className="cab-hd-title">
           <h1>{caseDraft.title || caseDraft.id || "Новый кейс"}</h1>
-          <small>{drafts.case.dirty ? "Есть несохранённые изменения" : `${caseDraft.id} · ${caseDraft.isActive ? "опубликован" : "черновик"}`}</small>
+          <small>{drafts.case.dirty || admin.caseWeightDirty ? "Есть несохранённые изменения" : `${caseDraft.id} · ${caseDraft.isActive ? "опубликован" : "черновик"}`}</small>
         </div>
         <button type="button" className="cab-btn cab-primary" onClick={admin.saveCurrent} disabled={saving || uploading} data-testid="adm-case-save">{saving ? "Сохраняем…" : "Сохранить"}</button>
         <button type="button" className="cab-btn" onClick={admin.publishCurrentCase} disabled={saving || admin.caseSetupIssues.length > 0} data-testid="adm-case-publish">Опубликовать</button>

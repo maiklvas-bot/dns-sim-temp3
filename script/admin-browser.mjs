@@ -272,6 +272,11 @@ async function newView(browser, base) {
     for (const theme of THEMES) {
       const tag = `${size[0]}-${theme}`;
       const admin = await adminPage(browser, base, size, theme);
+      if (process.env.STEP === "cases") {
+        await cases(admin, tag);
+        await admin.context.close();
+        return;
+      }
       await homeUsersLog(admin, tag);
       await settings(admin, tag);
       await results(admin, tag);
@@ -548,6 +553,23 @@ async function cases(admin, tag) {
   assert.equal(admin.writes.length, writes, "отмена удаления отправила запрос");
   assert.equal((await save(admin, id("adm-case-save"), "/api/admin/cases")).id, first);
 
+  // Вес кейса сохраняется вместе с кейсом и переживает перезагрузку.
+  const storedWeight = async () => (await (await page.request.get(`${admin.base}/api/staff/content`)).json()).settings.caseWeights?.[first] ?? 100;
+  await impact.getByRole("button", { name: /Влияние/ }).click();
+  const weight = await storedWeight();
+  const next = weight === 70 ? 60 : 70;
+  await id("adm-case-weight").fill(String(next));
+  await id("adm-case-save").click();
+  for (let i = 0; (await storedWeight()) !== next && i < 40; i += 1) await page.waitForTimeout(150);
+  assert.equal(await storedWeight(), next, "вес кейса не сохранился");
+  assert.deepEqual(admin.writes.filter((item) => item.path === "/api/admin/settings").at(-1).body.caseWeights[first], next);
+  await page.getByText("Есть несохранённые изменения").waitFor({ state: "detached" });
+  await id("adm-case-weight").fill(String(weight));
+  await open(page, "dashboard");
+  await id("adm-unsaved").waitFor();
+  await id("adm-stay").click();
+  await save(admin, id("adm-case-save"), "/api/admin/settings");
+
   await id("adm-case-back").click();
   await id("adm-case-new").click();
   await id("adm-case-master").waitFor();
@@ -721,6 +743,10 @@ try {
     const server = await startServer(storeScene);
     try {
       if (storeScene === "on") {
+        if (process.env.STEP) {
+          await newView(browser, server.base);
+          continue;
+        }
         await oldView(browser, server.base, [1000, 700], "narrow");
         await sameSettings(browser, server.base);
         await sameRequests(browser, server.base);
