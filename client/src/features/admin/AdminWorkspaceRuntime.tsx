@@ -1,6 +1,6 @@
 import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
 import { mixedRulesWarning } from "@/lib/result-rules";
-import { ruleLabel } from "@shared/skipped-tasks";
+import { ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "wouter";
@@ -1433,6 +1433,8 @@ export default function AdminPage() {
                                   <td key={row.id}>
                                     {row.isLoading && value === 0 ? (
                                       "..."
+                                    ) : row.report?.scoringRule === SCORING_RULE && !row.report.measuredIds.includes(competency.id) ? (
+                                      "Недостаточно данных"
                                     ) : (
                                       <div className="dns-comparison-score-cell">
                                         <span className={`tabular-nums ${isBest ? "text-[#7fffd4]" : "text-white"}`}>{formatScoreValue(value)}</span>

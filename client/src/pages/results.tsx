@@ -29,7 +29,7 @@ import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell"
 import storeBg from "@assets/store_bg.png";
 import LinkBanner from "@/components/link-banner";
 import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
-import { ruleLabel } from "@shared/skipped-tasks";
+import { ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 
 // ============================================================
 // Иконки для компетенций
@@ -381,7 +381,9 @@ export default function ResultsPage(props: any) {
                     </span>
                     {/* Статус */}
                     <span className="text-[10px] w-24 flex-shrink-0 flex items-center gap-1">
-                      {isGood ? (
+                      {report.scoringRule === SCORING_RULE && !report.measuredIds.includes(c.id) ? (
+                        <span style={{ color: DNS_COLORS.textMuted }}>Недостаточно данных</span>
+                      ) : isGood ? (
                         <><CheckCircle className="w-3 h-3" style={{ color: DNS_COLORS.success }} /> <span style={{ color: DNS_COLORS.success }}>На уровне</span></>
                       ) : isClose ? (
                         <><AlertTriangle className="w-3 h-3" style={{ color: DNS_COLORS.warning }} /> <span style={{ color: DNS_COLORS.warning }}>Ниже</span></>
