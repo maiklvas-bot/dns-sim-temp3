@@ -2,7 +2,7 @@
 import { strict as assert } from "node:assert";
 import { DEPT, type DeptId } from "./scene/dept";
 import { makeHeadless } from "./scene/headless";
-import { CXS, lostOrder, queue } from "./sim/context";
+import { CXS, lostOrder, queue, type Customer } from "./sim/context";
 import { addCustomer, spawnLost } from "./sim/customers";
 import { HallSim } from "./sim/hall-sim";
 import { counters, problem } from "./sim/report";
@@ -60,16 +60,20 @@ test("потерянный заказ виден только с прихода 
   assert.ok(lady.w != null && atWindow(lady), "pick0 только у окна");
 });
 
-test("обращение Артёма приходит, когда покупательница уже у окна", () => {
-  const { sim, run } = make("артём");
-  let seen = false;
-  run(200, () => {
-    if (seen || sim.card?.key !== "artem") return;
-    seen = true;
-    const lady = lostOrder(sim.s)!;
-    assert.ok(lady && atWindow(lady), "карточка есть, а женщины у окна нет");
-  });
-  assert.ok(seen, "обращение пришло");
+test("обращение Артёма ждёт, пока покупательница дойдёт до окна", () => {
+  const { sim, run, until } = make("артём");
+  const lady = () => sim.s.customers.find((c) => c.lost);
+  assert.ok(until(() => !!lady(), 200), "покупательница вышла");
+  const walker = lady()!.p as unknown as { sp: number }, speed = walker.sp;
+  walker.sp = 0.02; // задерживается в пути дольше, чем до срока обращения
+  run(120);
+  assert.ok(sim.s.t > sim.personal.nextAt!, "срок обращения уже прошёл");
+  assert.equal(lady()!.st, "go");
+  assert.equal(sim.card, null, "карточка есть, а женщина ещё идёт");
+  walker.sp = speed;
+  assert.ok(until(() => !!sim.card, 60), "обращение пришло");
+  assert.equal(sim.card!.key, "artem");
+  assert.ok(atWindow(lostOrder(sim.s)!), "женщина у окна");
 });
 
 test("ушедший кассир освобождает аппарат, двое новых получают оба", () => {
@@ -116,29 +120,30 @@ test("свободные сотрудники ходят по другим от�
 });
 
 test("назначенный возвращается, когда в его отделе ждут, и отдел за ним", () => {
-  const { sim, run, until } = make("возврат", 7);
+  const { sim, run } = make("возврат", 7);
   run(1);
   const q = sim.s.staff[OLEG], k: DeptId = "big";
   sim.put(OLEG, k);
   const [x, z] = DEPT[k].staff;
   const away = () => !!q.rv && !q.p.path.length && dist(q.p, x, z) > 5;
-  let moved = false;
+  let waiter: Customer | null = null, asked = 0, taken = -1;
   run(900, () => {
     assert.equal(q.at, k, "отдел назначенного сменился");
-    if (moved || !away()) return;
-    moved = true;
+    if (waiter) {
+      if (taken < 0 && q.busy === waiter) taken = sim.s.t - asked;
+      return;
+    }
+    if (!away()) return;
     // пока он гуляет, в его отделе кто-то встал и ждёт
-    const c = addCustomer(sim.ctx, k);
-    c.i = 0;
-    sim.ctx.scene.place(c.p, ...DEPT[k].spots[0]);
-    c.st = "need";
-    c.t = 90;
+    waiter = addCustomer(sim.ctx, k);
+    waiter.i = 0;
+    sim.ctx.scene.place(waiter.p, ...DEPT[k].spots[0]);
+    waiter.st = "need";
+    waiter.t = 90;
+    asked = sim.s.t;
   });
-  assert.ok(moved, "назначенный уходил прогуляться");
-  const c = sim.s.customers.find((c) => c.d === k && c.st === "need");
-  if (c) assert.ok(until(() => q.busy === c || !sim.s.customers.includes(c) || c.st !== "need", 30), "не взял ждущего");
-  assert.equal(q.at, k);
-  assert.ok(sim.s.stats[k].help >= 1, "покупателю своего отдела помогли");
+  assert.ok(waiter, "назначенный уходил прогуляться");
+  assert.ok(taken >= 0 && taken < 20, `не взял ждущего после прогулки (${taken} с)`);
 });
 
 test("счётчик личных обращений переживает перезагрузку", () => {
