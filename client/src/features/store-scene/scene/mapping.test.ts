@@ -1,0 +1,11 @@
+import { strict as a } from "node:assert"; import { hallState, MAX_PEOPLE } from "./mapping";
+const base = { customersInStore: 18, pickupSpeed: 16, warehouseLoad: 44, teamMorale: 6.8, conversion: 48, nps: 3.3 };
+let n = 0; const t = (name: string, f: () => void) => { f(); n++; console.log("ок:", name); };
+t("обычный старт смены", () => a.deepEqual(hallState(base, 570), { people: 18, pickupQueue: 2, cashQueue: 2, warehouse: "calm", team: "tired", daypart: 0 }));
+t("пустой магазин", () => { const h = hallState({ ...base, customersInStore: 0 }, 570); a.equal(h.people + h.pickupQueue + h.cashQueue, 0); });
+t("толпа не больше предела", () => a.equal(hallState({ ...base, customersInStore: 500 }, 1020).people, MAX_PEOPLE));
+t("битые значения не ломают зал", () => { for (const v of [NaN, Infinity, -5, undefined, null, "18"] as never[]) { const h = hallState({ customersInStore: v, pickupSpeed: v, warehouseLoad: v, teamMorale: v }, v); a.ok(Number.isInteger(h.people) && h.people >= 0 && h.people <= MAX_PEOPLE && h.pickupQueue >= 0 && h.cashQueue >= 0); } a.equal(hallState(null, NaN).people, 0); });
+t("границы выдачи как в движке", () => a.deepEqual([10, 11, 18, 19, 28, 29].map((s) => hallState({ ...base, pickupSpeed: s }, 0).pickupQueue), [1, 2, 2, 3, 3, 4]));
+t("время суток", () => a.deepEqual([540, 989, 990, 1199, 1200].map((m) => hallState(base, m).daypart), [0, 0, 1, 1, 2]));
+t("вход не меняется", () => { const c = structuredClone(base); hallState(base, 600); a.deepEqual(base, c); });
+console.log("тестов:", n);
