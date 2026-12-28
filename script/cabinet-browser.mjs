@@ -692,24 +692,37 @@ async function partialLaunch(browser, base) {
   }
   const sent = [];
   let code = "";
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
   await page.route("**/api/live-sessions", async (route) => {
     sent.push(route.request().postDataJSON().participantName);
-    if (sent.length === 2) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    // Второй запрос висит, пока в очередь добавляют участника; третий — повтор, он тоже отказывает.
+    if (sent.length === 2) await held;
+    if (sent.length === 2 || sent.length === 3) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
     const response = await route.fetch();
     if (sent.length === 1) code = (await response.json()).accessCode;
     return route.fulfill({ response });
   });
   expected.push(["/api/live-sessions", 500]);
   await page.getByTestId("button-start").click();
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: "Пустой", exact: true }).click();
+  await page.getByTestId("input-participant-name").fill("Сбой Добавленный");
+  release();
   const alert = page.getByTestId("launch-check").getByRole("alert");
   await alert.waitFor();
   assert.ok(code, "код первого участника не получен");
   assert.match(await alert.innerText(), new RegExp(`Уже созданы: Сбой Первый — ${code}`), "код рядом с ошибкой");
-  assert.equal(await page.getByTestId("queue-participant").count(), 2, "созданный участник ушёл из очереди");
+  assert.equal(await page.getByTestId("queue-participant").count(), 3, "созданный участник ушёл из очереди, добавленный во время запуска остался");
+  assert.equal(await page.getByTestId("input-participant-name").inputValue(), "Сбой Добавленный", "набранное во время запуска не пропало");
   await shot(page, "ev-launch-partial");
+  // Повтор отказал сразу: новых смен нет, а выданный код из сообщения не пропадает.
+  await page.getByTestId("button-start").click();
+  await page.waitForFunction(() => !document.querySelector("[data-testid=button-start]").disabled);
+  assert.match(await alert.innerText(), new RegExp(`Уже созданы: Сбой Первый — ${code}`), "код после повторного сбоя");
   await page.getByTestId("button-start").click();
   await page.getByTestId("last-launch").locator(".cab-tile").nth(2).waitFor();
-  assert.deepEqual(sent, [names[0], names[1], names[1], names[2]], "повтор создаёт только несозданных");
+  assert.deepEqual(sent, [names[0], names[1], names[1], names[1], names[2]], "повтор создаёт только несозданных");
   assert.equal(await page.getByTestId("last-launch").locator(".cab-tile").count(), 3, "в последнем запуске все три кода");
   assert.deepEqual(errors.filter((text) => !/Failed to load resource|Failed to create live sessions/.test(text)), [], "сбой запуска");
   await staff.context.close();

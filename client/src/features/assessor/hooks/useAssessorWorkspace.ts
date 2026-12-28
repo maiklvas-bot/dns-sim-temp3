@@ -145,6 +145,10 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     [zrdMatchesQuery.data],
   );
 
+  // Очередь, как она выглядит сейчас: запуск асинхронный и читает её после ответа сервера.
+  const latestQueue = useRef({ setups: participantSetups, activeId: activeParticipantId });
+  latestQueue.current = { setups: participantSetups, activeId: activeParticipantId };
+
   const captureCurrentParticipantSetup = (): AssessorParticipantConfig => ({
     id: activeParticipantId,
     name: participantName,
@@ -403,24 +407,24 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     } catch (error) {
       console.error("Failed to create live sessions", error);
       const failed = "Не удалось запустить очередь симуляций. Проверьте соединение и попробуйте ещё раз.";
-      if (results.length === 0) {
-        setStartError(failed);
-      } else {
+      const issued = [...(partialLaunch.current ? launchResults : []), ...results];
+      if (results.length > 0) {
         // Созданные смены уходят из очереди, чтобы повтор не создал их второй раз.
-        const rest = participantSetups
-          .map((item) => (item.id === activeParticipantId ? savedActive : item))
-          .filter((item) => !createdIds.includes(item.id));
+        // Пока шёл запуск, очередь могли изменить: берётся нынешняя, а не та, что была при нажатии.
+        const { setups, activeId } = latestQueue.current;
+        const rest = setups.filter((item) => !createdIds.includes(item.id));
+        if (rest.length === 0) rest.push(createDefaultParticipantSetup());
         setParticipantSetups(rest);
-        if (createdIds.includes(activeParticipantId)) {
+        if (createdIds.includes(activeId)) {
           setActiveParticipantId(rest[0].id);
           applyParticipantSetup(rest[0]);
         }
         publishLaunchResults(results);
         partialLaunch.current = true;
-        const codes = results.map((item) => `${item.participantName} — ${item.accessCode}`).join(", ");
-        setStartError(`${failed} Уже созданы: ${codes}. Они убраны из очереди, повтор создаст только остальных.`);
         await liveSessionsQuery.refetch();
       }
+      const codes = issued.map((item) => `${item.participantName} — ${item.accessCode}`).join(", ");
+      setStartError(codes ? `${failed} Уже созданы: ${codes}. Они убраны из очереди, повтор создаст только остальных.` : failed);
     } finally {
       setIsStarting(false);
     }
