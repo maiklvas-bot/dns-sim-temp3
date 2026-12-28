@@ -3,7 +3,7 @@
 // SHOTS=<папка> сохраняет снимки. База временная, вне репозитория.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -140,13 +140,264 @@ async function joinScreens(browser, base, scene) {
   }
 }
 
+/** Смена на двух мониторах: пара решений и один вызов, затем досрочное завершение. */
+async function playShift(browser, base, name) {
+  const login = await browser.newContext();
+  const auth = await login.request.post(`${base}/api/staff/login`, { data: { role: "evaluator", username: "evaluator", password } });
+  assert.ok(auth.ok(), `вход оценщика: ${auth.status()}`);
+  const { csrfToken } = await auth.json();
+  const created = await login.request.post(`${base}/api/live-sessions`, {
+    headers: { Origin: base, "X-CSRF-Token": csrfToken },
+    data: {
+      assessorName: "Оценщик", participantName: name, manualSelection: true, timeLimit: 30, speedMultiplier: 5,
+      selectedCaseIds: ["CASE-03", "CASE-07", "CASE-02", "CASE-06", "CASE-01"],
+      enabledChannels: { audio: true, email: true, messenger: true, video: true },
+    },
+  });
+  assert.ok(created.ok(), `сессия: ${created.status()} ${await created.text()}`);
+  const config = await created.json();
+  const staffState = await login.storageState();
+  await login.close();
+
+  const player = await openPage(browser, { width: 1920, height: 950 }, "dark");
+  const { page, expected } = player;
+  // Вход по коду живой смены сначала пробует матч ЗРД: 404 там ожидаем.
+  expected.push(["/api/zrd/match/join", 404]);
+  await page.goto(`${base}/#/`);
+  await page.getByTestId("student-live-access-code").fill(config.accessCode);
+  await page.getByTestId("student-participant-email").fill("probe@example.com");
+  await page.getByTestId("student-join-live-session").click();
+  await page.getByTestId("desk-start").click({ timeout: 90_000 });
+
+  const id = (value) => page.getByTestId(value);
+  let decisions = 0;
+  let calls = 0;
+  const deadline = Date.now() + 240_000;
+  while ((decisions < 3 || calls < 1) && Date.now() < deadline) {
+    await page.waitForTimeout(400);
+    if (await id("desk-call").isVisible()) {
+      await id(calls === 0 ? "call-message-0" : "call-answer").click();
+      calls += 1;
+      await page.waitForTimeout(600);
+      continue;
+    }
+    if ((await id("desk-front-2").getAttribute("aria-pressed")) !== "true") {
+      await id("desk-front-2").click();
+      await page.waitForTimeout(800);
+    }
+    if ((await id("option-0").isVisible()) && (await id("option-0").isEnabled())) {
+      await id("option-0").click();
+      await id("desk-send").click();
+      await id("desk-sent").waitFor();
+      decisions += 1;
+      await id("desk-next").click();
+      continue;
+    }
+    const task = page.locator(".sd-task:not([disabled])").first();
+    if (await task.isVisible()) await task.click({ timeout: 2000 }).catch(() => undefined);
+  }
+  assert.ok(decisions >= 2 && calls >= 1, `за смену: решений ${decisions}, вызовов ${calls}`);
+  if (await id("desk-call").isVisible()) await id("call-message-0").click();
+  await id("button-end").click();
+  await id("desk-finish-confirm").click();
+  await page.waitForFunction(() => { const b = document.querySelector("[data-testid=desk-results]"); return b && !b.disabled; }, null, { timeout: 60_000 });
+  await id("desk-results").click();
+  await page.waitForURL(/#\/results/);
+  await id("cab2").waitFor();
+  return { ...player, staffState, csrfToken };
+}
+
+const TABS = ["Вывод", "Компетенции", "Решения", "Магазин и сроки", "План развития"];
+
+/** Выгрузка из того вида, что открыт: тело запроса и скачанный файл. */
+async function download(page, button, endpoint) {
+  // PDF собирает отдельный процесс Python: на занятой машине это долго.
+  const answered = page.waitForResponse((item) => item.url().endsWith(endpoint), { timeout: 90_000 }).then(async (item) => {
+    assert.ok(item.ok(), `${endpoint}: ${item.status()} ${await item.text()}`);
+  });
+  const downloaded = page.waitForEvent("download", { timeout: 90_000 });
+  downloaded.catch(() => undefined);
+  const [request] = await Promise.all([
+    page.waitForRequest((item) => item.url().endsWith(endpoint), { timeout: 90_000 }),
+    answered,
+    page.getByTestId(button).click(),
+  ]);
+  const file = await downloaded;
+  const body = request.postDataJSON();
+  // Время выгрузки в отчёте своё у каждого запроса.
+  delete body.retestDate;
+  for (const row of body.sheets?.[0]?.rows ?? []) if (row[0] === "Дата и время завершения") row[1] = "";
+  const content = readFileSync(await file.path());
+  return { body, name: file.suggestedFilename(), size: content.length, head: content.subarray(0, 4).toString("latin1") };
+}
+
+/**
+ * Узкое окно переключает ту же страницу на старый вид, поэтому выгрузки и тексты
+ * сравниваются на одних и тех же данных.
+ */
+async function compareViews(page, where, staff) {
+  const newPdf = await download(page, "button-export-pdf", "/api/export-pdf");
+  const newXlsx = await download(page, "button-export-excel", "/api/export-xlsx");
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.getByTestId("cab2").waitFor({ state: "detached" });
+  await page.getByTestId("tab-results").click();
+  const oldText = await page.locator(".dns-page-frame").innerText();
+  const oldPdf = await download(page, "button-export-pdf", "/api/export-pdf");
+  const oldXlsx = await download(page, "button-export-excel", "/api/export-xlsx");
+  await page.getByTestId("tab-preview").click();
+  const oldPreview = await page.locator(".dns-page-frame").innerText();
+  await page.setViewportSize({ width: 1920, height: 950 });
+  await page.getByTestId("cab2").waitFor();
+  assert.deepEqual(newPdf.body, oldPdf.body, `PDF: запрос отличается от старого вида, ${where}`);
+  assert.deepEqual(newXlsx.body, oldXlsx.body, `Excel: запрос отличается от старого вида, ${where}`);
+  assert.equal(newPdf.head, "%PDF", `PDF не скачался, ${where}`);
+  assert.equal(newXlsx.head.slice(0, 2), "PK", `Excel не скачался, ${where}`);
+  assert.equal(newPdf.name, oldPdf.name);
+  assert.equal(newXlsx.name, oldXlsx.name);
+
+  // Всё названное в старом виде есть в новом (вкладки вместе или предпросмотр).
+  const texts = [];
+  for (let index = 0; index < TABS.length; index += 1) {
+    await page.getByRole("tab", { name: TABS[index] }).click();
+    texts.push(await page.locator(".cab-main").innerText());
+    if (index === 4) {
+      const picks = page.locator(".cab-split .cab-tile[aria-pressed]");
+      for (let item = 1; item < await picks.count(); item += 1) {
+        await picks.nth(item).click();
+        texts.push(await page.locator(".cab-main").innerText());
+      }
+    }
+  }
+  const tabsText = texts.join("\n").toLowerCase();
+  await page.getByTestId("tab-preview").click();
+  const previewText = (await page.locator(".cab-main").innerText()).toLowerCase();
+  const names = (await page.locator("[data-testid=results-preview] [data-testid^=dev-plan-] h2").allInnerTexts()).length;
+  const { body } = newPdf;
+  const needed = [
+    body.verdict.level, body.verdict.description,
+    ...body.decisions.flatMap((item) => [item.caseTitle, item.optionText]),
+    ...body.patterns.flatMap((item) => [item.value]),
+  ].map((value) => String(value).toLowerCase());
+  for (const value of needed) {
+    assert.ok(tabsText.includes(value), `во вкладках нет «${value}», ${where}`);
+    assert.ok(previewText.includes(value), `в предпросмотре нет «${value}», ${where}`);
+  }
+  const plans = (oldPreview.match(/целевое состояние через 3 месяца/gi) || []).length;
+  assert.equal(names, plans, `планов развития: ${names} против ${plans} в старом виде, ${where}`);
+  for (const word of ["штраф за срок", "сработавшие сроки", "журнал звонков", "написать участнику"]) {
+    const inOld = oldText.toLowerCase().includes(word);
+    assert.ok(!inOld);
+    if (!staff) assert.ok(!(tabsText + previewText).includes(word), `участнику показано лишнее: ${word}`);
+  }
+}
+
+async function walkResults(page, label) {
+  for (const [width, height] of SIZES) {
+    for (const theme of THEMES) {
+      await page.setViewportSize({ width, height });
+      const current = await page.evaluate(() => localStorage.getItem("dns-simcenter-theme"));
+      if (current !== theme) {
+        const toggle = page.getByTestId("cab-menu-theme");
+        if (await toggle.count()) await toggle.click();
+        else {
+          await page.evaluate((value) => localStorage.setItem("dns-simcenter-theme", value), theme);
+          await page.reload();
+          await page.getByTestId("cab2").waitFor();
+        }
+      }
+      const tag = `${label}-${width}-${theme}`;
+      for (let index = 0; index < TABS.length; index += 1) {
+        await page.getByRole("tab", { name: TABS[index] }).click();
+        await assertNoSideScroll(page, `${tag}, ${TABS[index]}`);
+        await shot(page, `res-${tag}-${index}`);
+        if (index === 1 && shots) {
+          await page.locator(".cab-radar").scrollIntoViewIfNeeded();
+          await shot(page, `res-${tag}-radar`);
+        }
+      }
+      await page.getByTestId("tab-preview").click();
+      await assertNoSideScroll(page, `${tag}, предпросмотр`);
+      await shot(page, `res-${tag}-preview`);
+    }
+  }
+  await page.setViewportSize({ width: 1920, height: 950 });
+}
+
+async function results(browser, base) {
+  const player = await playShift(browser, base, "Приёмка К. Б.");
+  const { page, errors, expected, staffState, csrfToken, context } = player;
+  // Участник: итог из состояния смены.
+  assert.equal(await page.getByTestId("cab-menu-toggle").count(), 0, "участнику показано меню кабинета");
+  await page.getByRole("tab", { name: "Вывод" }).click();
+  await walkResults(page, "participant");
+  await page.getByRole("tab", { name: "Вывод" }).click();
+  await compareViews(page, "участник", false);
+  assert.deepEqual(errors, [], "итоги участника");
+  // Перезапуск: live-сессию участник закрыть не может (маршрут только для служебных), это старое поведение.
+  expected.push(["/api/live-sessions/", 401]);
+  await page.getByTestId("button-restart").click();
+  await page.getByTestId("role-participant").waitFor();
+  await context.close();
+
+  const staff = await openPage(browser, { width: 1920, height: 950 }, "dark", staffState);
+  const view = staff.page;
+  // Вход выполнен запросом, поэтому токен, который обычно кладёт форма входа, ставится здесь.
+  await staff.context.addInitScript((token) => localStorage.setItem("dns-simcenter.csrfToken", token), csrfToken);
+  await view.goto(`${base}/#/`);
+  const rows = await (await staff.context.request.get(`${base}/api/staff/results`)).json();
+  const saved = rows.find((item) => item.participantName === "Приёмка К. Б.");
+  assert.ok(saved, "смена не сохранена");
+  await view.goto(`${base}/#/results/${saved.id}`);
+  await view.getByTestId("results-preview").waitFor();
+  await shot(view, "res-staff-first");
+  await walkResults(view, "staff");
+  await view.getByRole("tab", { name: "Магазин и сроки" }).click();
+  await view.getByTestId("results-call-log").waitFor();
+  // Смену запустили без своих показателей: колонки «В начале» нет, а таблица сроков помещается целиком.
+  assert.ok(!(await view.getByTestId("results-metrics").innerText()).includes("В начале"), "колонка без данных");
+  await view.setViewportSize({ width: 1366, height: 650 });
+  const clipped = await view.locator(".cab-tbl-wrap").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).length);
+  assert.equal(clipped, 0, "таблица обрезана по ширине");
+  await view.setViewportSize({ width: 1920, height: 950 });
+  assert.match(await view.getByTestId("results-call-log").innerText(), /На балл не влияет/);
+  await view.getByRole("button", { name: "Написать участнику" }).click();
+  await view.getByRole("dialog").waitFor();
+  assert.equal(await view.locator("[role=dialog] input[type=email]").inputValue(), "probe@example.com");
+  await shot(view, "res-staff-mail");
+  await view.getByRole("button", { name: "Закрыть" }).click();
+  await view.getByTestId("cab-menu-toggle").click();
+  await view.getByTestId("cab-menu-cabinet").hover();
+  await view.locator(".cab-tip").waitFor();
+  await shot(view, "res-staff-collapsed-tip");
+  await view.getByTestId("cab-menu-toggle").click();
+  await compareViews(view, "оценщик", true);
+  await view.getByTestId("button-restart").click();
+  await view.waitForURL(/#\/evaluator/);
+  assert.deepEqual(staff.errors, [], "итоги оценщика");
+  staff.expected.push(["/api/staff/results/999999", 404]);
+  await view.goto(`${base}/#/results/999999`);
+  await view.getByText("Не удалось загрузить результат").waitFor();
+  await shot(view, "res-staff-error");
+  await view.getByTestId("cab-menu-logout").click();
+  await view.waitForURL(/#\/staff-login/);
+  assert.deepEqual(staff.errors, [], "ошибка загрузки и выход");
+  await staff.context.close();
+  return saved.id;
+}
+
 const browser = await chromium.launch({ executablePath, headless: true });
 try {
   for (const scene of ["on", "off"]) {
     const server = await startServer(scene);
     try {
-      await joinScreens(browser, server.base, scene);
-      console.log(`Вход при STORE_SCENE=${scene}: проверен.`);
+      if (!process.env.ONLY || process.env.ONLY === "join") {
+        await joinScreens(browser, server.base, scene);
+        console.log(`Вход при STORE_SCENE=${scene}: проверен.`);
+      }
+      if (scene === "on" && process.env.ONLY !== "join") {
+        await results(browser, server.base);
+        console.log("Итоги участника и оценщика: проверены.");
+      }
     } finally {
       server.stop();
     }

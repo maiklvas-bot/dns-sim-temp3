@@ -12,6 +12,10 @@ import {
 } from "lucide-react";
 import { getLearningRecommendation } from "@/lib/learning-recommendations";
 import { useResultsReport } from "@/hooks/useResultsReport";
+import { useShiftExtras } from "@/hooks/useShiftExtras";
+import ResultsCab from "@/features/cabinet/ResultsCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import storeBg from "@assets/store_bg.png";
@@ -94,6 +98,8 @@ export default function ResultsPage(props: any) {
   const [, navigate] = useLocation();
   const persistedSessionId = props?.params?.sessionId ? Number(props.params.sessionId) : null;
   const results = useResultsReport(persistedSessionId);
+  const newView = useStoreScene();
+  const extras = useShiftExtras(persistedSessionId, newView);
   const {
     persistedResultQuery, state, report, reportDecisions, reportPauses, getReportCompetencyAverage,
     sortedWeaknesses, excellentDecisions, weakDecisions, activeTab, setActiveTab,
@@ -104,6 +110,21 @@ export default function ResultsPage(props: any) {
     pauseEntries, totalPauseSeconds, impactfulDecisions, compScores, overallAvg, verdict, strengths,
     weakForPlan, redFlags, patterns, finalMetrics,
   } = report;
+
+  if (newView) {
+    return (
+      <ResultsCab
+        results={results}
+        extras={extras}
+        onCabinet={() => navigate("/evaluator")}
+        onLogout={async () => {
+          await apiRequest("POST", "/api/staff/logout");
+          queryClient.clear();
+          navigate("/staff-login");
+        }}
+      />
+    );
+  }
 
   if (persistedSessionId != null && persistedResultQuery.isLoading) {
     return (
