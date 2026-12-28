@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { MessageSquarePlus, Send, Lock, CheckCircle2 } from "lucide-react";
 import { useDnsTheme } from "@/components/theme-toggle";
-import { apiRequest } from "@/lib/queryClient";
+import { FEEDBACK_CATEGORIES as CATEGORIES, useFeedbackForm } from "@/hooks/useFeedbackForm";
 import {
   Dialog,
   DialogContent,
@@ -29,57 +29,10 @@ import {
 const FEEDBACK_RECIPIENTS = ["vasilcov.m@dns-shop.ru", "Lyubimov.AI@dns-shop.ru"] as const;
 void FEEDBACK_RECIPIENTS; // зарезервировано для будущей привязки отправки
 
-const CATEGORIES = ["Идея / предложение", "Ошибка / баг", "Вопрос", "Другое"] as const;
-
 export function FeedbackButton({ className, size = "default" }: { className?: string; size?: "default" | "sm" | "lg" | "icon" }) {
   const { themeClass } = useDnsTheme();
   const [open, setOpen] = useState(false);
-  const [category, setCategory] = useState<string>(CATEGORIES[0]);
-  const [message, setMessage] = useState("");
-  const [contact, setContact] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error" | "notConfigured">("idle");
-  const [errorMsg, setErrorMsg] = useState("");
-
-  const resetState = () => {
-    setStatus("idle");
-    setErrorMsg("");
-  };
-
-  const handleSubmit = async () => {
-    if (status === "sending" || status === "sent") {
-      return;
-    }
-    if (message.trim().length < 5) {
-      setStatus("error");
-      setErrorMsg("Опишите сообщение подробнее (минимум 5 символов).");
-      return;
-    }
-    setStatus("sending");
-    setErrorMsg("");
-    try {
-      await apiRequest("POST", "/api/feedback", {
-        category,
-        message: message.trim(),
-        contact: contact.trim() || undefined,
-        url: typeof window !== "undefined" ? (window.location.hash || window.location.pathname).slice(0, 300) : undefined,
-      });
-      setStatus("sent");
-      setMessage("");
-      setContact("");
-      window.setTimeout(() => {
-        setOpen(false);
-        resetState();
-      }, 1500);
-    } catch (error: any) {
-      const text = String(error?.message || "");
-      if (/не настроена|MAIL_NOT_CONFIGURED/i.test(text)) {
-        setStatus("notConfigured");
-      } else {
-        setStatus("error");
-        setErrorMsg(text || "Не удалось отправить сообщение. Попробуйте позже.");
-      }
-    }
-  };
+  const { category, setCategory, message, setMessage, contact, setContact, status, errorMsg, resetState, handleSubmit } = useFeedbackForm(() => setOpen(false));
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
