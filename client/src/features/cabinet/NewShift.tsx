@@ -43,7 +43,7 @@ export default function NewShift({ workspace, go }: { workspace: AssessorWorkspa
                   <small>{w.getCasesForSetup(item).length} кейсов · {DIFFICULTY_INFO[item.difficulty].label}</small>
                 </button>
                 {w.visibleParticipantSetups.length > 1 && (
-                  <TipButton tip="Убрать из очереди" className="cab-btn cab-square" aria-label="Удалить участника" onClick={() => w.removeParticipantSetup(item.id)}><Trash2 /></TipButton>
+                  <TipButton tip="Убрать из очереди" className="cab-btn cab-square" aria-label="Удалить участника" disabled={w.isStarting} onClick={() => w.removeParticipantSetup(item.id)}><Trash2 /></TipButton>
                 )}
               </div>
             );

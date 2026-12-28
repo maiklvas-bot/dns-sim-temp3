@@ -1,3 +1,4 @@
+import { useCaseWords } from "./words-context";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { ChatInfo, CompetencyDefinition, EmailCase, MessengerCase, SimCase, VideoCase } from "@shared/simulation-content";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ export function StructuredOptionsEditor({
   cycleOptions?: Array<{ value: string; label: string }>;
   currentCycleId?: string;
 }) {
+  const w = useCaseWords();
   const [openOption, setOpenOption] = useState<number>(0);
   const previewData = useMemo(() => {
     const profile = buildOptionCompetencyProfile(options);
@@ -136,7 +138,7 @@ export function StructuredOptionsEditor({
                   label="После ответа запустить"
                   value={option.nextCycleId || ""}
                   onChange={(value) => updateOption(index, { nextCycleId: value || "" })}
-                  emptyLabel="Следующий цикл по порядку"
+                  emptyLabel={w("Следующий цикл по порядку")}
                   options={[
                     ...cycleOptions.filter((cycle) => cycle.value !== currentCycleId),
                     { value: "__complete", label: "Завершить кейс" },

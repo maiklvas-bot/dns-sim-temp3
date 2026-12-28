@@ -191,8 +191,7 @@ async function joinScreens(browser, base, scene) {
         await page.getByRole("button", { name: "Инструкция" }).click();
         await page.getByRole("dialog").waitFor();
         await shot(page, `briefing-${tag}`);
-        await page.keyboard.press("Escape");
-        await page.getByRole("dialog").waitFor({ state: "detached" });
+        await closeDialog(page);
       }
 
       await page.goto(`${base}/#/student`);
@@ -708,6 +707,9 @@ async function partialLaunch(browser, base) {
   await page.waitForTimeout(500);
   await page.getByRole("button", { name: "Пустой", exact: true }).click();
   await page.getByTestId("input-participant-name").fill("Сбой Добавленный");
+  const removers = page.getByRole("button", { name: "Удалить участника" });
+  assert.equal(await removers.count(), 4, "кнопки удаления участников");
+  for (let index = 0; index < 4; index += 1) assert.ok(await removers.nth(index).isDisabled(), "удаление из очереди закрыто, пока идёт запуск");
   release();
   const alert = page.getByTestId("launch-check").getByRole("alert");
   await alert.waitFor();
@@ -725,6 +727,60 @@ async function partialLaunch(browser, base) {
   assert.deepEqual(sent, [names[0], names[1], names[1], names[1], names[2]], "повтор создаёт только несозданных");
   assert.equal(await page.getByTestId("last-launch").locator(".cab-tile").count(), 3, "в последнем запуске все три кода");
   assert.deepEqual(errors.filter((text) => !/Failed to load resource|Failed to create live sessions/.test(text)), [], "сбой запуска");
+  await staff.context.close();
+}
+
+/** Сеть пропала на втором участнике: код первого виден сразу, не дожидаясь обновления списка смен. */
+async function offlineLaunch(browser, base) {
+  const staff = await staffPage(browser, base, { width: 1920, height: 950 });
+  const { page, context } = staff;
+  await page.getByTestId("input-assessor-name").fill("Оценщик Без Сети");
+  for (const [index, name] of ["Сеть Первый", "Сеть Второй"].entries()) {
+    if (index > 0) await page.getByRole("button", { name: "Пустой", exact: true }).click();
+    await page.getByTestId("input-participant-name").fill(name);
+    await page.getByTestId("mode-easy").click();
+  }
+  let count = 0;
+  let code = "";
+  await page.route("**/api/live-sessions", async (route) => {
+    count += 1;
+    if (count === 1) {
+      const response = await route.fetch();
+      code = (await response.json()).accessCode;
+      return route.fulfill({ response });
+    }
+    await context.setOffline(true);
+    return route.abort("internetdisconnected");
+  });
+  await page.getByTestId("button-start").click();
+  const alert = page.getByTestId("launch-check").getByRole("alert");
+  await alert.waitFor({ timeout: 8000 });
+  assert.ok(code, "код первого участника не получен");
+  assert.match(await alert.innerText(), new RegExp(`Уже созданы: Сеть Первый — ${code}`), "код виден без сети");
+  await context.setOffline(false);
+  await staff.context.close();
+}
+
+/** Сеть пропала сразу после создания смен: запуск завершается и коды видны, не дожидаясь списка. */
+async function offlineAfterLaunch(browser, base, names) {
+  const staff = await staffPage(browser, base, { width: 1920, height: 950 });
+  const { page, context } = staff;
+  await page.getByTestId("input-assessor-name").fill("Оценщик Обрыв");
+  for (const [index, name] of names.entries()) {
+    if (index > 0) await page.getByRole("button", { name: "Пустой", exact: true }).click();
+    await page.getByTestId("input-participant-name").fill(name);
+    await page.getByTestId("mode-easy").click();
+  }
+  let count = 0;
+  await page.route("**/api/live-sessions", async (route) => {
+    const response = await route.fetch();
+    count += 1;
+    if (count === names.length) await context.setOffline(true);
+    return route.fulfill({ response });
+  });
+  await page.getByTestId("button-start").click();
+  await page.getByTestId("last-launch").locator(".cab-tile").nth(names.length - 1).waitFor({ timeout: 8000 });
+  await context.setOffline(false);
   await staff.context.close();
 }
 
@@ -787,9 +843,13 @@ async function assertDiagrams(page, theme, tag) {
   assert.deepEqual(weak, [], `подписи схемы не читаются, ${tag}`);
 }
 
-/** Escape сразу после открытия окно ещё не слушает (~50 мс): сначала дать ему открыться. */
+/**
+ * Escape в момент появления окна Radix пропускает: слой учитывается после отрисовки.
+ * Готовность — фокус внутри окна и ещё два кадра.
+ */
 async function closeDialog(page) {
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => [...document.querySelectorAll("[role=dialog]")].some((node) => node.contains(document.activeElement)));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
 }
@@ -1073,6 +1133,11 @@ try {
         console.log("Смена только в базе: проверена.");
         await partialLaunch(browser, server.base);
         console.log("Сбой запуска на втором участнике: проверен.");
+        await offlineLaunch(browser, server.base);
+        console.log("Обрыв сети на втором участнике: проверен.");
+        await offlineAfterLaunch(browser, server.base, ["Один Без Сети"]);
+        await offlineAfterLaunch(browser, server.base, ["Очередь Первый", "Очередь Второй"]);
+        console.log("Обрыв сети сразу после запуска: проверен.");
         await samePayload(browser, server.base);
         console.log("Запуск смены и матча: тело запроса совпадает со старым видом.");
         await cabinetScreens(browser, server.base);

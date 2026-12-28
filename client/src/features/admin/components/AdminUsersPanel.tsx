@@ -1,20 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import { Check, Minus, ShieldCheck, UserCog } from "lucide-react";
 import { STAFF_ROLE_ACCESS, type StaffRole } from "@shared/staff-access";
-import { getQueryFn } from "@/lib/queryClient";
-
-interface StaffAccountRow {
-  id: number;
-  username: string;
-  displayName: string;
-  isActive: boolean;
-  role: StaffRole;
-}
-
-interface StaffListResponse {
-  admins: StaffAccountRow[];
-  evaluators: StaffAccountRow[];
-}
+import { useStaffAccounts } from "../hooks/useStaffAccounts";
 
 const ROLE_ICON: Record<StaffRole, typeof ShieldCheck> = {
   admin: ShieldCheck,
@@ -22,15 +8,7 @@ const ROLE_ICON: Record<StaffRole, typeof ShieldCheck> = {
 };
 
 export default function AdminUsersPanel() {
-  const staffListQuery = useQuery<StaffListResponse>({
-    queryKey: ["/api/admin/staff"],
-    queryFn: getQueryFn<StaffListResponse>({ on401: "returnNull" }),
-  });
-
-  const accounts = [
-    ...(staffListQuery.data?.admins || []),
-    ...(staffListQuery.data?.evaluators || []),
-  ];
+  const { staffListQuery, accounts, adminCount, evaluatorCount, disabledCount } = useStaffAccounts();
 
   if (staffListQuery.isLoading) {
     return <div className="dns-admin-users-empty">Загрузка учётных записей…</div>;
@@ -39,10 +17,6 @@ export default function AdminUsersPanel() {
   if (staffListQuery.isError) {
     return <div className="dns-admin-users-empty">Не удалось загрузить список пользователей.</div>;
   }
-
-  const adminCount = staffListQuery.data?.admins.length || 0;
-  const evaluatorCount = staffListQuery.data?.evaluators.length || 0;
-  const disabledCount = accounts.filter((account) => !account.isActive).length;
 
   return (
     <div className="dns-admin-users">

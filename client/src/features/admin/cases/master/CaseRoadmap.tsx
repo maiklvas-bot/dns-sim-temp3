@@ -4,6 +4,7 @@ import type { SimCase } from "@shared/simulation-content";
 import { validateCase } from "@shared/case-validation";
 import { buildRoadmapLayout, type NodeState, type RoadmapNode } from "./case-roadmap-layout";
 import type { MasterStepId } from "./case-master-support";
+import { useCaseFloat } from "../words-context";
 
 /**
  * Дерево кейса — мастер целиком: карточка, пять этапов, подблоки каждого этапа
@@ -50,11 +51,15 @@ function clipToWidth(text: string, width: number, fontSize: number): string {
 export function CaseRoadmap({
   caseInput,
   activeStepId,
+  scale,
 }: {
   caseInput: SimCase;
   /** Активный этап мастера подсвечивается в дереве — но переход по клику не предусмотрен. */
   activeStepId: MasterStepId | null;
+  /** Без него схема вписывается в панель; с ним рисуется в этом масштабе и прокручивается. */
+  scale?: number;
 }) {
+  const floatClass = useCaseFloat();
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
   const [hovered, setHovered] = useState<{ node: RoadmapNode; x: number; y: number } | null>(null);
 
@@ -82,8 +87,10 @@ export function CaseRoadmap({
         onMouseLeave={() => setHovered(null)}
       >
         <svg
-          width="100%"
-          height="100%"
+          width={scale ? layout.width * scale : "100%"}
+          height={scale ? layout.height * scale : "100%"}
+          // Стилем, а не только атрибутом: общие правила задают svg ширину по панели.
+          style={scale ? { width: layout.width * scale, height: layout.height * scale, maxWidth: "none" } : undefined}
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           preserveAspectRatio="xMinYMin meet"
           role="img"
@@ -176,7 +183,7 @@ export function CaseRoadmap({
         </svg>
 
         {hovered && (
-          <FloatingCard anchor={{ x: hovered.x, y: hovered.y }}>
+          <FloatingCard anchor={{ x: hovered.x, y: hovered.y }} className={floatClass}>
             <div className="text-[12px] font-bold text-white">{hovered.node.title}</div>
             <div className="mt-1 text-[12px] leading-relaxed text-[#b8c7df]">{hovered.node.hint}</div>
             {hovered.node.hasChildren && (

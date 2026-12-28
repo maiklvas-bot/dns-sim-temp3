@@ -1,3 +1,4 @@
+import { useCaseWords } from "../words-context";
 import { useState } from "react";
 import type { AcceptedIssue, CompetencyDefinition, SimCase } from "@shared/simulation-content";
 import { isIssueAccepted, type CaseValidationIssue } from "@shared/case-validation";
@@ -35,6 +36,7 @@ export function IssueGroupCard({
   onAccept: (entry: AcceptedIssue) => void;
   onRevoke: (issue: CaseValidationIssue) => void;
 }) {
+  const w = useCaseWords();
   const [open, setOpen] = useState(false);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -51,7 +53,7 @@ export function IssueGroupCard({
     if (!issue.cycleId) return "Кейс целиком";
     const cycleIndex = caseInput.cycles.findIndex((cycle) => cycle.id === issue.cycleId);
     const cycle = caseInput.cycles[cycleIndex];
-    const parts = [`Цикл ${cycleIndex >= 0 ? cycleIndex + 1 : "?"}`];
+    const parts = [w(`Цикл ${cycleIndex >= 0 ? cycleIndex + 1 : "?"}`)];
     if (issue.optionId && cycle) {
       const optionIndex = cycle.options.findIndex((option) => option.id === issue.optionId);
       parts.push(`вариант ${optionIndex >= 0 ? optionIndex + 1 : "?"}`);
@@ -83,7 +85,7 @@ export function IssueGroupCard({
           {allAccepted ? `${issues.length} принято` : pending.length}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[12.5px] font-semibold text-white">{explanation.what}</span>
+          <span className="block text-[12.5px] font-semibold text-white">{w(explanation.what)}</span>
           <span className="mt-0.5 block text-[11px] text-[#8aa2c4]">
             {open ? "Свернуть" : issues.length === 1 ? "Показать место" : `Показать все места (${issues.length})`}
           </span>
@@ -93,12 +95,12 @@ export function IssueGroupCard({
 
       {open && (
         <div className="border-t border-[#243244]/70 px-3 pb-3 pt-2.5">
-          <div className="text-[11.5px] leading-relaxed text-[#b8c7df]">{explanation.why}</div>
+          <div className="text-[11.5px] leading-relaxed text-[#b8c7df]">{w(explanation.why)}</div>
           <div className="mt-2 rounded-md border border-[#243244] bg-[#0d1522]/60 px-2.5 py-2">
             <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7d9bc9]">
               Как исправить
             </div>
-            <div className="mt-1 text-[11.5px] leading-relaxed text-[#cbd8ef]">{explanation.how}</div>
+            <div className="mt-1 text-[11.5px] leading-relaxed text-[#cbd8ef]">{w(explanation.how)}</div>
           </div>
 
           <div className="mt-2.5 space-y-1">

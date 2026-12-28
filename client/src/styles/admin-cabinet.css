@@ -1,0 +1,165 @@
+/* Кабинет администратора в новом виде. Дополняет cabinet.css, всё под .cab-scope; цвета из tokens.css. */
+.cab-scope .adm-filter { width: auto; flex: 0 1 230px; height: 46px; }
+.cab-scope .adm-comp { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) 62px; gap: 14px; align-items: center; padding: 4px 0; }
+.cab-scope .adm-comp b { text-align: right; }
+.cab-scope td.adm-wrap { max-width: 320px; overflow-wrap: anywhere; }
+.cab-scope .adm-pre { max-height: 40vh; margin: 6px 0 0; overflow: auto; padding: 12px 14px; border-radius: 14px; background: var(--cab-fill); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Справочник берёт стили прежнего кабинета; фон страницы и высоту во весь экран ему не нужны. */
+.cab-scope .adm-wiki.dns-product-shell { position: static; min-height: 0; overflow: visible; padding: 18px; border-radius: 26px; background: var(--cab-opaque); }
+.cab-scope .adm-score { font-size: 40px; }
+.cab-scope .adm-scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.cab-scope .adm-scale i { height: 10px; border-radius: 5px; background: var(--glass-down); box-shadow: var(--glass-down-shadow); }
+.cab-scope .adm-scale i.adm-on { background: var(--glass-accent-fill); }
+.cab-scope .adm-preview { width: 100%; max-height: 240px; border-radius: 16px; object-fit: contain; background: var(--cab-fill); }
+.cab-scope textarea.adm-code { min-height: 320px; font-family: ui-monospace, monospace; font-size: 13px; }
+.cab-scope .cab-tile .cab-label > span { font-weight: 700; }
+
+/* Меню администратора: пунктов много, все подразделы видны без прокрутки. */
+.cab2 .cab-nav.cab-dense, .cab2 .cab-nav.cab-dense .cab-nav-items, .cab2 .cab-nav.cab-dense .cab-nav-bottom { gap: 4px; }
+.cab2 .cab-nav.cab-dense { margin-top: 8px; margin-bottom: 8px; padding-top: 12px; padding-bottom: 12px; }
+.cab2 .cab-nav.cab-dense .cab-nav-head { margin-bottom: 4px; }
+.cab2 .cab-nav.cab-dense button.cab-item { height: 42px; }
+.cab2 .cab-nav.cab-dense button.cab-sub { height: 34px; }
+.cab2 .cab-nav.cab-dense .cab-nav-bottom.cab-icons { flex-direction: row; flex-wrap: wrap; }
+.cab2 .cab-nav.cab-dense .cab-icons button.cab-item { justify-content: center; width: calc((100% - 12px) / 4); padding: 0; }
+.cab2 .cab-nav.cab-dense .cab-icons .cab-tx, .cab2 .cab-nav.cab-dense .cab-icons .cab-user { display: none; }
+@media (max-height: 759px) {
+  .cab2 .cab-nav.cab-dense button.cab-item { height: 38px; }
+  .cab2 .cab-nav.cab-dense button.cab-sub { height: 32px; }
+}
+
+/* Прохождения и сравнение. */
+.cab-scope .adm-check { width: 22px; height: 22px; accent-color: var(--glass-accent-ring); }
+.cab-scope tr.adm-current td { background: var(--cab-fill); }
+.cab-scope td.adm-end { padding-right: 0; text-align: right; }
+.cab-scope .adm-radar { height: 440px; }
+.cab-scope .adm-answer-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.cab-scope .cab-tile .cab-chip { justify-self: start; }
+.cab-scope .adm-people { display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+.cab-scope .adm-people > * { height: 100%; }
+.cab-scope .adm-person { gap: 10px; align-content: start; }
+.cab-scope .adm-person-head { display: flex; align-items: center; gap: 10px; }
+.cab-scope .adm-person-name { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cab-scope .adm-avatar { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--cab-fill); font-weight: 800; }
+.cab-scope .adm-person-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.cab-scope .adm-person-actions .cab-btn { flex: 1 0 auto; justify-content: center; gap: 5px; padding: 0 10px; font-size: 14px; }
+.cab-scope .adm-cell { display: grid; grid-template-columns: 34px minmax(40px, 1fr); gap: 8px; align-items: center; }
+.cab-scope .adm-best { color: var(--cab-ok); }
+.cab-scope .adm-ul { margin: 2px 0 0; padding-left: 18px; list-style: disc; }
+.cab-scope .adm-ol { list-style: decimal; }
+
+.cab-scope .adm-none { font-size: 13px; font-weight: 400; color: var(--cab-ink2); }
+.cab-scope .adm-comp small.adm-none { grid-column: auto; text-align: right; line-height: 1.2; }
+.cab-scope .adm-pick { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.cab-scope .adm-pick small { min-width: 0; overflow-wrap: anywhere; }
+.cab-scope .adm-pick label.cab-btn { position: relative; flex: none; cursor: pointer; }
+.cab-scope .adm-pick label.cab-btn:focus-within { outline: 2px solid var(--glass-accent-ring); }
+.cab-scope .adm-pick-input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+
+/* Шапка с действиями остаётся на виду при прокрутке. */
+.cab2 .cab-main.adm-cab { padding-top: 0; }
+.cab2 .cab-main.adm-cab > .cab-hd { position: sticky; top: 0; z-index: 6; margin-top: 20px; background: var(--cab-opaque); }
+
+/* Лента дня и каналы. */
+.cab-scope .adm-schedule td { vertical-align: top; }
+.cab-scope .adm-schedule th { vertical-align: bottom; line-height: 1.25; font-size: 13px; padding-right: 8px; }
+.cab-scope .adm-schedule td { padding-right: 8px; }
+.cab-scope .adm-event { min-width: 200px; }
+.cab-scope .adm-event b, .cab-scope .adm-event > small:last-child { display: block; }
+.cab-scope input.adm-num { width: 100%; min-width: 68px; max-width: 110px; padding-left: 10px; padding-right: 8px; }
+.cab-scope .adm-channel { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(190px, 260px) minmax(0, 1fr) minmax(230px, 320px); }
+.cab-scope .adm-channel .cab-pn { padding: 18px; }
+.cab-scope .adm-channel > :first-child > .cab-stack { max-height: 68vh; overflow-y: auto; padding: 3px; }
+.cab-scope .adm-channel .cab-tile { flex: none; text-align: left; }
+.cab-scope .adm-channel .cab-tile b { font-size: 15px; overflow-wrap: anywhere; }
+.cab-scope .adm-influence .adm-comp { grid-template-columns: minmax(90px, 1fr) minmax(40px, 0.8fr) 32px; gap: 8px; font-size: 14px; }
+.cab-scope .adm-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 1500px) {
+  .cab-scope .adm-channel { grid-template-columns: minmax(180px, 230px) minmax(0, 1fr); }
+  .cab-scope .adm-channel > .adm-influence { grid-column: 2; }
+}
+
+/* Части прежнего кабинета внутри нового: разметка общая, вид — кабинета.
+   :not(#_) поднимает вес правил над темой прежнего кабинета. Логика не меняется. */
+.cab-scope .adm-legacy.dns-product-shell { position: static; min-height: 0; overflow: visible; padding: 0; background: none; }
+.adm-legacy.dns-product-shell::before, .adm-legacy.dns-product-shell::after { display: none; }
+.adm-legacy:not(#_), .adm-legacy:not(#_) * { letter-spacing: 0 !important; text-transform: none !important; }
+.adm-legacy:not(#_) :is([class*="text-[9"], [class*="text-[10"], [class*="text-[11"], [class*="text-[12"], [class*="text-[13"], .text-xs, .dns-master-hint) { font-size: 14px !important; line-height: 1.45 !important; }
+.adm-legacy:not(#_) :is(.text-sm, [class*="text-[14"], [class*="text-[15"]) { font-size: 16px !important; }
+.adm-legacy:not(#_) :is([class*="bg-[#"], [class*="border-[#"]) { border-color: transparent !important; }
+.adm-legacy:not(#_) :is(div, section, article, label)[class*="border"] { background-color: var(--cab-fill) !important; box-shadow: none !important; border-color: transparent !important; }
+.adm-legacy:not(#_) :is(div, section, article, label)[class*="rounded"] { border-radius: 18px !important; }
+/* Черта-разделитель — не плитка: без заливки. */
+.adm-legacy:not(#_) div:is([class*="border-t"], [class*="border-b"]):not([class*="rounded"]) { background: transparent !important; }
+.adm-legacy:not(#_) :is(div, section, article, label)[class*="rounded-full"], .adm-legacy:not(#_) span[class*="rounded-full"] { border-radius: 999px !important; }
+.adm-legacy:not(#_) span[class*="rounded"]:not([class*="rounded-full"]) { border-radius: 10px !important; }
+.adm-legacy:not(#_) :is([class*="text-[#"], .text-white, h2, h3, h4) { color: var(--glass-ink) !important; }
+.adm-legacy:not(#_) :is([class*="text-[#8890a8]"], [class*="text-[#8aa2c4]"], [class*="text-[#9aabc6]"], [class*="text-[#9fb0ca]"], [class*="text-[#70829d]"], [class*="text-[#6f829e]"], [class*="text-[#7f91ad]"], [class*="text-[#91a2bd]"], [class*="text-[#7d9bc9]"], [class*="text-[#b8c7df]"], [class*="text-[#8fa8cf]"], .dns-master-hint) { color: var(--cab-ink2) !important; }
+.adm-legacy:not(#_) :is(div, span)[class*="bg-[#f68b1f]/"], .adm-legacy:not(#_) :is(div, span)[class*="bg-[#ffb000]"] { background-color: var(--cab-warn-fill) !important; }
+.adm-legacy:not(#_) button { min-height: 40px; border-radius: 14px !important; font-size: 15px !important; font-weight: 700; line-height: 1.3 !important; }
+.adm-legacy:not(#_) button[class*="border"] { border-color: transparent !important; background: var(--cab-fill) !important; box-shadow: var(--glass-up-shadow) !important; color: var(--glass-ink) !important; }
+.adm-legacy:not(#_) button[class*="border"]:hover:not(:disabled, [aria-pressed="true"], [class*=" border-[#f68b1f] "], [class*=" border-[#4a9eff] "]) { background: var(--cab-fill-hover) !important; }
+.adm-legacy:not(#_) button:is([class*=" border-[#f68b1f] "], [class*=" border-[#4a9eff] "], [aria-pressed="true"]) { background: var(--glass-accent-fill) !important; color: var(--glass-accent-ink) !important; }
+.adm-legacy:not(#_) button:is([class*=" border-[#f68b1f] "], [class*=" border-[#4a9eff] "], [aria-pressed="true"]) * { color: var(--glass-accent-ink) !important; }
+.adm-legacy:not(#_) :is(button[class*="bg-[#f68b1f]"]:not([class*="/"]), button[class*="bg-[#00d4aa]"], button[class*="bg-[#4a9eff] "], button.bg-primary) { background: var(--glass-accent-fill) !important; color: var(--glass-accent-ink) !important; }
+.adm-legacy:not(#_) button.dns-master-tile { border-radius: 18px !important; background: var(--cab-fill) !important; color: var(--glass-ink) !important; }
+.adm-legacy:not(#_) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) { min-height: 46px; border: 0 !important; border-radius: 14px !important; padding-left: 14px; background-color: var(--glass-down) !important; box-shadow: var(--glass-down-shadow) !important; color: var(--glass-ink) !important; font-size: 16px !important; }
+.adm-legacy:not(#_) :is(input, textarea)::placeholder { color: var(--cab-ink2) !important; }
+.adm-legacy:not(#_) input:is([type="checkbox"], [type="radio"]) { width: 20px; height: 20px; accent-color: var(--glass-accent-ring); }
+.adm-legacy:not(#_) :is(label, [class*="uppercase"]) { line-height: 1.4; }
+.adm-legacy:not(#_) .dns-admin-option-card .mt-3 > * + * { margin-top: 16px !important; }
+.adm-legacy:not(#_) .dns-flow-node, .adm-legacy:not(#_) .dns-flow-option, .adm-legacy:not(#_) .dns-flow-terminal { border-radius: 18px !important; border-color: transparent !important; background: var(--cab-fill) !important; color: var(--glass-ink) !important; }
+.adm-legacy:not(#_) :is(.dns-flow-node-signal, .dns-flow-option-text, .dns-flow-gateway, .dns-flow-target) { color: var(--glass-ink) !important; font-size: 14px !important; }
+.adm-legacy:not(#_) :is([class*="dns-flow"], [class*="dns-flow"] :is(span, div, strong, small, p)) { font-size: 14px !important; line-height: 1.45 !important; }
+.adm-legacy:not(#_) :is(small, strong, label, [class*="dns-admin-upload"], [class*="dns-admin-cycle-final"] *, [class*="dns-admin-media"] *) { font-size: 14px !important; line-height: 1.45 !important; }
+.adm-legacy:not(#_) .dns-master-help button { width: 40px; flex: none; justify-content: center; padding: 0; border-radius: 999px !important; }
+/* Этапы мастера в одну строку. */
+.adm-legacy:not(#_) .adm-master-tabs { flex-wrap: nowrap; gap: 4px; padding: 6px; }
+.adm-legacy:not(#_) .adm-master-tabs button { display: flex; flex: 1 1 auto; justify-content: center; align-items: center; text-align: center; padding: 0 6px; font-size: 14px !important; white-space: nowrap; }
+/* Сетки прежнего кабинета со своим фоном — общие плитки. */
+.adm-legacy:not(#_) :is(.dns-admin-option-routing-grid, .dns-admin-store-effects-grid, .dns-admin-cycle-meta-grid, .dns-admin-cycle-final-toggle) { padding: 14px; border: 0 !important; border-radius: 18px !important; background: var(--cab-fill) !important; box-shadow: none !important; }
+.adm-legacy:not(#_) .dns-admin-upload-button { min-height: 40px; border: 0 !important; border-radius: 14px !important; background: var(--cab-fill) !important; box-shadow: var(--glass-up-shadow) !important; color: var(--glass-ink) !important; }
+.adm-legacy-dialog:not(#_) > button[class*="absolute"] { display: flex; width: 40px; justify-content: center; align-items: center; padding: 0; border-radius: 999px !important; }
+/* Окно не выше экрана: min-height оболочки прежнего кабинета прижимал его к краям. */
+.adm-legacy-dialog.dns-product-shell:not(#_) { min-height: 0 !important; max-height: 90vh; }
+/* Подсказки мастера и дерева живут порталом в body. */
+.adm-float:not(#_) { border: 0 !important; border-radius: 18px !important; background: var(--cab-opaque) !important; box-shadow: var(--glass-shadow) !important; color: var(--glass-ink) !important; }
+/* Окна прежнего кабинета живут порталом: тема приходит с классами кабинета. */
+.adm-legacy-dialog:not(#_) { border: 0 !important; border-radius: 26px !important; background: var(--cab-opaque) !important; color: var(--glass-ink) !important; }
+
+/* Кейсы: список плитками и редактор в три колонки. */
+.cab-scope .adm-cases { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); }
+.cab-scope .adm-case-grid { display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.cab-scope .adm-case { height: 100%; gap: 8px; padding: 16px; align-items: flex-start; }
+.cab-scope .adm-case > .adm-answer-head { align-self: stretch; }
+.cab-scope .adm-case.adm-selected { box-shadow: inset 0 0 0 3px var(--glass-accent-ring); }
+.cab-scope .adm-case-title { text-align: left; font-weight: 700; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.cab-scope .adm-case-open { align-self: stretch; justify-content: center; margin-top: auto; }
+.cab-scope .adm-editor { display: grid; gap: 16px; align-items: start; grid-template-columns: 372px minmax(0, 1fr) minmax(280px, 340px); }
+.cab-scope .adm-editor > .cab-pn { min-width: 0; padding: 18px; }
+.cab-scope .adm-tree { max-height: 80vh; overflow: auto; }
+.cab-scope .adm-tree-window { max-height: 60vh; overflow: auto; }
+.cab-scope .adm-tree-button { display: none; }
+.cab-scope .adm-range { width: 100%; accent-color: var(--glass-accent-ring); }
+.cab-scope .adm-impact .adm-comp { grid-template-columns: minmax(90px, 1fr) minmax(40px, 0.8fr) 32px; gap: 8px; font-size: 14px; }
+.cab-scope .adm-issue { text-align: left; }
+.cab-scope .adm-status { display: grid; gap: 6px; }
+@media (max-width: 1599px) {
+  .cab-scope .adm-editor { grid-template-columns: minmax(0, 1fr) minmax(250px, 320px); }
+  .cab-scope .adm-editor > .adm-tree { display: none; }
+  .cab-scope .adm-tree-button { display: inline-flex; }
+}
+@media (max-width: 1500px) {
+  .cab-scope .adm-cases { grid-template-columns: minmax(0, 1fr); }
+}
+.cab-scope .adm-impact .cab-sg { align-self: stretch; flex-wrap: nowrap; }
+.cab-scope .adm-impact .cab-sg button { flex: 1 1 auto; justify-content: center; text-align: center; padding: 0 6px; font-size: 13px; }
+
+/* Сравнение: столбцы людей одной ширины. */
+.cab-scope table.adm-even { table-layout: fixed; }
+.cab-scope table.adm-even th:first-child { width: 220px; }
+.cab-scope table.adm-even :is(th, td) { overflow-wrap: anywhere; }
+/* Дерево кейса: строки не мельче 12 px и целиком в ширину панели. */
+.cab-scope .adm-editor > .adm-tree { padding: 14px; }
+.cab-scope .adm-tree .dns-master-roadmap { padding: 0; }
+.cab-scope .dns-master-roadmap-canvas { overflow: auto !important; }

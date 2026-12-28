@@ -226,6 +226,8 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
   };
 
   const removeParticipantSetup = (id: string) => {
+    // Пока идёт запуск, очередь разбирается по одному: убранный участник всё равно получил бы смену.
+    if (isStarting) return;
     if (participantSetups.length <= 1) {
       const resetSetup = createDefaultParticipantSetup(id);
       setParticipantSetups([resetSetup]);
@@ -358,7 +360,8 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       const result = await createLiveSessionForSetup(currentSetup);
       setLaunchResults([result]);
       setLiveSimulationRole("assessor-setup");
-      await liveSessionsQuery.refetch();
+      // Список смен не ждём: без сети запрос стоит на паузе, а коды уже выданы.
+      void liveSessionsQuery.refetch();
       setActivePanel("sessions");
     } catch (error) {
       console.error("Failed to create live session", error);
@@ -402,7 +405,8 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       publishLaunchResults(results);
       partialLaunch.current = false;
       setLiveSimulationRole("assessor-setup");
-      await liveSessionsQuery.refetch();
+      // Список смен не ждём: без сети запрос стоит на паузе, а коды уже выданы.
+      void liveSessionsQuery.refetch();
       setActivePanel("sessions");
     } catch (error) {
       console.error("Failed to create live sessions", error);
@@ -421,10 +425,11 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
         }
         publishLaunchResults(results);
         partialLaunch.current = true;
-        await liveSessionsQuery.refetch();
       }
       const codes = issued.map((item) => `${item.participantName} — ${item.accessCode}`).join(", ");
       setStartError(codes ? `${failed} Уже созданы: ${codes}. Они убраны из очереди, повтор создаст только остальных.` : failed);
+      // Список смен не ждём: без сети запрос стоит на паузе, а коды нужны сразу.
+      if (results.length > 0) void liveSessionsQuery.refetch();
     } finally {
       setIsStarting(false);
     }

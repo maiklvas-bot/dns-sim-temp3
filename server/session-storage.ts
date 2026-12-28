@@ -154,6 +154,8 @@ export class SessionStorage {
       completedAt: session.completedAt,
       totalScore: result?.totalScore || 0,
       averageScore: result?.averageScore || 0,
+      // По записанным компетенциям список отличает настоящий ноль от «не считали».
+      competencyAverages: parseJsonObject(result?.competencyAveragesJson || "{}", {}) as Record<string, number>,
     }));
   }
 

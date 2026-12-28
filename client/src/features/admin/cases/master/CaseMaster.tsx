@@ -32,6 +32,7 @@ export function CaseMaster({
   view: controlledView,
   onViewChange,
   themeClass,
+  shortTabs,
 }: {
   entity: SimCase;
   competencies: CompetencyDefinition[];
@@ -49,6 +50,8 @@ export function CaseMaster({
   onViewChange?: (next: MasterView) => void;
   /** Класс темы для вложенных диалогов: они рендерятся вне поддерева админки. */
   themeClass: string;
+  /** Короткие подписи вкладок, чтобы этапы помещались в одну строку. */
+  shortTabs?: boolean;
 }) {
   const [ownView, setOwnView] = useState<MasterView>(() => initialMasterView(isNew));
   const view = controlledView ?? ownView;
@@ -88,30 +91,32 @@ export function CaseMaster({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#243244] bg-[#101826]/60 p-2">
+      <div className="adm-master-tabs flex flex-wrap items-center gap-2 rounded-xl border border-[#243244] bg-[#101826]/60 p-2">
         <button
           type="button"
           onClick={() => setView({ kind: "summary" })}
+          aria-pressed={view.kind === "summary"}
           className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
             view.kind === "summary"
               ? "border-[#f68b1f] bg-[#f68b1f]/15 text-white"
               : "border-[#2a3a4e] bg-[#0d1522]/70 text-[#9aabc6] hover:border-[#3b5878]"
           }`}
         >
-          Карточка кейса
+          {shortTabs ? "Карточка" : "Карточка кейса"}
         </button>
         {MASTER_STEPS.map((step, index) => (
           <button
             key={step.id}
             type="button"
             onClick={() => setView({ kind: "step", stepId: step.id })}
+            aria-pressed={view.kind === "step" && view.stepId === step.id}
             className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               view.kind === "step" && view.stepId === step.id
                 ? "border-[#f68b1f] bg-[#f68b1f]/15 text-white"
                 : "border-[#2a3a4e] bg-[#0d1522]/70 text-[#9aabc6] hover:border-[#3b5878]"
             }`}
           >
-            {index + 1}. {step.title}
+            {index + 1}. {shortTabs && step.id === "launch" ? "Запуск" : step.title}
           </button>
         ))}
       </div>

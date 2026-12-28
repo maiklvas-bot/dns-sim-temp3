@@ -481,6 +481,7 @@ function AssessorClassic({ staffRole, workspace }: { staffRole: "admin" | "evalu
                     type="button"
                     className="dns-assessor-v2-participant-remove"
                     aria-label="Удалить участника"
+                    disabled={isStarting}
                     onClick={(event) => {
                       event.stopPropagation();
                       removeParticipantSetup(item.id);

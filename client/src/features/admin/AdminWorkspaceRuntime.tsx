@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocation } from "wouter";
-import type { ChatInfo, CompetencyDefinition, EmailCase, MessengerCase, SimCase, SimulationRuntimeSettings, VideoCase, WikiNote } from "@shared/simulation-content";
+import type {
+  ChatInfo,
+  CompetencyDefinition,
+  EmailCase,
+  MessengerCase,
+  SimCase,
+  VideoCase,
+} from "@shared/simulation-content";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -20,47 +26,33 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ThemeToggle, useDnsTheme } from "@/components/theme-toggle";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import { AdminAuditHistory } from "@/components/admin-audit-history";
-import {
-  getSignalSoundOptions,
-  resolveChannelSoundSource,
-  type NotificationChannelKey,
-  type SignalSoundOption,
-} from "@/data/audio-map";
+import { getSignalSoundOptions, resolveChannelSoundSource, type SignalSoundOption } from "@/data/audio-map";
 import {
   DEFAULT_SIMULATION_BRIEFING_HTML,
   SIMULATION_BRIEFING_VIDEO_PLACEHOLDER,
   SIMULATION_BRIEFING_VIDEO_SNIPPET,
   resolveSimulationBriefingHtml,
 } from "@/lib/runtime-content";
-import { buildPdfPayloadFromReport, buildReportFromSessionDetails } from "@/lib/report-data";
 import { ParticipantMailDialog } from "./components/ParticipantMailDialog";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  BarChart3,
   BookOpen,
   FileText,
   CalendarClock,
   CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ClipboardCheck,
   Eye,
   FileSpreadsheet,
   History,
   Info,
-  LayoutDashboard,
   Mail,
   Pause,
   Play,
-  Radio,
   Save,
-  Settings,
   Sparkles,
   Trash2,
-  Workflow,
   X,
 } from "lucide-react";
 import {
@@ -77,7 +69,7 @@ import { BRAND_ASSETS } from "@/lib/brand-assets";
 import { FeedbackButton } from "@/components/feedback-dialog";
 import { ProductFooter } from "@/components/product-footer";
 import { ReleaseHistoryDialog } from "@/components/release-history-dialog";
-import { autoAssignScheduleTimes, buildScheduleRows, getScheduleSourceLabel, type ScheduleRow } from "./schedule/schedule-utils";
+import { autoAssignScheduleTimes, getScheduleSourceLabel } from "./schedule/schedule-utils";
 import { ADMIN_NAV_ICONS, ADMIN_VISUALS } from "./admin-constants";
 import type { AdminChannelTab as ChannelTab, AdminTabKey as TabKey, SystemSoundSettingKey } from "./admin-types";
 import AdminUsersPanel from "./components/AdminUsersPanel";
@@ -85,649 +77,40 @@ import { AdminVisualPanel } from "./components/AdminVisualPanel";
 import { AdminWiki } from "./components/AdminWiki";
 import { CaseFlowDiagram } from "./components/CaseFlowDiagram";
 import { AdminWikiDialog } from "./components/AdminWikiDialog";
-import { CompetencyRoleSelector, Field, FieldArea, MultiSelectField, SelectField, SuggestField } from "./components/AdminFields";
-import { CompetencyHorizontalImpactChart, type CompetencyImpactDatum } from "./components/CompetencyHorizontalImpactChart";
+import { Field } from "./components/AdminFields";
+import { CompetencyHorizontalImpactChart } from "./components/CompetencyHorizontalImpactChart";
 import { EntityEditor } from "./components/EntityEditor";
-import {
-  CaseMediaPanel,
-  SignalCreationWizard,
-  StructuredCyclesEditor,
-  StructuredOptionsEditor,
-} from "./cases/CaseEditors";
-import { CaseMaster, initialMasterView, type MasterView } from "./cases/master/CaseMaster";
+import { SignalCreationWizard } from "./cases/CaseEditors";
+import { CaseMaster } from "./cases/master/CaseMaster";
 import { CaseRoadmap } from "./cases/master/CaseRoadmap";
-import { buildCaseSetupIssues, MASTER_STEP_TITLES } from "./cases/master/case-master-support";
+import { MASTER_STEP_TITLES } from "./cases/master/case-master-support";
 import { CaseCorrectionsDialog } from "./cases/CaseCorrectionsDialog";
 import { CASE_AUTHORING_WIKI } from "./admin-wiki-content";
-import { clearDraftFromStorage, deepClone, readDraftFromStorage, writeDraftToStorage } from "./hooks/useAdminDrafts";
-import { useAdminPermissions } from "./hooks/useAdminPermissions";
-import { useAdminContent } from "./hooks/useAdminContent";
-
-const MAX_COMPARISON_ITEMS = 5;
-
-type ComparisonReport = ReturnType<typeof buildReportFromSessionDetails>;
-
-interface ComparisonResultRow {
-  id: number;
-  participantName: string;
-  evaluatorName: string;
-  difficulty: string;
-  technicalStatus: string;
-  startedAt: string;
-  completedAt: string | null;
-  totalScore: number;
-  averageScore: number;
-  answersCount: number;
-  competencyAverages: Record<string, number>;
-  participantEmail: string;
-  report: ComparisonReport | null;
-  detail: any | null;
-  isLoading: boolean;
-  isError: boolean;
-}
-
-interface ComparisonCompetencyInsight {
-  id: string;
-  name: string;
-  value: number;
-  groupAverage: number;
-  isGroupBest: boolean;
-}
-
-interface ComparisonParticipantInsight {
-  rowId: number;
-  participantName: string;
-  overallScore: number;
-  summary: string;
-  strongCompetencies: ComparisonCompetencyInsight[];
-  weakCompetencies: ComparisonCompetencyInsight[];
-  leaderNotes: string[];
-  risks: string[];
-  questions: string[];
-}
-
-interface ComparisonMetricDefinition {
-  label: string;
-  render: (row: ComparisonResultRow) => ReactNode;
-}
-
-const SETTINGS_FIELD_INFO = [
-  {
-    key: "firstSignalMinSeconds",
-    label: "Первый сигнал: минимум, сек",
-    shortName: "Мин. до старта",
-    description: "Минимальное время до появления первого события после старта симуляции.",
-    effect: "Влияет на скорость, с которой участник получает первое управленческое давление.",
-    upExample: "Если увеличить значение, у участника будет больше времени на вход в контекст.",
-    downExample: "Если уменьшить значение, первый сигнал прилетит почти сразу после запуска.",
-  },
-  {
-    key: "firstSignalMaxSeconds",
-    label: "Первый сигнал: максимум, сек",
-    shortName: "Макс. до старта",
-    description: "Верхняя граница ожидания первого события.",
-    effect: "Определяет разброс случайного времени появления первого кейса.",
-    upExample: "Если увеличить значение, симуляция может стартовать мягче и менее предсказуемо.",
-    downExample: "Если уменьшить значение, первый кейс всегда будет приходить быстро.",
-  },
-  {
-    key: "signalIntervalMinSeconds",
-    label: "Интервал сигналов: минимум, сек",
-    shortName: "Мин. интервал",
-    description: "Минимальный промежуток между основными звонками и кейсами.",
-    effect: "Задаёт нижнюю границу плотности нагрузки.",
-    upExample: "Если увеличить значение, поток сигналов станет более разреженным.",
-    downExample: "Если уменьшить значение, участнику придётся быстрее переключаться между задачами.",
-  },
-  {
-    key: "signalIntervalMaxSeconds",
-    label: "Интервал сигналов: максимум, сек",
-    shortName: "Макс. интервал",
-    description: "Максимальная пауза между основными сигналами.",
-    effect: "Расширяет или сужает разброс случайного расписания.",
-    upExample: "Если увеличить значение, симуляция станет менее плотной.",
-    downExample: "Если уменьшить значение, кейсы будут идти более равномерно и чаще.",
-  },
-  {
-    key: "reminderIntervalSeconds",
-    label: "Базовый повтор напоминания, сек",
-    shortName: "Базовый повтор",
-    description: "Общее значение по умолчанию для повторов там, где в кейсе не указан свой интервал.",
-    effect: "Используется как запасной интервал напоминаний в системной логике.",
-    upExample: "Если увеличить значение, запасные повторы будут приходить реже.",
-    downExample: "Если уменьшить значение, система будет настойчивее напоминать о неотработанных задачах.",
-  },
-  {
-    key: "easyAutoCaseCount",
-    label: "Кейсов на лёгком",
-    shortName: "Лёгкий набор",
-    description: "Количество кейсов, автоматически выбираемых для лёгкой сложности.",
-    effect: "Влияет на объём задания и итоговую длительность режима.",
-    upExample: "Если увеличить значение, даже лёгкая симуляция станет длиннее.",
-    downExample: "Если уменьшить значение, лёгкий режим будет короче и проще.",
-  },
-  {
-    key: "mediumAutoCaseCount",
-    label: "Кейсов на среднем",
-    shortName: "Средний набор",
-    description: "Количество кейсов для автоматической сборки среднего уровня.",
-    effect: "Определяет нагрузку в базовом режиме оценки.",
-    upExample: "Если увеличить значение, у участника будет больше управленческих развилок.",
-    downExample: "Если уменьшить значение, средний режим станет ближе к ознакомительному.",
-  },
-  {
-    key: "hardAutoCaseCount",
-    label: "Кейсов на сложном",
-    shortName: "Сложный набор",
-    description: "Количество кейсов для сложной симуляции.",
-    effect: "Напрямую влияет на общий объём стрессовой нагрузки.",
-    upExample: "Если увеличить значение, сложный режим станет длиннее и насыщеннее.",
-    downExample: "Если уменьшить значение, сложный режим будет менее изматывающим.",
-  },
-  {
-    key: "defaultTimePerCaseMinutes",
-    label: "Минут на кейс",
-    shortName: "Норматив кейса",
-    description: "Нормативное время на обработку одного кейса.",
-    effect: "Используется для темпа симуляции, расчёта длины прохождения и логики таймеров.",
-    upExample: "Если увеличить значение, симуляция получит больше общего времени на тот же набор кейсов.",
-    downExample: "Если уменьшить значение, участник будет работать в более жёстком темпе.",
-  },
-  {
-    key: "minSimulationMinutes",
-    label: "Минимум минут симуляции",
-    shortName: "Мин. длительность",
-    description: "Нижняя граница общей продолжительности сессии.",
-    effect: "Не даёт очень короткому набору кейсов завершиться слишком быстро.",
-    upExample: "Если увеличить значение, даже короткая сессия сохранит рабочую продолжительность.",
-    downExample: "Если уменьшить значение, короткие сценарии будут завершаться быстрее.",
-  },
-] as const;
-
-const EXPECTATION_LABELS = [
-  "Ожидания минимальные",
-  "Ожидания заметно ниже среднего",
-  "Ожидания ниже среднего",
-  "Ожидания умеренные",
-  "Ожидания рабочие",
-  "Ожидания средние",
-  "Ожидания выше среднего",
-  "Ожидания высокие",
-  "Ожидания очень высокие",
-  "Ожидания экспертные",
-] as const;
-
-const TIME_PROFILE_CONFIG = {
-  easy: { label: "Лёгкое время", ratio: 1.1, recommendation: "110% времени" },
-  medium: { label: "Среднее время", ratio: 1.0, recommendation: "100% времени" },
-  hard: { label: "Сложное время", ratio: 0.8, recommendation: "80% времени" },
-} as const;
-
-const CASE_SIGNAL_TYPE_OPTIONS = [
-  { value: "call", label: "Звонок" },
-  { value: "message", label: "Сообщение" },
-  { value: "zone_signal", label: "Сигнал зоны" },
-  { value: "email", label: "Почта" },
-  { value: "visitor", label: "Посетитель" },
-] as const;
-
-const STORE_ZONE_OPTIONS = [
-  { value: "торговый_зал", label: "Торговый зал" },
-  { value: "склад", label: "Склад" },
-  { value: "выдача", label: "Выдача" },
-  { value: "начальство", label: "Начальство" },
-] as const;
-
-const STORE_EFFECT_FIELDS = [
-  {
-    key: "queue",
-    label: "Торг. зал / поток",
-    zone: "Торг. зал",
-    metric: "Покупатели в зале",
-    helper: "Положительное значение усиливает поток покупателей, отрицательное снижает управляемость зала.",
-  },
-  {
-    key: "conversion",
-    label: "Торг. зал / конверсия",
-    zone: "Торг. зал",
-    metric: "Конверсия",
-    helper: "Положительное значение повышает долю покупок, отрицательное показывает потерю продаж.",
-  },
-  {
-    key: "morale",
-    label: "Команда / мораль",
-    zone: "Команда",
-    metric: "Настроение команды",
-    helper: "Положительное значение поддерживает смену, отрицательное усиливает напряжение.",
-  },
-  {
-    key: "revenue_impact",
-    label: "Финансы / выручка",
-    zone: "Финансы",
-    metric: "Выручка за день",
-    helper: "Положительное значение добавляет продажи, отрицательное фиксирует упущенную выручку.",
-  },
-  {
-    key: "delivery_status",
-    label: "Выдача / скорость",
-    zone: "Выдача",
-    metric: "Скорость выдачи",
-    helper: "Положительное значение ускоряет выдачу, отрицательное увеличивает ожидание.",
-  },
-] as const;
-
-const DRAFT_STORAGE_KEYS = {
-  signalWizard: "dns-simcenter.admin.signalWizardDraft",
-} as const;
-
-function clampNumber(value: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, value));
-}
-
-function normalizeCaseWeightsDraft(value: Record<string, any> | null | undefined) {
-  if (!value || typeof value !== "object") {
-    return {};
-  }
-
-  const source = value.caseWeights && typeof value.caseWeights === "object"
-    ? value.caseWeights
-    : value.caseWeightsJson && typeof value.caseWeightsJson === "object"
-      ? value.caseWeightsJson
-      : {};
-
-  return Object.fromEntries(
-    Object.entries(source).map(([key, weight]) => [
-      key,
-      clampNumber(Number(weight) || 0, 0, 100),
-    ]),
-  );
-}
-
-function getCaseWeightValue(caseWeights: Record<string, number>, caseId: string) {
-  const explicit = Number(caseWeights[caseId]);
-  return Number.isFinite(explicit) ? clampNumber(explicit, 0, 100) : 100;
-}
-
-function buildCaseCompetencyProfile(entity: Pick<SimCase, "id" | "title" | "cycles">) {
-  const totals: Record<string, number> = {};
-  const counts: Record<string, number> = {};
-
-  (entity.cycles || []).forEach((cycle: any) => {
-    (cycle.options || []).forEach((option: any) => {
-      Object.entries(option.competency_scores || {}).forEach(([competencyId, score]) => {
-        totals[competencyId] = (totals[competencyId] || 0) + Number(score || 0);
-        counts[competencyId] = (counts[competencyId] || 0) + 1;
-      });
-    });
-  });
-
-  return Object.fromEntries(
-    Object.entries(totals).map(([competencyId, total]) => [
-      competencyId,
-      Math.round((total / Math.max(1, counts[competencyId] || 1)) * 10) / 10,
-    ]),
-  );
-}
-
-function buildOptionCompetencyProfile(
-  options: Array<{ competency_scores?: Record<string, number> | null }> | null | undefined,
-) {
-  const totals: Record<string, number> = {};
-  const counts: Record<string, number> = {};
-
-  (options || []).forEach((option) => {
-    Object.entries(option.competency_scores || {}).forEach(([competencyId, score]) => {
-      totals[competencyId] = (totals[competencyId] || 0) + Number(score || 0);
-      counts[competencyId] = (counts[competencyId] || 0) + 1;
-    });
-  });
-
-  return Object.fromEntries(
-    Object.entries(totals).map(([competencyId, total]) => [
-      competencyId,
-      Math.round((total / Math.max(1, counts[competencyId] || 1)) * 10) / 10,
-    ]),
-  );
-}
-
-function buildEntityCompetencyProfile(entity: any) {
-  if (!entity) {
-    return {};
-  }
-
-  if (Array.isArray(entity.cycles)) {
-    return buildCaseCompetencyProfile(entity);
-  }
-
-  if (Array.isArray(entity.options)) {
-    return buildOptionCompetencyProfile(entity.options);
-  }
-
-  return {};
-}
-
-function buildCaseRouteRows(caseItem: SimCase | null | undefined) {
-  if (!caseItem) {
-    return [];
-  }
-
-  return (caseItem.cycles || []).flatMap((cycle, cycleIndex) => (
-    (cycle.options || [])
-      .filter((option: any) => (option.status || "active") === "active")
-      .map((option: any, optionIndex: number) => {
-        const linkedCycle = option.nextCycleId && option.nextCycleId !== "__complete"
-          ? (caseItem.cycles || []).find((item) => item.id === option.nextCycleId)
-          : null;
-        const fallbackCycle = (caseItem.cycles || [])[cycleIndex + 1] || null;
-        const targetLabel = option.nextCycleId === "__complete"
-          ? "Завершить кейс"
-          : linkedCycle
-            ? `Цикл ${linkedCycle.cycle}`
-            : fallbackCycle
-              ? `Цикл ${fallbackCycle.cycle} по порядку`
-              : "Финал кейса";
-
-        return {
-          id: `${cycle.id || cycleIndex}-${option.id || optionIndex}`,
-          from: `Цикл ${cycleIndex + 1}, ответ ${optionIndex + 1}`,
-          targetLabel,
-          delay: Number(option.nextDelaySeconds || 0),
-          text: option.text || "Ответ без текста",
-        };
-      })
-  ));
-}
-
-function buildWeightedCompetencyProfile(
-  cases: SimCase[],
-  caseWeights: Record<string, number>,
-) {
-  const totals: Record<string, number> = {};
-  const weightTotals: Record<string, number> = {};
-
-  cases.forEach((caseItem) => {
-    const weight = getCaseWeightValue(caseWeights, caseItem.id) / 100;
-    const profile = buildCaseCompetencyProfile(caseItem);
-
-    Object.entries(profile).forEach(([competencyId, score]) => {
-      totals[competencyId] = (totals[competencyId] || 0) + score * weight;
-      weightTotals[competencyId] = (weightTotals[competencyId] || 0) + weight;
-    });
-  });
-
-  return Object.fromEntries(
-    Object.entries(totals).map(([competencyId, total]) => [
-      competencyId,
-      Math.round((total / Math.max(weightTotals[competencyId] || 1, 0.0001)) * 10) / 10,
-    ]),
-  );
-}
-
-function buildCompetencyBarData(
-  competencies: CompetencyDefinition[],
-  aggregateProfile: Record<string, number>,
-  selectedProfile: Record<string, number>,
-  selectedWeight: number,
-) {
-  return competencies.map((competency) => ({
-    name: competency.name,
-    shortName: competency.name.length > 18 ? `${competency.name.slice(0, 18)}…` : competency.name,
-    aggregate: Number(aggregateProfile[competency.id] || 0),
-    selected: Math.round((Number(selectedProfile[competency.id] || 0) * (selectedWeight / 100)) * 10) / 10,
-  }));
-}
-
-function buildCompetencyRadarData(
-  competencies: CompetencyDefinition[],
-  targetProfile: Record<string, number>,
-  factProfile: Record<string, number>,
-) {
-  return competencies.map((competency) => ({
-    competency: competency.name,
-    target: Number(targetProfile[competency.id] || 0),
-    fact: Number(factProfile[competency.id] || 0),
-  }));
-}
-
-function getChannelEntityTitle(entity: any, mode: ChannelTab) {
-  if (!entity) return "";
-  if (mode === "email") return entity.subject || entity.id || "Письмо";
-  if (mode === "messenger") return entity.senderName || entity.id || "Сообщение";
-  return entity.title || entity.id || "Видео";
-}
-
-function getChannelEntityDescription(entity: any, mode: ChannelTab) {
-  if (!entity) return "";
-  if (mode === "email") return entity.preview || entity.body || "";
-  if (mode === "messenger") return entity.message || "";
-  return entity.situation || "";
-}
-
-function getChannelModeLabel(mode: ChannelTab) {
-  if (mode === "email") return "Почта";
-  if (mode === "messenger") return "Мессенджер";
-  return "Видео";
-}
-
-function ChannelInfluencePanel({
-  entity,
-  mode,
-  data,
-}: {
-  entity: any;
-  mode: ChannelTab;
-  data: CompetencyImpactDatum[];
-}) {
-  return (
-    <div className="min-w-0 rounded-xl border border-[#2a3a4e] bg-[#141c2bcc] p-4 2xl:sticky 2xl:top-4 2xl:max-h-[calc(100vh-2rem)] 2xl:overflow-y-auto 2xl:overflow-x-hidden 2xl:pr-3 scrollbar-thin">
-      <div className="text-sm font-semibold text-white">Влияние выбранного сигнала</div>
-      <div className="mt-1 text-xs leading-relaxed text-[#8aa2c4]">
-        Канальные события тоже оценивают компетенции через варианты ответа. Этот блок показывает, какой профиль формирует выбранный сигнал.
-      </div>
-      <div className="flex items-center justify-center gap-1 py-1 text-[10px] text-[#64748B] 2xl:hidden">
-        <ChevronDown className="h-3 w-3" />
-        <span>Прокрутите для подробностей</span>
-      </div>
-      {entity ? (
-        <>
-          <div className="mt-3 rounded-xl border border-[#243244] bg-[#101826]/70 p-3">
-            <div className="text-xs uppercase tracking-[0.18em] text-[#6fa0ff]">
-              {getChannelModeLabel(mode)} • {entity.id || "Новый сигнал"}
-            </div>
-            <div className="mt-1 text-sm font-semibold text-white">{getChannelEntityTitle(entity, mode)}</div>
-            <div className="mt-2 line-clamp-4 text-[11px] leading-relaxed text-[#8aa2c4]">
-              {getChannelEntityDescription(entity, mode) || "Описание сигнала пока не заполнено."}
-            </div>
-          </div>
-          <div className="mt-4">
-            <CompetencyHorizontalImpactChart
-              data={data}
-              series={[{ key: "value", label: "Влияние", color: "#00d4aa" }]}
-            />
-          </div>
-          <div className="mt-4 rounded-xl border border-[#243244] bg-[#101826]/70 p-3 text-[11px] leading-relaxed text-[#c7d3e7]">
-            Значения считаются как среднее влияние всех вариантов ответа по каждой компетенции. Если компетенция не заполнена в вариантах, она не появится в итоговом профиле сигнала.
-          </div>
-        </>
-      ) : (
-        <div className="mt-4 rounded-xl border border-dashed border-[#31455f] bg-[#101826]/60 px-4 py-6 text-center text-sm text-[#8aa2c4]">
-          Выберите сигнал слева, чтобы увидеть его влияние на компетенции.
-        </div>
-      )}
-    </div>
-  );
-}
-
-function estimateExpectationLevel(
-  cases: SimCase[],
-  caseWeights: Record<string, number>,
-  timeInfluenceEnabled: boolean,
-) {
-  if (cases.length === 0) {
-    return 1;
-  }
-
-  const profile = buildWeightedCompetencyProfile(cases, caseWeights);
-  const values = Object.values(profile);
-  const avgCompetency = values.length > 0
-    ? values.reduce((sum, value) => sum + value, 0) / values.length
-    : 0;
-  const avgCaseWeight = cases.reduce((sum, caseItem) => sum + getCaseWeightValue(caseWeights, caseItem.id), 0) / cases.length;
-  const weightedLoad = (avgCompetency / 5) * 6 + (avgCaseWeight / 100) * 3 + (timeInfluenceEnabled ? 1 : 0);
-  return clampNumber(Math.round(weightedLoad), 1, 10);
-}
-
-function getRecommendedDifficulty(level: number) {
-  if (level >= 8) return "hard" as const;
-  if (level >= 5) return "medium" as const;
-  return "easy" as const;
-}
-
-function normalizeSettingsDraft(value: Record<string, any> | null | undefined) {
-  return {
-    ...(value || {}),
-    preSimulationInstructionHtml: value?.preSimulationInstructionHtml || DEFAULT_SIMULATION_BRIEFING_HTML,
-    preSimulationInstructionVideoAssetId: value?.preSimulationInstructionVideoAssetId || null,
-    caseWeights: normalizeCaseWeightsDraft(value),
-    timeInfluenceEnabled: Boolean(value?.timeInfluenceEnabled),
-  };
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-function getSystemSoundChannel(key: SystemSoundSettingKey): NotificationChannelKey {
-  switch (key) {
-    case "callSoundAssetId":
-      return "call";
-    case "emailSoundAssetId":
-      return "email";
-    case "messengerSoundAssetId":
-      return "messenger";
-    case "videoSoundAssetId":
-      return "video";
-    default:
-      return "call";
-  }
-}
-
-function buildCompetencyAliasMap(competencies: CompetencyDefinition[]) {
-  const aliases = new Map<string, string>();
-  competencies.forEach((competency) => {
-    aliases.set(competency.id.trim().toLowerCase(), competency.id);
-    aliases.set(competency.name.trim().toLowerCase(), competency.id);
-  });
-  return aliases;
-}
-
-function buildCompetencyNameMap(competencies: CompetencyDefinition[]) {
-  return new Map(competencies.map((competency) => [competency.id, competency.name]));
-}
-
-function formatCompetencyList(ids: string[] | undefined, competencies: CompetencyDefinition[]) {
-  const names = buildCompetencyNameMap(competencies);
-  return (ids || []).map((id) => names.get(id) || id).join(", ");
-}
-
-function parseCompetencyList(value: string, competencies: CompetencyDefinition[]) {
-  const aliases = buildCompetencyAliasMap(competencies);
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) => aliases.get(item.toLowerCase()) || item)
-    .filter((item, index, array) => array.indexOf(item) === index);
-}
-
-function formatTechnicalStatus(value: string) {
-  switch (value) {
-    case "completed":
-      return "Завершено";
-    case "interrupted":
-      return "Прервано";
-    case "in_progress":
-      return "В процессе";
-    default:
-      return value || "—";
-  }
-}
-
-function formatDifficultyLabel(value: string) {
-  switch (value) {
-    case "easy":
-      return "Легкая";
-    case "hard":
-      return "Сложная";
-    case "medium":
-      return "Средняя";
-    default:
-      return value || "—";
-  }
-}
-
-function formatScoreValue(value: number | string | null | undefined) {
-  const numericValue = Number(value);
-  return Number.isFinite(numericValue) ? numericValue.toFixed(1) : "—";
-}
-
-function formatDateTimeLabel(value: string | null | undefined) {
-  if (!value) {
-    return "—";
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
-
-function formatDurationBetween(startValue: string | null | undefined, endValue: string | null | undefined) {
-  if (!startValue || !endValue) {
-    return "—";
-  }
-
-  const start = new Date(startValue).getTime();
-  const end = new Date(endValue).getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
-    return "—";
-  }
-
-  const totalMinutes = Math.round((end - start) / 60000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours <= 0) {
-    return `${minutes} мин`;
-  }
-
-  return `${hours} ч ${minutes} мин`;
-}
-
-function getScoreColor(value: number) {
-  if (value >= 4.2) return "#00d4aa";
-  if (value >= 3.5) return "#74c0ff";
-  if (value >= 2.5) return "#ffc107";
-  if (value > 0) return "#ff8a3d";
-  return "#3a4a5e";
-}
-
-function getComparisonMetricColor(value: number, minValue: number, maxValue: number) {
-  if (!Number.isFinite(value) || !Number.isFinite(minValue) || !Number.isFinite(maxValue) || maxValue <= minValue) {
-    return "#dbe7f8";
-  }
-
-  const ratio = Math.max(0, Math.min((value - minValue) / (maxValue - minValue), 1));
-  const hue = Math.round(4 + ratio * 146);
-  const lightness = Math.round(62 - ratio * 10);
-  return `hsl(${hue} 86% ${lightness}%)`;
-}
+import { useAdminWorkspace } from "./hooks/useAdminWorkspace";
+import AdminCab from "./cab/AdminCab";
+import { useStoreScene } from "@/features/simulation/desk/store-scene";
+import {
+  MAX_COMPARISON_ITEMS,
+  SETTINGS_FIELD_INFO,
+  EXPECTATION_LABELS,
+  TIME_PROFILE_CONFIG,
+  getSystemSoundChannel,
+  formatTechnicalStatus,
+  formatDifficultyLabel,
+  formatScoreValue,
+  formatDateTimeLabel,
+  getScoreColor,
+  formatComparisonInsightItem,
+  buildComparisonInsights,
+  buildComparisonGroupConclusion,
+  getParticipantInitials,
+  createEmptyChat,
+  nextNumber,
+  nextOrder,
+  COMPARISON_CHARACTERISTICS,
+  buildComparisonMetricRows,
+} from "./admin-model";
+import { ChannelInfluencePanel } from "./components/ChannelInfluencePanel";
 
 function renderComparisonMetricValue(value: ReactNode, color: string) {
   return (
@@ -735,330 +118,6 @@ function renderComparisonMetricValue(value: ReactNode, color: string) {
       {value}
     </span>
   );
-}
-
-function formatCompetencyHighlights(
-  scores: Record<string, number>,
-  competencies: CompetencyDefinition[],
-  mode: "strong" | "growth",
-) {
-  const rows = competencies
-    .map((competency) => ({
-      name: competency.name,
-      value: Number(scores[competency.id] || 0),
-    }))
-    .filter((item) => item.value > 0)
-    .sort((left, right) => mode === "strong" ? right.value - left.value : left.value - right.value)
-    .slice(0, 2);
-
-  return rows.length > 0 ? rows.map((item) => item.name).join(", ") : "—";
-}
-
-function getComparisonOverallScore(row: ComparisonResultRow) {
-  return Number(row.report?.overallAvg ?? row.averageScore ?? 0);
-}
-
-function buildComparisonCompetencyInsights(
-  row: ComparisonResultRow,
-  rows: ComparisonResultRow[],
-  competencies: CompetencyDefinition[],
-) {
-  return competencies
-    .map((competency) => {
-      const values = rows.map((item) => Number(item.competencyAverages[competency.id] || 0)).filter((value) => value > 0);
-      const value = Number(row.competencyAverages[competency.id] || 0);
-      const bestValue = values.length > 0 ? Math.max(...values) : 0;
-      const groupAverage = values.length > 0
-        ? values.reduce((sum, item) => sum + item, 0) / values.length
-        : 0;
-
-      return {
-        id: competency.id,
-        name: competency.name,
-        value,
-        groupAverage,
-        isGroupBest: rows.length > 1 && value > 0 && value === bestValue,
-      };
-    })
-    .filter((item) => item.value > 0);
-}
-
-function formatComparisonInsightItem(item: ComparisonCompetencyInsight) {
-  const groupHint = item.isGroupBest ? " · лучший результат в группе" : "";
-  return `${item.name}: ${formatScoreValue(item.value)}${groupHint}`;
-}
-
-function getComparisonSummary(row: ComparisonResultRow, overallScore: number, strong: ComparisonCompetencyInsight[]) {
-  const strongest = strong[0]?.name;
-
-  if (row.isLoading) {
-    return "Детали результата еще загружаются, итоговый вывод появится после получения данных.";
-  }
-
-  if (overallScore >= 4.2) {
-    return strongest
-      ? `Сильный управленческий профиль, можно опираться на ${strongest.toLowerCase()} в сложных сменах.`
-      : "Сильный управленческий профиль без выраженного провала по ключевым компетенциям.";
-  }
-
-  if (overallScore >= 3.5) {
-    return strongest
-      ? `Рабочий стабильный профиль: сильнее всего проявлена зона «${strongest}», но есть точки для развития.`
-      : "Рабочий стабильный профиль, но требуется уточнить зоны развития по деталям компетенций.";
-  }
-
-  if (overallScore >= 2.7) {
-    return "Профиль неоднородный: участник справляется с частью ситуаций, но нуждается в сопровождении руководителя.";
-  }
-
-  return "Профиль рискованный для самостоятельной управленческой роли: нужен план развития и контроль первых смен.";
-}
-
-function buildComparisonRisks(row: ComparisonResultRow, overallScore: number, weak: ComparisonCompetencyInsight[]) {
-  const risks: string[] = [];
-  const weakest = weak[0];
-  const strongestValue = Number(
-    Object.values(row.competencyAverages || {}).reduce((max, value) => Math.max(max, Number(value || 0)), 0),
-  );
-  const weakestValue = weakest?.value || 0;
-
-  if (row.technicalStatus === "interrupted") {
-    risks.push("Результат прерван: выводы по компетенциям могут быть неполными и требуют проверки причин остановки.");
-  }
-
-  if (overallScore < 3) {
-    risks.push("Низкая общая оценка: в реальной смене возможны ошибки при самостоятельном принятии решений.");
-  } else if (overallScore < 3.6) {
-    risks.push("Средний общий уровень: без регулярной обратной связи качество решений может быть нестабильным.");
-  }
-
-  if (weakest && weakest.value < 3.2) {
-    risks.push(`Слабая зона «${weakest.name}»: возможны сбои в задачах, где эта компетенция критична.`);
-  }
-
-  if (weak.length > 1 && weak[1].value < 3.4) {
-    risks.push(`Вторая зона внимания «${weak[1].name}»: риск усиливается при параллельной нагрузке.`);
-  }
-
-  if (strongestValue - weakestValue >= 1.4 && weakest) {
-    risks.push("Профиль неровный: сильные стороны могут маскировать провалы в отдельных управленческих сценариях.");
-  }
-
-  if (risks.length === 0) {
-    risks.push("Критичных рисков по сравнению не видно, но стоит закрепить сильные практики в реальных сменах.");
-  }
-
-  return risks.slice(0, 4);
-}
-
-function buildComparisonQuestions(risks: string[], weak: ComparisonCompetencyInsight[], strong: ComparisonCompetencyInsight[]) {
-  const questions: string[] = [];
-  const weakest = weak[0];
-  const strongest = strong[0];
-
-  if (weakest) {
-    questions.push(`В каких рабочих ситуациях руководитель уже видел риск по зоне «${weakest.name}» и как он проявлялся?`);
-  }
-
-  if (risks.some((risk) => risk.includes("самостоятельн"))) {
-    questions.push("Какие решения участнику пока нельзя оставлять без контроля и какой уровень допуска безопасен?");
-  }
-
-  if (risks.some((risk) => risk.includes("неровн"))) {
-    questions.push("Какие задачи лучше давать участнику только в паре с наставником, чтобы сильные стороны не скрывали слабые зоны?");
-  }
-
-  if (strongest) {
-    questions.push(`Где можно использовать сильную сторону «${strongest.name}» уже сейчас, чтобы она дала пользу команде?`);
-  }
-
-  questions.push("Какой один измеримый результат руководитель ожидает увидеть через 2-4 недели после обратной связи?");
-
-  return questions.filter((item, index, array) => array.indexOf(item) === index).slice(0, 4);
-}
-
-function buildComparisonInsights(rows: ComparisonResultRow[], competencies: CompetencyDefinition[]): ComparisonParticipantInsight[] {
-  return rows.map((row) => {
-    const points = buildComparisonCompetencyInsights(row, rows, competencies);
-    const strongCompetencies = [...points].sort((left, right) => right.value - left.value).slice(0, 3);
-    const weakCompetencies = [...points].sort((left, right) => left.value - right.value).slice(0, 3);
-    const leaderNotes = strongCompetencies
-      .filter((item) => item.isGroupBest)
-      .slice(0, 2)
-      .map((item) => `Лидирует по «${item.name}» среди выбранных сотрудников.`);
-    const overallScore = getComparisonOverallScore(row);
-    const risks = buildComparisonRisks(row, overallScore, weakCompetencies);
-
-    return {
-      rowId: row.id,
-      participantName: row.participantName,
-      overallScore,
-      summary: getComparisonSummary(row, overallScore, strongCompetencies),
-      strongCompetencies,
-      weakCompetencies,
-      leaderNotes,
-      risks,
-      questions: buildComparisonQuestions(risks, weakCompetencies, strongCompetencies),
-    };
-  });
-}
-
-function formatParticipantNameForSentence(value: string) {
-  return value.trim().replace(/[.!?]+$/, "");
-}
-
-function buildComparisonGroupConclusion(insights: ComparisonParticipantInsight[]) {
-  if (insights.length === 0) {
-    return "";
-  }
-
-  if (insights.length === 1) {
-    const insight = insights[0];
-    return `${formatParticipantNameForSentence(insight.participantName)}: фокус обсуждения — закрепить сильные стороны и разобрать риски с руководителем.`;
-  }
-
-  const sorted = [...insights].sort((left, right) => right.overallScore - left.overallScore);
-  const leader = sorted[0];
-  const riskOwner = sorted[sorted.length - 1];
-
-  return `Лучший общий профиль сейчас у ${formatParticipantNameForSentence(leader.participantName)}. Больше всего управленческого внимания требует ${formatParticipantNameForSentence(riskOwner.participantName)}: вопросы руководителю ниже помогут перевести риски в план развития.`;
-}
-
-function getParticipantInitials(value: string) {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) {
-    return "У";
-  }
-
-  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
-}
-
-function buildSuggestionOptions(values: Array<string | null | undefined>) {
-  return values
-    .map((value) => String(value || "").trim())
-    .filter(Boolean)
-    .filter((value, index, array) => array.indexOf(value) === index)
-    .sort((left, right) => left.localeCompare(right, "ru"));
-}
-
-function createEmptyCase(order: number): SimCase {
-  return {
-    id: `CASE-${String(order).padStart(2, "0")}`,
-    title: "",
-    description: "",
-    primaryCompetencies: [],
-    secondaryCompetencies: [],
-    trigger: { type: "message", source: "", text: "" },
-    zones_affected: [],
-    cycles: [{
-      id: `CASE-${String(order).padStart(2, "0")}__cycle_1`,
-      cycle: 1,
-      title: "Цикл 1",
-      description: "",
-      source: "",
-      situation: "",
-      signal: { type: "message", content: "" },
-      zonesAffected: [],
-      timing: { decisionDeadlineSeconds: 180, reminderIntervalSeconds: 180 },
-      status: "draft",
-      isFinal: false,
-      priority: "normal",
-      criticality: "normal",
-      options: [],
-      imageAssetId: null,
-      imageUrl: null,
-      audioAssetId: null,
-      audioUrl: null,
-    }],
-    imageAssetId: null,
-    imageUrl: null,
-    audioAssetId: null,
-    audioUrl: null,
-    timing: { minIntervalSeconds: null, maxIntervalSeconds: null, decisionDeadlineSeconds: 180, reminderIntervalSeconds: 180 },
-    sortOrder: order,
-    isActive: true,
-  };
-}
-
-function createEmptyEmail(order: number): EmailCase {
-  return {
-    id: `EMAIL-${String(order).padStart(2, "0")}`,
-    subject: "",
-    from: "",
-    department: "",
-    departmentColor: "#4a9eff",
-    preview: "",
-    body: "",
-    arrivalMinute: order * 10,
-    options: [],
-    primaryCompetency: "",
-    imageAssetId: null,
-    imageUrl: null,
-    audioAssetId: null,
-    audioUrl: null,
-    timing: { arrivalMinute: order * 10, decisionDeadlineSeconds: 300, reminderIntervalSeconds: 180 },
-    sortOrder: order,
-    isActive: true,
-  };
-}
-
-function createEmptyMessenger(order: number): MessengerCase {
-  return {
-    id: `MSG-${String(order).padStart(2, "0")}`,
-    chatId: "",
-    isGroup: false,
-    senderName: "",
-    senderRole: "",
-    senderAvatar: "",
-    message: "",
-    arrivalMinute: order * 10,
-    options: [],
-    primaryCompetency: "",
-    imageAssetId: null,
-    imageUrl: null,
-    audioAssetId: null,
-    audioUrl: null,
-    timing: { arrivalMinute: order * 10, decisionDeadlineSeconds: 180, reminderIntervalSeconds: 5 },
-    sortOrder: order,
-    isActive: true,
-  };
-}
-
-function createEmptyVideo(order: number): VideoCase {
-  return {
-    id: `VIDEO-${String(order).padStart(2, "0")}`,
-    title: "",
-    sender: "",
-    role: "",
-    senderAvatar: "",
-    duration: "1:00",
-    situation: "",
-    arrivalMinute: order * 10,
-    options: [],
-    primaryCompetency: "",
-    imageAssetId: null,
-    imageUrl: null,
-    videoAssetId: null,
-    videoUrl: null,
-    audioAssetId: null,
-    audioUrl: null,
-    timing: { arrivalMinute: order * 10, decisionDeadlineSeconds: 240, reminderIntervalSeconds: 180 },
-    sortOrder: order,
-    isActive: true,
-  };
-}
-
-function createEmptyChat(order: number): ChatInfo {
-  return {
-    id: `CHAT-${String(order).padStart(2, "0")}`,
-    name: "",
-    isGroup: false,
-    avatar: "?",
-    role: "",
-    icon: "",
-    members: [],
-    sortOrder: order,
-  };
 }
 
 export default function AdminPage() {
@@ -1075,1063 +134,147 @@ export default function AdminPage() {
     onScroll();
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-  const [tab, setTab] = useState<TabKey>("dashboard");
-  const [channelTab, setChannelTab] = useState<ChannelTab>("email");
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
-  const [selectedEmailId, setSelectedEmailId] = useState<string | null>(null);
-  const [selectedMessengerId, setSelectedMessengerId] = useState<string | null>(null);
-  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
-  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
-  const [selectedResultId, setSelectedResultId] = useState<number | null>(null);
-  const [selectedCaseCycleIndex, setSelectedCaseCycleIndex] = useState(0);
-  const [caseEditorOpen, setCaseEditorOpen] = useState(false);
-  // id кейса-исправления, для которого открыт разбор правок.
-  const [correctionsCaseId, setCorrectionsCaseId] = useState<string | null>(null);
-  // Вид мастера живёт здесь, а не внутри него: правая панель должна уметь открыть
-  // этап, на котором чинится замечание.
-  const [masterView, setMasterView] = useState<MasterView>(() => initialMasterView(false));
-  // Правая панель раньше шла одной длинной лентой. Разделы переключаются, а не громоздятся.
-  const [caseImpactTab, setCaseImpactTab] = useState<"impact" | "routes" | "issues">("impact");
-  const [flowPreviewOpen, setFlowPreviewOpen] = useState(false);
-  const [showAdminWiki, setShowAdminWiki] = useState(false);
-  const [signalWizardOpen, setSignalWizardOpen] = useState(false);
-  const [adminWikiOpen, setAdminWikiOpen] = useState(false);
-  const [releaseHistoryOpen, setReleaseHistoryOpen] = useState(false);
-  const [auditHistoryOpen, setAuditHistoryOpen] = useState(false);
-  const [signalWizardStep, setSignalWizardStep] = useState(0);
-  const [signalWizardMode, setSignalWizardMode] = useState<ChannelTab>("email");
-  const [caseDraft, setCaseDraft] = useState<SimCase | null>(null);
-  const [emailDraft, setEmailDraft] = useState<EmailCase | null>(null);
-  const [messengerDraft, setMessengerDraft] = useState<MessengerCase | null>(null);
-  const [videoDraft, setVideoDraft] = useState<VideoCase | null>(null);
-  const [chatDraft, setChatDraft] = useState<ChatInfo | null>(null);
-  const [settingsDraft, setSettingsDraft] = useState<Record<string, any>>(() => normalizeSettingsDraft({}));
-  const [resultStatusFilter, setResultStatusFilter] = useState("");
-  const [resultParticipantFilter, setResultParticipantFilter] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  // Замечания автопроверки — это успешное сохранение с предупреждением, а не ошибка.
-  // Отдельное состояние, чтобы не показывать их красной плашкой отказа.
-  const [notice, setNotice] = useState("");
-  const [excelLoading, setExcelLoading] = useState(false);
-  const [pdfLoading, setPdfLoading] = useState(false);
-  const [deleteResultLoading, setDeleteResultLoading] = useState(false);
-  const [activePreviewKey, setActivePreviewKey] = useState<string | null>(null);
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const [signalWizardDraft, setSignalWizardDraft] = useState<EmailCase | MessengerCase | VideoCase>(() => createEmptyEmail(1));
-  const [scheduleDraft, setScheduleDraft] = useState<ScheduleRow[]>([]);
-  const [comparisonSelection, setComparisonSelection] = useState<number[]>([]);
-  const [mailDialog, setMailDialog] = useState<{ rowId: number; mode: "contact" | "results" | "training" } | null>(null);
-  // диагностика SMTP из вкладки «Настройки»: конфиг + живое соединение, без отправки письма
-  const [mailDiag, setMailDiag] = useState<{ loading: boolean; result: { configured: boolean; ok: boolean; error?: string } | null }>({ loading: false, result: null });
-
+  const newView = useStoreScene();
+  // После нового вида правки берегутся и тогда, когда окно сузили: прежний вид их не затирает обновлением.
+  const sawNewView = useRef(false);
+  if (newView) sawNewView.current = true;
+  const admin = useAdminWorkspace({ keepUnsaved: sawNewView.current });
   const {
-    queryClient,
+    tab,
+    setTab,
+    channelTab,
+    setChannelTab,
+    selectedCaseId,
+    setSelectedCaseId,
+    selectedEmailId,
+    setSelectedEmailId,
+    selectedMessengerId,
+    setSelectedMessengerId,
+    selectedVideoId,
+    setSelectedVideoId,
+    selectedChatId,
+    setSelectedChatId,
+    selectedResultId,
+    setSelectedResultId,
+    selectedCaseCycleIndex,
+    setSelectedCaseCycleIndex,
+    caseEditorOpen,
+    setCaseEditorOpen,
+    correctionsCaseId,
+    setCorrectionsCaseId,
+    masterView,
+    setMasterView,
+    caseImpactTab,
+    setCaseImpactTab,
+    flowPreviewOpen,
+    setFlowPreviewOpen,
+    showAdminWiki,
+    setShowAdminWiki,
+    signalWizardOpen,
+    setSignalWizardOpen,
+    adminWikiOpen,
+    setAdminWikiOpen,
+    releaseHistoryOpen,
+    setReleaseHistoryOpen,
+    auditHistoryOpen,
+    setAuditHistoryOpen,
+    signalWizardStep,
+    setSignalWizardStep,
+    signalWizardMode,
+    caseDraft,
+    setCaseDraft,
+    emailDraft,
+    setEmailDraft,
+    messengerDraft,
+    setMessengerDraft,
+    videoDraft,
+    setVideoDraft,
+    chatDraft,
+    setChatDraft,
+    settingsDraft,
+    setSettingsDraft,
+    resultStatusFilter,
+    setResultStatusFilter,
+    resultParticipantFilter,
+    setResultParticipantFilter,
+    uploading,
+    saving,
+    error,
+    notice,
+    excelLoading,
+    pdfLoading,
+    deleteResultLoading,
+    activePreviewKey,
+    signalWizardDraft,
+    setSignalWizardDraft,
+    scheduleDraft,
+    setScheduleDraft,
+    comparisonSelection,
+    setComparisonSelection,
+    mailDialog,
+    setMailDialog,
+    mailDiag,
+    runMailDiagnostics,
     staffQuery,
     contentQuery,
     resultsQuery,
     resultDetailQuery,
-    comparisonDetailQueries,
-    invalidateRuntimeContent,
-  } = useAdminContent({
-    resultStatusFilter,
-    resultParticipantFilter,
-    selectedResultId,
-    comparisonSelection,
-    comparisonEnabled: tab === "comparison",
-  });
-  useAdminPermissions(staffQuery.data, staffQuery.isLoading);
+    assets,
+    imageAssets,
+    audioAssets,
+    videoAssets,
+    chats,
+    competencies,
+    caseSourceOptions,
+    emailSenderOptions,
+    emailDepartmentOptions,
+    messengerSenderOptions,
+    messengerRoleOptions,
+    videoSenderOptions,
+    videoRoleOptions,
+    radarChartData,
+    expectationLevel,
+    recommendedDifficulty,
+    selectedResultSummary,
+    completedResults,
+    overviewMetrics,
+    overviewReadinessItems,
+    comparisonRows,
+    selectedResultReport,
+    caseDraftWeight,
+    caseDraftBarData,
+    caseSetupIssues,
+    caseRouteRows,
+    caseCompletionPercent,
+    channelDraftBarData,
+    wikiNotes,
+    saveWikiNote,
+    deleteWikiNote,
+    handleUploadAsset,
+    saveCurrent,
+    publishCurrentCase,
+    focusCaseLogicPreview,
+    togglePreviewAudio,
+    updateCaseWeight,
+    updateScheduleRow,
+    moveScheduleRow,
+    saveSchedule,
+    startCaseCreation,
+    openSignalWizard,
+    confirmSignalWizard,
+    exportResultsExcel,
+    exportSelectedResultPdf,
+    deleteSelectedResult,
+    handleDeleteCurrent,
+    addOption,
+    reorderCase,
+    saveChatDraft,
+    deleteChatDraft,
+    contentLoaded,
+  } = admin;
 
-  useEffect(() => {
-    // "" — сигнал "автор создаёт новый кейс" из startCaseCreation: осознанно нет выбора
-    // среди сохранённых. null — стартовое "ничего ещё не выбирали", тут можно подставить первый.
-    if (contentQuery.data?.cases && selectedCaseId === null && contentQuery.data.cases[0]) {
-      setSelectedCaseId(contentQuery.data.cases[0].id);
-    }
-    if (contentQuery.data?.emailCases && !selectedEmailId && contentQuery.data.emailCases[0]) {
-      setSelectedEmailId(contentQuery.data.emailCases[0].id);
-    }
-    if (contentQuery.data?.messengerCases && !selectedMessengerId && contentQuery.data.messengerCases[0]) {
-      setSelectedMessengerId(contentQuery.data.messengerCases[0].id);
-    }
-    if (contentQuery.data?.messengerChats && !selectedChatId && contentQuery.data.messengerChats[0]) {
-      setSelectedChatId(contentQuery.data.messengerChats[0].id);
-    }
-    if (contentQuery.data?.videoCases && !selectedVideoId && contentQuery.data.videoCases[0]) {
-      setSelectedVideoId(contentQuery.data.videoCases[0].id);
-    }
-    if (contentQuery.data?.settings) {
-      setSettingsDraft(normalizeSettingsDraft(contentQuery.data.settings));
-    }
-    if (contentQuery.data) {
-      setScheduleDraft(buildScheduleRows(contentQuery.data));
-    }
-    if (resultsQuery.data && !selectedResultId && resultsQuery.data[0]) {
-      setSelectedResultId(resultsQuery.data[0].id);
-    }
-  }, [contentQuery.data, resultsQuery.data, selectedCaseId, selectedChatId, selectedEmailId, selectedMessengerId, selectedResultId, selectedVideoId]);
-
-  useEffect(() => {
-    // Пустая строка — черновик уже выставлен явно в startCaseCreation, синхронизация
-    // со списком сохранённых кейсов должна его не трогать, а не сбрасывать в null.
-    if (selectedCaseId === "") {
-      return;
-    }
-    const found = contentQuery.data?.cases?.find((item: SimCase) => item.id === selectedCaseId);
-    setCaseDraft(found ? deepClone(found) : null);
-    setSelectedCaseCycleIndex(0);
-  }, [selectedCaseId, contentQuery.data?.cases]);
-
-  useEffect(() => {
-    const found = contentQuery.data?.emailCases?.find((item: EmailCase) => item.id === selectedEmailId);
-    setEmailDraft(found ? deepClone(found) : null);
-  }, [selectedEmailId, contentQuery.data?.emailCases]);
-
-  useEffect(() => {
-    const found = contentQuery.data?.messengerCases?.find((item: MessengerCase) => item.id === selectedMessengerId);
-    setMessengerDraft(found ? deepClone(found) : null);
-  }, [selectedMessengerId, contentQuery.data?.messengerCases]);
-
-  useEffect(() => {
-    const found = contentQuery.data?.messengerChats?.find((item: ChatInfo) => item.id === selectedChatId);
-    setChatDraft(found ? deepClone(found) : null);
-  }, [selectedChatId, contentQuery.data?.messengerChats]);
-
-  useEffect(() => {
-    const found = contentQuery.data?.videoCases?.find((item: VideoCase) => item.id === selectedVideoId);
-    setVideoDraft(found ? deepClone(found) : null);
-  }, [selectedVideoId, contentQuery.data?.videoCases]);
-
-  useEffect(() => {
-    if (!resultsQuery.data || resultsQuery.data.length === 0) {
-      setSelectedResultId(null);
-      return;
-    }
-
-    if (!resultsQuery.data.some((item: any) => item.id === selectedResultId)) {
-      setSelectedResultId(resultsQuery.data[0].id);
-    }
-  }, [resultsQuery.data, selectedResultId]);
-
-  useEffect(() => {
-    if (signalWizardOpen) {
-      writeDraftToStorage(DRAFT_STORAGE_KEYS.signalWizard, {
-        mode: signalWizardMode,
-        draft: signalWizardDraft,
-      });
-    }
-  }, [signalWizardDraft, signalWizardMode, signalWizardOpen]);
-
-  const assets = contentQuery.data?.assets || [];
-  const imageAssets = assets.filter((asset: any) => asset.kind === "image");
-  const audioAssets = assets.filter((asset: any) => asset.kind === "audio");
-  const videoAssets = assets.filter((asset: any) => asset.kind === "video");
-  const chats = contentQuery.data?.messengerChats || [];
-  const competencies = contentQuery.data?.competencies || [];
-  const caseSourceOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.cases || []) as SimCase[]).map((item) => item.trigger?.source)),
-    [contentQuery.data?.cases],
-  );
-  const emailSenderOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.emailCases || []) as EmailCase[]).map((item) => item.from)),
-    [contentQuery.data?.emailCases],
-  );
-  const emailDepartmentOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.emailCases || []) as EmailCase[]).map((item) => item.department)),
-    [contentQuery.data?.emailCases],
-  );
-  const messengerSenderOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.messengerCases || []) as MessengerCase[]).map((item) => item.senderName)),
-    [contentQuery.data?.messengerCases],
-  );
-  const messengerRoleOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.messengerCases || []) as MessengerCase[]).map((item) => item.senderRole)),
-    [contentQuery.data?.messengerCases],
-  );
-  const videoSenderOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.videoCases || []) as VideoCase[]).map((item) => item.sender)),
-    [contentQuery.data?.videoCases],
-  );
-  const videoRoleOptions = useMemo(
-    () => buildSuggestionOptions(((contentQuery.data?.videoCases || []) as VideoCase[]).map((item) => item.role)),
-    [contentQuery.data?.videoCases],
-  );
-  const activeCases = useMemo(
-    () => ((contentQuery.data?.cases || []) as SimCase[]).filter((item) => item.isActive !== false),
-    [contentQuery.data?.cases],
-  );
-  const caseWeightsDraft = useMemo(
-    () => normalizeCaseWeightsDraft(settingsDraft),
-    [settingsDraft],
-  );
-  const aggregateCompetencyProfile = useMemo(
-    () => buildWeightedCompetencyProfile(activeCases, {}),
-    [activeCases],
-  );
-  const factCompetencyProfile = useMemo(
-    () => (resultDetailQuery.data?.result?.competencyAverages || {}) as Record<string, number>,
-    [resultDetailQuery.data],
-  );
-  const radarChartData = useMemo(
-    () => buildCompetencyRadarData(competencies, aggregateCompetencyProfile, factCompetencyProfile),
-    [competencies, aggregateCompetencyProfile, factCompetencyProfile],
-  );
-  const expectationLevel = useMemo(
-    () => estimateExpectationLevel(activeCases, caseWeightsDraft, Boolean(settingsDraft.timeInfluenceEnabled)),
-    [activeCases, caseWeightsDraft, settingsDraft.timeInfluenceEnabled],
-  );
-  const recommendedDifficulty = useMemo(
-    () => getRecommendedDifficulty(expectationLevel),
-    [expectationLevel],
-  );
-  const selectedResultSummary = resultDetailQuery.data?.session || null;
-  const completedResults = useMemo(
-    () => ((resultsQuery.data || []) as any[]).filter((item) => item.technicalStatus === "completed" || item.technicalStatus === "interrupted"),
-    [resultsQuery.data],
-  );
-  const completedResultIds = useMemo(
-    () => new Set(completedResults.map((item) => Number(item.id))),
-    [completedResults],
-  );
-
-  // ─── Обзор кабинета (раздел "dashboard") ─────────────────────
-  const overviewMetrics = useMemo(() => {
-    const data = contentQuery.data;
-    const list = (data?.cases || []) as any[];
-    const total = list.length;
-    const withCycles = list.filter((item) => (item.cycles?.length || 0) > 0).length;
-    const noCycles = total - withCycles;
-    const completed = completedResults.length;
-    const scores = completedResults
-      .map((item) => Number(item.report?.overallAvg ?? item.averageScore ?? 0))
-      .filter((value) => value > 0);
-    const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
-    const readiness = total > 0 ? Math.round((withCycles / total) * 100) : 0;
-    const channelSignals = ((data?.emailCases || []) as any[]).length
-      + ((data?.messengerCases || []) as any[]).length
-      + ((data?.videoCases || []) as any[]).length;
-    const mediaCount = ((data?.assets || []) as any[]).length;
-    return { total, withCycles, noCycles, completed, avg, readiness, channelSignals, mediaCount };
-  }, [contentQuery.data, completedResults]);
-
-  const overviewReadinessItems = useMemo(() => {
-    const items: { tone: "ok" | "warn" | "err"; title: string; note: string; tab?: TabKey }[] = [];
-    if (overviewMetrics.total === 0) {
-      items.push({ tone: "err", title: "Нет ни одного кейса", note: "Создайте первый кейс, чтобы запустить симуляцию", tab: "cases" });
-    } else if (overviewMetrics.noCycles > 0) {
-      items.push({ tone: "warn", title: `Кейсы без циклов: ${overviewMetrics.noCycles}`, note: "Без циклов кейс нельзя пройти — добавьте события", tab: "cases" });
-    } else {
-      items.push({ tone: "ok", title: "У всех кейсов есть циклы", note: `${overviewMetrics.withCycles} из ${overviewMetrics.total}` });
-    }
-    items.push(
-      overviewMetrics.completed > 0
-        ? { tone: "ok", title: `Завершённых прохождений: ${overviewMetrics.completed}`, note: "Есть данные для проверки оценки", tab: "results" }
-        : { tone: "warn", title: "Нет завершённых прохождений", note: "Проведите тестовый прогон, чтобы проверить настройку", tab: "results" },
-    );
-    items.push(
-      competencies.length > 0
-        ? { tone: "ok", title: `Компетенций в профиле: ${competencies.length}`, note: "Профиль НАДО рассчитывается по этим компетенциям" }
-        : { tone: "err", title: "Профиль компетенций пуст", note: "Заполните компетенции в настройках", tab: "settings" },
-    );
-    items.push(
-      overviewMetrics.channelSignals > 0
-        ? { tone: "ok", title: `Сигналов по каналам: ${overviewMetrics.channelSignals}`, note: "Почта, мессенджер и видео настроены", tab: "channels" }
-        : { tone: "warn", title: "Каналы пока пустые", note: "Добавьте сигналы почты/чата/видео для нагрузки", tab: "channels" },
-    );
-    items.push(
-      overviewMetrics.mediaCount > 0
-        ? { tone: "ok", title: `Медиа загружено: ${overviewMetrics.mediaCount}`, note: "Аудио и видео доступны для кейсов", tab: "cases" }
-        : { tone: "warn", title: "Медиа не загружено", note: "Добавьте аудио/видео, иначе сработают fallback-заглушки", tab: "cases" },
-    );
-    items.push({ tone: "ok", title: `Готовность к запуску: ${overviewMetrics.readiness}%`, note: "Доля кейсов с заполненными циклами" });
-    return items;
-  }, [overviewMetrics, competencies.length]);
-  useEffect(() => {
-    if (tab !== "comparison") {
-      return;
-    }
-
-    setComparisonSelection((current) => {
-      const cleaned = current.filter((id) => completedResultIds.has(id)).slice(0, MAX_COMPARISON_ITEMS);
-      if (cleaned.length > 0 || completedResults.length === 0) {
-        return cleaned;
-      }
-
-      return completedResults.slice(0, Math.min(3, MAX_COMPARISON_ITEMS)).map((item) => Number(item.id));
-    });
-  }, [completedResultIds, completedResults, tab]);
-  const comparisonRows: ComparisonResultRow[] = comparisonSelection
-    .map((id, index) => {
-      const listItem = completedResults.find((item) => Number(item.id) === id);
-      const detailQuery = comparisonDetailQueries[index];
-      const detail = detailQuery?.data || null;
-      const report = detail ? buildReportFromSessionDetails(detail, settingsDraft as SimulationRuntimeSettings) : null;
-      const session = detail?.session || {};
-      const competencyAverages = (
-        report?.compScoresMap ||
-        detail?.result?.competencyAverages ||
-        listItem?.competencyAverages ||
-        {}
-      ) as Record<string, number>;
-
-      if (!listItem && !detail) {
-        return null;
-      }
-
-      return {
-        id,
-        participantName: report?.participantName || session.participantName || listItem?.participantName || `Участник #${id}`,
-        evaluatorName: report?.assessorName || session.evaluatorName || listItem?.evaluatorName || "",
-        difficulty: report?.difficulty || session.difficulty || listItem?.difficulty || "medium",
-        technicalStatus: report?.technicalStatus || session.technicalStatus || listItem?.technicalStatus || "completed",
-        startedAt: report?.startedAt || session.startedAt || listItem?.startedAt || "",
-        completedAt: report?.completedAt || session.completedAt || listItem?.completedAt || null,
-        totalScore: Number(report?.totalScore ?? detail?.result?.totalScore ?? listItem?.totalScore ?? 0),
-        averageScore: Number(report?.avgScore ?? detail?.result?.averageScore ?? listItem?.averageScore ?? 0),
-        answersCount: Number(report?.totalDecisions ?? detail?.answers?.length ?? 0),
-        competencyAverages,
-        participantEmail: String(session.participantEmail || listItem?.participantEmail || ""),
-        report,
-        detail,
-        isLoading: Boolean(detailQuery?.isLoading),
-        isError: Boolean(detailQuery?.isError),
-      };
-    })
-    .filter((item): item is ComparisonResultRow => Boolean(item))
-    .slice(0, MAX_COMPARISON_ITEMS);
-  const selectedResultReport = useMemo(
-    () => (resultDetailQuery.data ? buildReportFromSessionDetails(resultDetailQuery.data, settingsDraft as SimulationRuntimeSettings) : null),
-    [resultDetailQuery.data, settingsDraft],
-  );
-  const caseDraftProfile = useMemo(
-    () => buildEntityCompetencyProfile(caseDraft),
-    [caseDraft],
-  );
-  const caseDraftWeight = caseDraft ? getCaseWeightValue(caseWeightsDraft, caseDraft.id) : 100;
-  const caseDraftBarData = useMemo(
-    () => buildCompetencyBarData(competencies, caseDraftProfile, caseDraftProfile, caseDraftWeight),
-    [caseDraftProfile, caseDraftWeight, competencies],
-  );
-  const caseSetupIssues = useMemo(
-    () => buildCaseSetupIssues(caseDraft),
-    [caseDraft],
-  );
-  const caseRouteRows = useMemo(
-    () => buildCaseRouteRows(caseDraft),
-    [caseDraft],
-  );
-  const caseCompletionPercent = caseDraft
-    ? Math.max(10, Math.min(100, 100 - caseSetupIssues.length * 8))
-    : 0;
-  const selectedChannelDraft = channelTab === "email"
-    ? emailDraft
-    : channelTab === "messenger"
-      ? messengerDraft
-      : videoDraft;
-  const channelDraftProfile = useMemo(
-    () => buildEntityCompetencyProfile(selectedChannelDraft),
-    [selectedChannelDraft],
-  );
-  const channelDraftBarData = useMemo(
-    () => buildCompetencyBarData(competencies, channelDraftProfile, channelDraftProfile, 100).map((item) => ({
-      ...item,
-      value: item.aggregate,
-    })),
-    [channelDraftProfile, competencies],
-  );
-
-  useEffect(() => {
-    setComparisonSelection((current) => current.filter((id) => completedResultIds.has(id)).slice(0, MAX_COMPARISON_ITEMS));
-  }, [completedResultIds]);
-
-  useEffect(() => {
-    return () => {
-      if (previewAudioRef.current) {
-        previewAudioRef.current.pause();
-        previewAudioRef.current = null;
-      }
-    };
-  }, []);
-
-  // Материалы справочника, добавленные людьми. Живут отдельно от контента
-  // симуляции: их читают обе роли, а меняет только администратор.
-  const [wikiNotes, setWikiNotes] = useState<WikiNote[]>([]);
-
-  const loadWikiNotes = useCallback(async () => {
-    try {
-      const response = await apiRequest("GET", "/api/staff/wiki-notes");
-      const payload = await response.json();
-      setWikiNotes(payload.notes || []);
-    } catch {
-      // Справочник читается и без материалов — молча оставляем список пустым.
-    }
-  }, []);
-
-  useEffect(() => {
-    if (showAdminWiki) void loadWikiNotes();
-  }, [showAdminWiki, loadWikiNotes]);
-
-  const saveWikiNote = async (note: Omit<WikiNote, "id" | "imageUrl">) => {
-    const response = await apiRequest("POST", "/api/admin/wiki-notes", note);
-    const payload = await response.json();
-    setWikiNotes(payload.notes || []);
-  };
-
-  const deleteWikiNote = async (id: string) => {
-    const response = await apiRequest("DELETE", `/api/admin/wiki-notes/${id}`);
-    const payload = await response.json();
-    setWikiNotes(payload.notes || []);
-  };
-
-  const handleUploadAsset = async (file: File) => {
-    setUploading(true);
-    setError("");
-    setNotice("");
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      const response = await apiRequest("POST", "/api/admin/assets", {
-        name: file.name,
-        mimeType: file.type,
-        originalFilename: file.name,
-        data: dataUrl,
-      });
-      const asset = await response.json();
-      await invalidateRuntimeContent();
-      return asset.id as string;
-    } catch (err: any) {
-      setError(err.message || "Не удалось загрузить медиафайл");
-      return null;
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const saveCurrent = async () => {
-    setSaving(true);
-    setError("");
-    setNotice("");
-    try {
-      if (tab === "cases" && caseDraft) {
-        const response = await apiRequest("POST", "/api/admin/cases", caseDraft);
-        const payload = await response.json();
-        setSelectedCaseId(payload.id);
-        const issueCount = Array.isArray(payload.validationIssues) ? payload.validationIssues.length : 0;
-        if (issueCount > 0) {
-          setNotice(`Кейс сохранён как черновик. Автопроверка нашла замечаний: ${issueCount}. Откройте карточку кейса или этап «Оформление и запуск», чтобы посмотреть список.`);
-        }
-      }
-      if (tab === "channels" && channelTab === "email" && emailDraft) {
-        const response = await apiRequest("POST", "/api/admin/email-cases", emailDraft);
-        const payload = await response.json();
-        setSelectedEmailId(payload.id);
-      }
-      if (tab === "channels" && channelTab === "messenger" && messengerDraft) {
-        const response = await apiRequest("POST", "/api/admin/messenger-cases", messengerDraft);
-        const payload = await response.json();
-        setSelectedMessengerId(payload.id);
-      }
-      if (tab === "channels" && channelTab === "video" && videoDraft) {
-        const response = await apiRequest("POST", "/api/admin/video-cases", videoDraft);
-        const payload = await response.json();
-        setSelectedVideoId(payload.id);
-      }
-      if (tab === "settings") {
-        await apiRequest("PUT", "/api/admin/settings", settingsDraft);
-      }
-      if (tab === "schedule") {
-        await saveSchedule();
-        return;
-      }
-      await invalidateRuntimeContent();
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/results"] });
-    } catch (err: any) {
-      setError(err.message || "Не удалось сохранить");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const publishCurrentCase = async () => {
-    if (!caseDraft) {
-      return;
-    }
-
-    setSaving(true);
-    setError("");
-    setNotice("");
-    try {
-      const publishedDraft = { ...caseDraft, isActive: true };
-      const response = await apiRequest("POST", "/api/admin/cases", publishedDraft);
-      const payload = await response.json();
-      setCaseDraft(publishedDraft);
-      setSelectedCaseId(payload.id);
-      await invalidateRuntimeContent();
-      // Публикация меняет isActive, но не qaStatus, поэтому серверный гейт её не блокирует —
-      // иначе уже опубликованные кейсы с замечаниями стало бы невозможно переопубликовать.
-      // Но администратор должен видеть, что выпускает участникам кейс с известными дефектами.
-      const issueCount = Array.isArray(payload.validationIssues) ? payload.validationIssues.length : 0;
-      if (issueCount > 0) {
-        setNotice(`Кейс опубликован, но автопроверка нашла замечаний: ${issueCount}. Участники увидят его в текущем виде — проверьте карточку кейса или этап «Оформление и запуск».`);
-      }
-    } catch (err: any) {
-      setError(err.message || "Не удалось опубликовать кейс");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const focusCaseLogicPreview = () => {
-    // Раньше просто скроллило к блоку. Теперь разделы переключаются, поэтому сначала
-    // открываем нужный: замечания, если они есть, иначе переходы.
-    setCaseImpactTab(caseSetupIssues.length > 0 ? "issues" : "routes");
-    document.getElementById("admin-case-logic-preview")?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
-
-  const stopPreviewAudio = () => {
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-      previewAudioRef.current.currentTime = 0;
-      previewAudioRef.current = null;
-    }
-    setActivePreviewKey(null);
-  };
-
-  const togglePreviewAudio = (previewKey: string, url: string | null) => {
-    if (!url) {
-      setError("Для этого кейса не найден связанный аудиофайл.");
-      return;
-    }
-
-    setError("");
-
-    setNotice("");
-
-    if (activePreviewKey === previewKey) {
-      stopPreviewAudio();
-      return;
-    }
-
-    if (previewAudioRef.current) {
-      previewAudioRef.current.pause();
-      previewAudioRef.current.currentTime = 0;
-      previewAudioRef.current = null;
-    }
-
-    const audio = new Audio(url);
-    previewAudioRef.current = audio;
-    setActivePreviewKey(previewKey);
-    audio.addEventListener("ended", () => {
-      setActivePreviewKey((current) => (current === previewKey ? null : current));
-      previewAudioRef.current = null;
-    });
-    audio.addEventListener("error", () => {
-      setError("Не удалось воспроизвести аудиофайл.");
-      setActivePreviewKey((current) => (current === previewKey ? null : current));
-      previewAudioRef.current = null;
-    });
-    audio.play().catch(() => {
-      setError("Не удалось воспроизвести аудиофайл.");
-      setActivePreviewKey(null);
-      previewAudioRef.current = null;
-    });
-  };
-
-  const updateCaseWeight = (caseId: string, nextWeight: number) => {
-    setSettingsDraft((current) => ({
-      ...current,
-      caseWeights: {
-        ...normalizeCaseWeightsDraft(current),
-        [caseId]: clampNumber(nextWeight, 0, 100),
-      },
-    }));
-  };
-
-  const updateScheduleRow = (rowId: string, patch: Partial<ScheduleRow>) => {
-    setScheduleDraft((current) => current.map((row) => (
-      row.rowId === rowId ? { ...row, ...patch } : row
-    )));
-  };
-
-  const moveScheduleRow = (rowId: string, direction: -1 | 1) => {
-    setScheduleDraft((current) => {
-      const index = current.findIndex((row) => row.rowId === rowId);
-      const nextIndex = index + direction;
-      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) {
-        return current;
-      }
-
-      const next = [...current];
-      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
-      return autoAssignScheduleTimes(next);
-    });
-  };
-
-  const saveSchedule = async () => {
-    setSaving(true);
-    setError("");
-    setNotice("");
-    try {
-      const casesById = new Map(((contentQuery.data?.cases || []) as SimCase[]).map((item) => [item.id, item]));
-      const emailsById = new Map(((contentQuery.data?.emailCases || []) as EmailCase[]).map((item) => [item.id, item]));
-      const messagesById = new Map(((contentQuery.data?.messengerCases || []) as MessengerCase[]).map((item) => [item.id, item]));
-      const videosById = new Map(((contentQuery.data?.videoCases || []) as VideoCase[]).map((item) => [item.id, item]));
-
-      for (let index = 0; index < scheduleDraft.length; index += 1) {
-        const row = scheduleDraft[index];
-        const timing = {
-          arrivalMinute: row.arrivalMinute ?? index * 10,
-          minIntervalSeconds: row.minIntervalSeconds,
-          maxIntervalSeconds: row.maxIntervalSeconds,
-          decisionDeadlineSeconds: row.decisionDeadlineSeconds,
-          reminderIntervalSeconds: row.reminderIntervalSeconds,
-        };
-        const sortOrder = index + 1;
-
-        if (row.sourceType === "main_case") {
-          const source = casesById.get(row.id);
-          if (source) {
-            await apiRequest("POST", "/api/admin/cases", { ...source, sortOrder, timing });
-          }
-        }
-
-        if (row.sourceType === "email") {
-          const source = emailsById.get(row.id);
-          if (source) {
-            await apiRequest("POST", "/api/admin/email-cases", {
-              ...source,
-              sortOrder,
-              arrivalMinute: timing.arrivalMinute,
-              timing,
-            });
-          }
-        }
-
-        if (row.sourceType === "messenger") {
-          const source = messagesById.get(row.id);
-          if (source) {
-            await apiRequest("POST", "/api/admin/messenger-cases", {
-              ...source,
-              sortOrder,
-              arrivalMinute: timing.arrivalMinute,
-              timing,
-            });
-          }
-        }
-
-        if (row.sourceType === "video") {
-          const source = videosById.get(row.id);
-          if (source) {
-            await apiRequest("POST", "/api/admin/video-cases", {
-              ...source,
-              sortOrder,
-              arrivalMinute: timing.arrivalMinute,
-              timing,
-            });
-          }
-        }
-      }
-
-      await invalidateRuntimeContent();
-    } catch (err: any) {
-      setError(err.message || "Не удалось сохранить расписание");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const startCaseCreation = () => {
-    const draft = createEmptyCase((contentQuery.data?.cases?.length || 0) + 1);
-    setCaseDraft(draft);
-    setSelectedCaseId("");
-    setSelectedCaseCycleIndex(0);
-    setCaseEditorOpen(true);
-    // Диалог редактора кейса рендерится только пока активна вкладка «Кейсы» (см. ниже
-    // `{tab === "cases" && (...)}`) — иначе клик на дашборде откроет состояние диалога,
-    // но сам диалог не попадёт в дерево.
-    setTab("cases");
-  };
-
-  const openSignalWizard = (mode: ChannelTab) => {
-    const nextOrder =
-      mode === "email"
-        ? (contentQuery.data?.emailCases?.length || 0) + 1
-        : mode === "messenger"
-          ? (contentQuery.data?.messengerCases?.length || 0) + 1
-          : (contentQuery.data?.videoCases?.length || 0) + 1;
-
-    const fallbackDraft =
-      mode === "email"
-        ? createEmptyEmail(nextOrder)
-        : mode === "messenger"
-          ? createEmptyMessenger(nextOrder)
-          : createEmptyVideo(nextOrder);
-    const stored = readDraftFromStorage<{ mode: ChannelTab; draft: EmailCase | MessengerCase | VideoCase } | null>(
-      DRAFT_STORAGE_KEYS.signalWizard,
-      null,
-    );
-
-    setSignalWizardMode(mode);
-    setSignalWizardStep(0);
-    setSignalWizardDraft(stored?.mode === mode ? stored.draft : fallbackDraft);
-    setSignalWizardOpen(true);
-  };
-
-  const confirmSignalWizard = async () => {
-    setSaving(true);
-    setError("");
-    setNotice("");
-
-    if (signalWizardMode === "email") {
-      const nextDraft = deepClone(signalWizardDraft as EmailCase);
-      nextDraft.id = nextDraft.id || `EMAIL-${String((contentQuery.data?.emailCases?.length || 0) + 1).padStart(2, "0")}`;
-      try {
-        const response = await apiRequest("POST", "/api/admin/email-cases", nextDraft);
-        const payload = await response.json();
-        const savedId = payload.id || nextDraft.id;
-        clearDraftFromStorage(DRAFT_STORAGE_KEYS.signalWizard);
-        await invalidateRuntimeContent();
-        setSelectedEmailId(savedId);
-        setEmailDraft({ ...nextDraft, id: savedId });
-        setSignalWizardOpen(false);
-      } catch (err: any) {
-        setError(err.message || "Не удалось создать письмо. Черновик сохранён в браузере.");
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-
-    if (signalWizardMode === "messenger") {
-      const nextDraft = deepClone(signalWizardDraft as MessengerCase);
-      nextDraft.id = nextDraft.id || `MSG-${String((contentQuery.data?.messengerCases?.length || 0) + 1).padStart(2, "0")}`;
-      try {
-        const response = await apiRequest("POST", "/api/admin/messenger-cases", nextDraft);
-        const payload = await response.json();
-        const savedId = payload.id || nextDraft.id;
-        clearDraftFromStorage(DRAFT_STORAGE_KEYS.signalWizard);
-        await invalidateRuntimeContent();
-        setSelectedMessengerId(savedId);
-        setMessengerDraft({ ...nextDraft, id: savedId });
-        setSignalWizardOpen(false);
-      } catch (err: any) {
-        setError(err.message || "Не удалось создать сообщение. Черновик сохранён в браузере.");
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-
-    if (signalWizardMode === "video") {
-      const nextDraft = deepClone(signalWizardDraft as VideoCase);
-      nextDraft.id = nextDraft.id || `VIDEO-${String((contentQuery.data?.videoCases?.length || 0) + 1).padStart(2, "0")}`;
-      try {
-        const response = await apiRequest("POST", "/api/admin/video-cases", nextDraft);
-        const payload = await response.json();
-        const savedId = payload.id || nextDraft.id;
-        clearDraftFromStorage(DRAFT_STORAGE_KEYS.signalWizard);
-        await invalidateRuntimeContent();
-        setSelectedVideoId(savedId);
-        setVideoDraft({ ...nextDraft, id: savedId });
-        setSignalWizardOpen(false);
-      } catch (err: any) {
-        setError(err.message || "Не удалось создать видеосигнал. Черновик сохранён в браузере.");
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-
-    setSaving(false);
-  };
-
-  const exportResultsExcel = async () => {
-    setExcelLoading(true);
-    setError("");
-    setNotice("");
-    try {
-      const summaryRows = [
-        [
-          "Участник",
-          "Оценщик",
-          "Старт",
-          "Завершение",
-          "Статус прохождения",
-          "Итоговый балл",
-          "Средний балл",
-        ],
-        ...((resultsQuery.data || []).map((item: any) => ([
-          item.participantName,
-          item.evaluatorName || "",
-          item.startedAt,
-          item.completedAt || "",
-          formatTechnicalStatus(item.technicalStatus),
-          item.totalScore ?? 0,
-          item.averageScore ?? 0,
-        ]))),
-      ];
-
-      const detail = resultDetailQuery.data;
-      const detailRows = detail ? [
-        [
-          "Кейс",
-          "Тип задачи",
-          "Время в симуляции",
-          "Вариант ответа",
-          "Оценка",
-          "Базовый балл",
-          "Штраф за просрочку",
-          "Просрочено",
-          "Сработавший таймер",
-          "Зона",
-          "Ответственный",
-          "Комментарий оценщика",
-        ],
-        ...((detail.answers || []).map((answer: any) => ([
-          answer.caseTitle,
-          answer.sourceType,
-          answer.simTime,
-          answer.optionText,
-          answer.score,
-          answer.details?.baseScore ?? answer.score,
-          answer.details?.timerPenalty ?? 0,
-          answer.details?.overdue ? "Да" : "Нет",
-          answer.details?.timer?.label || "",
-          answer.details?.zoneLabel || "",
-          answer.details?.responsibility || "",
-          "",
-        ]))),
-      ] : null;
-
-      const response = await apiRequest("POST", "/api/export-xlsx", {
-        sheets: [
-          { name: "Результаты", rows: summaryRows },
-          ...(detailRows ? [{ name: "Кейсы участника", rows: detailRows }] : []),
-        ],
-      });
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const dateStr = new Date().toISOString().slice(0, 10);
-      link.href = url;
-      link.download = `results_${dateStr}.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err: any) {
-      setError(err.message || "Не удалось сформировать Excel.");
-    } finally {
-      setExcelLoading(false);
-    }
-  };
-
-  const exportSelectedResultPdf = async () => {
-    if (!selectedResultReport) {
-      return;
-    }
-
-    setPdfLoading(true);
-    setError("");
-    setNotice("");
-    try {
-      const payload = buildPdfPayloadFromReport(selectedResultReport);
-      const response = await apiRequest("POST", "/api/export-pdf", payload);
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const participantSlug = (selectedResultReport.participantName || "participant").replace(/\s+/g, "_");
-      const dateStr = new Date().toISOString().slice(0, 10);
-      link.href = url;
-      link.download = `report_${participantSlug}_${dateStr}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (err: any) {
-      console.error("PDF export failed:", err);
-      setError(err.message || "Не удалось сформировать PDF.");
-    } finally {
-      setPdfLoading(false);
-    }
-  };
-
-  const deleteSelectedResult = async () => {
-    if (!selectedResultId || !resultDetailQuery.data) {
-      return;
-    }
-
-    const participantName = resultDetailQuery.data.session?.participantName || "выбранного участника";
-    const confirmed = window.confirm(`Удалить результат прохождения ${participantName}? Это действие нельзя отменить.`);
-    if (!confirmed) {
-      return;
-    }
-
-    setDeleteResultLoading(true);
-    setError("");
-    setNotice("");
-    try {
-      await apiRequest("DELETE", `/api/admin/results/${selectedResultId}`);
-      setSelectedResultId(null);
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/results"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/results/detail"] });
-    } catch (err: any) {
-      setError(err.message || "Не удалось удалить результат.");
-    } finally {
-      setDeleteResultLoading(false);
-    }
-  };
-
-  const handleDeleteCurrent = async () => {
-    setError("");
-    setNotice("");
-    try {
-      if (tab === "cases" && selectedCaseId) {
-        await apiRequest("DELETE", `/api/admin/cases/${selectedCaseId}`);
-        setSelectedCaseId(null);
-      }
-      if (tab === "channels" && channelTab === "email" && selectedEmailId) {
-        await apiRequest("DELETE", `/api/admin/channel-items/${selectedEmailId}`);
-        setSelectedEmailId(null);
-      }
-      if (tab === "channels" && channelTab === "messenger" && selectedMessengerId) {
-        await apiRequest("DELETE", `/api/admin/channel-items/${selectedMessengerId}`);
-        setSelectedMessengerId(null);
-      }
-      if (tab === "channels" && channelTab === "video" && selectedVideoId) {
-        await apiRequest("DELETE", `/api/admin/channel-items/${selectedVideoId}`);
-        setSelectedVideoId(null);
-      }
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/content"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/simulation-content"] });
-    } catch (err: any) {
-      setError(err.message || "Не удалось удалить");
-    }
-  };
-
-  const addOption = (setter: (updater: any) => void) => {
-    setter((current: any) => ({
-      ...current,
-      options: [
-        ...(current.options || []),
-        {
-          id: "",
-          level: (current.options?.length || 0) + 1,
-          text: "",
-          score: 1,
-          effects: { queue: 0, conversion: 0, morale: 0, revenue_impact: 0, delivery_status: 0 },
-          competency_scores: {},
-        },
-      ],
-    }));
-  };
-
-  const reorderCase = async (caseId: string, direction: -1 | 1) => {
-    const cases = [...(contentQuery.data?.cases || [])] as SimCase[];
-    const currentIndex = cases.findIndex((item) => item.id === caseId);
-    const nextIndex = currentIndex + direction;
-    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= cases.length) {
-      return;
-    }
-
-    [cases[currentIndex], cases[nextIndex]] = [cases[nextIndex], cases[currentIndex]];
-    try {
-      await apiRequest("POST", "/api/admin/cases/reorder", {
-        ids: cases.map((item) => item.id),
-      });
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/content"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/simulation-content"] });
-    } catch (err: any) {
-      setError(err.message || "Не удалось изменить порядок кейсов");
-    }
-  };
-
-  const saveChatDraft = async () => {
-    if (!chatDraft) {
-      return;
-    }
-
-    try {
-      const response = await apiRequest("POST", "/api/admin/chats", chatDraft);
-      const payload = await response.json();
-      setSelectedChatId(payload.id);
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/content"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/simulation-content"] });
-    } catch (err: any) {
-      setError(err.message || "Не удалось сохранить чат");
-    }
-  };
-
-  const deleteChatDraft = async () => {
-    if (!selectedChatId) {
-      return;
-    }
-
-    try {
-      await apiRequest("DELETE", `/api/admin/chats/${selectedChatId}`);
-      setSelectedChatId(null);
-      await queryClient.invalidateQueries({ queryKey: ["/api/staff/content"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/simulation-content"] });
-    } catch (err: any) {
-      setError(err.message || "Не удалось удалить чат");
-    }
-  };
-
-  const contentLoaded = !!contentQuery.data;
   const activeAdminVisual = ADMIN_VISUALS[tab];
-  const comparisonOverallScores = comparisonRows.map((row) => getComparisonOverallScore(row));
-  const comparisonTotalScores = comparisonRows.map((row) => Number(row.totalScore || 0));
-  const comparisonAnswerCounts = comparisonRows.map((row) => Number(row.answersCount || 0));
-  const minComparisonOverallScore = Math.min(...comparisonOverallScores);
-  const maxComparisonOverallScore = Math.max(...comparisonOverallScores);
-  const minComparisonTotalScore = Math.min(...comparisonTotalScores);
-  const maxComparisonTotalScore = Math.max(...comparisonTotalScores);
-  const minComparisonAnswersCount = Math.min(...comparisonAnswerCounts);
-  const maxComparisonAnswersCount = Math.max(...comparisonAnswerCounts);
-  const comparisonMetricRows: ComparisonMetricDefinition[] = [
-    {
-      label: "Общая оценка",
-      render: (row: ComparisonResultRow) => {
-        if (row.isLoading) return "...";
-        const value = getComparisonOverallScore(row);
-        return renderComparisonMetricValue(formatScoreValue(value), getComparisonMetricColor(value, minComparisonOverallScore, maxComparisonOverallScore));
-      },
-    },
-    {
-      label: "Итоговые баллы",
-      render: (row: ComparisonResultRow) => {
-        if (row.isLoading) return "...";
-        const value = Number(row.totalScore || 0);
-        return renderComparisonMetricValue(String(Math.round(value)), getComparisonMetricColor(value, minComparisonTotalScore, maxComparisonTotalScore));
-      },
-    },
-    {
-      label: "Ответов",
-      render: (row: ComparisonResultRow) => {
-        if (row.isLoading) return "...";
-        const value = Number(row.answersCount || 0);
-        return renderComparisonMetricValue(String(value), getComparisonMetricColor(value, minComparisonAnswersCount, maxComparisonAnswersCount));
-      },
-    },
-    {
-      label: "Сильные компетенции",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "strong"),
-    },
-    {
-      label: "Зоны роста",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "growth"),
-    },
-  ];
-  const comparisonCharacteristicRows = [
-    { label: "Код результата", render: (row: ComparisonResultRow) => `#${row.id}` },
-    { label: "Статус", render: (row: ComparisonResultRow) => formatTechnicalStatus(row.technicalStatus) },
-    { label: "Сложность", render: (row: ComparisonResultRow) => formatDifficultyLabel(row.difficulty) },
-    { label: "Оценщик", render: (row: ComparisonResultRow) => row.evaluatorName || "—" },
-    { label: "Старт", render: (row: ComparisonResultRow) => formatDateTimeLabel(row.startedAt) },
-    { label: "Завершение", render: (row: ComparisonResultRow) => formatDateTimeLabel(row.completedAt) },
-    { label: "Длительность", render: (row: ComparisonResultRow) => formatDurationBetween(row.startedAt, row.completedAt) },
-  ];
+  const comparisonMetricRows = buildComparisonMetricRows(comparisonRows, competencies, renderComparisonMetricValue);
   const comparisonInsights = buildComparisonInsights(comparisonRows, competencies);
   const comparisonGroupConclusion = buildComparisonGroupConclusion(comparisonInsights);
 
@@ -2141,6 +284,11 @@ export default function AdminPage() {
 
   if (!contentLoaded) {
     return null;
+  }
+
+  // Новый вид стоит рядом с прежним и берёт то же состояние; запросы делает только хук.
+  if (newView) {
+    return <AdminCab admin={admin} />;
   }
 
   return (
@@ -2682,7 +830,7 @@ export default function AdminPage() {
                 <div className="rounded-xl border border-[#2a3a4e] bg-[#1e2a3acc] p-4">
                   <div className="flex items-center justify-between mb-3">
                     <div className="text-sm font-semibold text-white">Чаты мессенджера</div>
-                    <Button size="sm" onClick={() => setChatDraft(createEmptyChat((contentQuery.data.messengerChats?.length || 0) + 1))}>Новый чат</Button>
+                    <Button size="sm" onClick={() => setChatDraft(createEmptyChat(nextNumber(contentQuery.data.messengerChats), nextOrder(contentQuery.data.messengerChats)))}>Новый чат</Button>
                   </div>
                   <div className="dns-mobile-stack dns-admin-chat-grid grid gap-4">
                     <div className="dns-admin-side-list space-y-2 max-h-[240px] overflow-y-auto">
@@ -3310,7 +1458,7 @@ export default function AdminPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {comparisonCharacteristicRows.map((metric) => (
+                        {COMPARISON_CHARACTERISTICS.map((metric) => (
                           <tr key={metric.label}>
                             <td>{metric.label}</td>
                             {comparisonRows.map((row) => (
@@ -3453,15 +1601,7 @@ export default function AdminPage() {
                     variant="outline"
                     className="border-[#2a3a4e] bg-transparent text-[#8ec5ff]"
                     disabled={mailDiag.loading}
-                    onClick={async () => {
-                      setMailDiag({ loading: true, result: null });
-                      try {
-                        const res = await apiRequest("GET", "/api/feedback/diagnostics");
-                        setMailDiag({ loading: false, result: await res.json() });
-                      } catch (err: any) {
-                        setMailDiag({ loading: false, result: { configured: false, ok: false, error: err?.message || "Запрос диагностики не прошёл" } });
-                      }
-                    }}
+                    onClick={runMailDiagnostics}
                   >
                     {mailDiag.loading ? "Проверяем..." : "Проверить соединение"}
                   </Button>
