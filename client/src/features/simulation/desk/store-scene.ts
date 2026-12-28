@@ -8,7 +8,7 @@ import { getQueryFn } from "@/lib/queryClient";
 
 declare global {
   interface Window {
-    /** только для проверок: включить вид без серверного флага */
+    /** только dev-сборка: включить вид без серверного флага */
     __DNS_STORE_SCENE__?: "on" | "off";
   }
 }
@@ -26,5 +26,6 @@ export function useStoreScene(): boolean {
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
-  return wide && (window.__DNS_STORE_SCENE__ ?? data?.storeScene) === "on";
+  const override = import.meta.env.DEV ? window.__DNS_STORE_SCENE__ : undefined;
+  return wide && (override ?? data?.storeScene) === "on";
 }

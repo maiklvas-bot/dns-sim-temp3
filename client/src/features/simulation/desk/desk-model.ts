@@ -121,12 +121,6 @@ export function deadlineView(deadline: ScenarioDeadline | null, elapsed: number)
   };
 }
 
-/** Перед этим нажатием паузы движок завершит смену: лимит 5 раз и 30 минут. */
-export function pauseWouldEndShift(state: Pick<SimulationState, "isPaused" | "pauses">) {
-  const total = state.pauses.reduce((sum, p) => sum + Math.max(0, p.durationSeconds || 0), 0);
-  return !state.isPaused && (state.pauses.length >= 5 || total >= 30 * 60);
-}
-
 export type Front = 0 | 1 | 2;
 type Box = { x: number; y: number; scale: number };
 type Cap = { x: number; y: number; width: number; height: number };

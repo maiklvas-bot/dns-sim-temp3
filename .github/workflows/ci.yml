@@ -58,9 +58,6 @@ jobs:
       - name: Browser acceptance
         run: npm run test:browser
 
-      - name: Shift desk acceptance
-        run: npm run test:desk
-
       - name: Verify Docker data safety
         run: node script/check-docker-safety.mjs
 
@@ -75,3 +72,30 @@ jobs:
 
       - name: Docker build
         run: docker compose build app
+
+  # Приёмка вида «два монитора» идёт минуты (настоящие смены в браузере), поэтому отдельно и параллельно.
+  desk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Shift desk acceptance
+        run: npm run test:desk

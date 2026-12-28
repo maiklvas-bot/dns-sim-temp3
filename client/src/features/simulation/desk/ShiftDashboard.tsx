@@ -36,7 +36,6 @@ export interface DashboardProps {
   participant: string;
   status: ReactNode;
   tools: ReactNode;
-  banner: ReactNode;
   tasks: DeskTask[];
   answered: DecisionRecord[];
   filter: TaskChannel | null;
@@ -46,6 +45,9 @@ export interface DashboardProps {
   onReview: (decision: DecisionRecord) => void;
   onOpen: (task: DeskTask) => void;
   onListen: (url: string) => void;
+  /** muted: участник выключил звук; off: звук отключён настройками смены или это просмотр */
+  listen: "on" | "muted" | "off";
+  hasNext: boolean;
   sent: SentDecision | null;
   onNext: () => void;
   options: RuntimeOption[];
@@ -135,11 +137,11 @@ function Who({ name, role, children }: { name: string; role: string; children?: 
   );
 }
 
-function Listen({ url, onListen }: { url?: string | null; onListen: (url: string) => void }) {
+function Listen({ url, onListen, state }: { url?: string | null; onListen: (url: string) => void; state: DashboardProps["listen"] }) {
   if (!url) return null;
   return (
-    <button type="button" className="sd-btn sd-listen" onClick={() => onListen(url)} data-testid="desk-listen">
-      <Volume2 />Прослушать
+    <button type="button" className="sd-btn sd-listen" disabled={state === "off"} onClick={() => onListen(url)} data-testid="desk-listen">
+      <Volume2 />{state === "on" ? "Прослушать" : state === "muted" ? "Включить звук и прослушать" : "Звук смены выключен"}
     </button>
   );
 }
@@ -169,7 +171,7 @@ function Event(props: DashboardProps & { task: DeskTask }) {
     return (
       <>
         <Who name={name} role={role || `${CHANNEL_LABEL[task.channel]}, пришло в ${arrived}`}>
-          <Listen url={signal.audioUrl} onListen={onListen} />
+          <Listen url={signal.audioUrl} onListen={onListen} state={props.listen} />
         </Who>
         <img className="sd-photo" src={getSignalImage(signal.type, caseData?.zones_affected || [], signal.title, undefined, signal.imageUrl || caseData?.imageUrl || null)} alt="" />
         <div className="sd-row sd-title"><h2>{signal.title}</h2><span className="sd-tag">этап {signal.cycle}{caseData ? ` из ${caseData.cycles.length}` : ""}</span></div>
@@ -183,7 +185,7 @@ function Event(props: DashboardProps & { task: DeskTask }) {
     const item = EMAIL_CASES.find((entry) => entry.id === task.contentId)!;
     return (
       <>
-        <Who name={item.from} role={`${item.department}, пришло в ${arrived}`}><Listen url={item.audioUrl} onListen={onListen} /></Who>
+        <Who name={item.from} role={`${item.department}, пришло в ${arrived}`}><Listen url={item.audioUrl} onListen={onListen} state={props.listen} /></Who>
         <h2>{item.subject}</h2>
         <p className="sd-letter">{item.body}</p>
         {item.imageUrl && <img className="sd-photo" src={item.imageUrl} alt="Вложение к письму" />}
@@ -196,7 +198,7 @@ function Event(props: DashboardProps & { task: DeskTask }) {
     const chat = chatLabel(item.chatId, item.senderName);
     return (
       <>
-        <Who name={item.senderName} role={`${item.senderRole}. ${chat}`}><Listen url={item.audioUrl} onListen={onListen} /></Who>
+        <Who name={item.senderName} role={`${item.senderRole}. ${chat}`}><Listen url={item.audioUrl} onListen={onListen} state={props.listen} /></Who>
         <div className="sd-say">
           {item.message}
           {item.imageUrl && <img className="sd-photo" src={item.imageUrl} alt="" />}
@@ -208,7 +210,7 @@ function Event(props: DashboardProps & { task: DeskTask }) {
   const item = VIDEO_CASES.find((entry) => entry.id === task.contentId)!;
   return (
     <>
-      <Who name={item.sender} role={item.role}>{!item.videoUrl && <Listen url={item.audioUrl} onListen={onListen} />}</Who>
+      <Who name={item.sender} role={item.role}>{!item.videoUrl && <Listen url={item.audioUrl} onListen={onListen} state={props.listen} />}</Who>
       {item.videoUrl ? (
         <VideoClip key={item.id} src={item.videoUrl} poster={item.imageUrl || undefined} autoPlay={props.autoPlay} frozen={props.paused} muted={!props.soundOn} onPlaying={props.onClipPlaying} />
       ) : item.imageUrl ? <img className="sd-photo" src={item.imageUrl} alt="" /> : null}
@@ -260,7 +262,7 @@ function Decision(props: DashboardProps & { task: DeskTask }) {
   );
 }
 
-function Sent({ sent, onNext, tasks, readOnly }: DashboardProps & { sent: SentDecision }) {
+function Sent({ sent, onNext, hasNext, readOnly }: DashboardProps & { sent: SentDecision }) {
   return (
     <section className={`sd-panel sd-answer ${sent.task ? "" : "sd-wide"}`} aria-label="Решение отправлено" data-testid="desk-sent">
       <div className="sd-row"><Check className="sd-ok" /><h2>Решение отправлено</h2></div>
@@ -283,7 +285,7 @@ function Sent({ sent, onNext, tasks, readOnly }: DashboardProps & { sent: SentDe
         <small>Время смены идёт</small>
         <span className="sd-grow" />
         <button type="button" className="sd-btn sd-primary" disabled={readOnly} onClick={onNext} data-testid="desk-next">
-          {tasks.some((task) => !task.ringing) ? "К следующему" : "Готово"}
+          {hasNext ? "К следующему" : "Готово"}
         </button>
       </div>
     </section>
@@ -358,7 +360,6 @@ export default function ShiftDashboard(props: DashboardProps) {
           </>
         )}
       </header>
-      {props.banner}
       <main className="sd-work">
         <TaskList {...props} />
         {sent ? (

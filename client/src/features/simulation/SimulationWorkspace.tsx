@@ -165,6 +165,9 @@ export default function SimulationPage() {
       {/* Consequence modal */}
       {!deskView && <ConsequenceModal />}
 
+      {/* На столе строка о связи стоит поверх всех окон и вне мониторов: кнопка доступна всегда. */}
+      {deskView && <LinkBanner className="fixed left-1/2 top-2 z-[75] w-[min(640px,calc(100vw-1rem))] -translate-x-1/2 shadow-2xl" />}
+
       {/* Decision journal sheet */}
       <DecisionJournal />
 
@@ -174,7 +177,6 @@ export default function SimulationPage() {
           <ShiftDesk
             theme={theme}
             onResults={() => navigate("/results")}
-            banner={<LinkBanner className="sd-banner" />}
             status={(
               <>
                 {mode === "student" && liveSessionConfig && !state.isCompleted && (

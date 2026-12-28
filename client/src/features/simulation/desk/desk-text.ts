@@ -43,3 +43,28 @@ export function hallMarkZone(zones: string[] | undefined): string | null {
   const zone = zones?.[0];
   return zone === "торговый_зал" || zone === "склад" || zone === "выдача" ? zone : null;
 }
+
+/** Пределы пауз движка: 5 раз и 30 минут вместе. */
+export const MAX_PAUSES = 5;
+export const MAX_PAUSE_SECONDS = 30 * 60;
+type Pause = { durationSeconds: number; endedAtUnixMs?: number | null; startedAtUnixMs: number };
+
+/** Сколько всего стояли на паузе, вместе с той, что идёт сейчас (считается так же, как при её конце). */
+export function pausedSeconds(pauses: Pause[], nowMs: number) {
+  return pauses.reduce((sum, p) => sum + (p.endedAtUnixMs == null
+    ? Math.max(1, Math.round((nowMs - p.startedAtUnixMs) / 1000))
+    : Math.max(0, p.durationSeconds || 0)), 0);
+}
+
+/** Следующее нажатие («Пауза», а на паузе «Продолжить») завершит смену. */
+export function pauseWouldEndShift(state: { isPaused: boolean; pauses: Pause[] }, nowMs = Date.now()) {
+  const total = pausedSeconds(state.pauses, nowMs);
+  return state.isPaused
+    ? state.pauses.length > MAX_PAUSES || total > MAX_PAUSE_SECONDS
+    : state.pauses.length >= MAX_PAUSES || total >= MAX_PAUSE_SECONDS;
+}
+
+/** Причина остановки по паузам для окна «Смена окончена»; движок пишет её в lastOptionText. */
+export function pauseStopNotice(text: string) {
+  return /^Симуляция (остановлена|завершена).*пауз/.test(text) ? text : undefined;
+}
