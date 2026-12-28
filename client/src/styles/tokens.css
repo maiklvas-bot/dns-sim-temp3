@@ -148,3 +148,188 @@
 
   --radius: 1rem;
 }
+
+/* ---- Стекло зала «живой магазин» (features/store-scene) ----
+   Полупрозрачные плитки поверх объёмного зала: сквозь них видно сцену, поэтому
+   это не поверхности --card. Акцент кнопки действия в обеих темах оранжевый —
+   так принят вид пробы. Тёмная тема по умолчанию, светлая — в оболочке продукта
+   или по классу .dns-glass-light. */
+:root,
+.dns-glass-dark {
+  --glass-panel: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 42%, rgba(255, 255, 255, 0.11)), rgba(16, 24, 50, 0.34);
+  --glass-bar: linear-gradient(135deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.03) 42%, rgba(255, 255, 255, 0.08)), rgba(12, 19, 42, 0.56);
+  --glass-sheet: linear-gradient(135deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.04) 42%, rgba(255, 255, 255, 0.09)), rgba(14, 22, 48, 0.46);
+  --glass-opaque: #18223f;
+  --glass-shadow: inset 0 1.4px 0 rgba(255, 255, 255, 0.62), inset 1.2px 0 0 rgba(255, 255, 255, 0.24), inset -1.2px 0 0 rgba(255, 255, 255, 0.12), inset 0 -1.2px 0 rgba(255, 255, 255, 0.26), inset 0 0 26px rgba(255, 255, 255, 0.06), 0 20px 46px -14px rgba(0, 5, 20, 0.6), 0 2px 6px rgba(0, 5, 20, 0.22);
+  --glass-brightness: 0.6;
+  --glass-ink: #f2f6ff;
+  --glass-ink-strong: #f2f6ff;
+  --glass-track: rgba(190, 212, 255, 0.2);
+  --glass-tile: rgba(255, 255, 255, 0.1);
+  --glass-tile-hover: rgba(255, 255, 255, 0.2);
+  --glass-up: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.065));
+  --glass-up-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 8px 16px -8px rgba(0, 3, 14, 0.75);
+  --glass-down: linear-gradient(180deg, rgba(3, 7, 20, 0.46), rgba(12, 20, 44, 0.28));
+  --glass-down-shadow: inset 0 2px 7px rgba(0, 2, 12, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  --glass-edge-soft: rgba(255, 255, 255, 0.34);
+  --glass-accent: #ff9330;
+  --glass-accent-ink: #1d0d00;
+  --glass-accent-ring: #ff9e45;
+  --glass-accent-fill: linear-gradient(180deg, #ffc07c, #ff9330 48%, #ef7410);
+  --glass-accent-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.62), inset 0 -2px 3px rgba(130, 48, 0, 0.42), 0 16px 30px -10px rgba(255, 130, 30, 0.62);
+  --glass-ok: #3fe09a;
+  --glass-warn: #ffc94d;
+  --glass-bad: #ff7a72;
+  --glass-ok-glow: rgba(63, 224, 154, 0.8);
+  --glass-warn-glow: rgba(255, 201, 77, 0.8);
+  --glass-bad-glow: rgba(255, 110, 100, 0.95);
+  --glass-warn-text: #ffd98a;
+  --glass-bad-text: #ffc0bd;
+  --glass-warn-fill: rgba(255, 190, 60, 0.24);
+  --glass-bad-fill: rgba(220, 50, 46, 0.36);
+  --glass-tag: rgba(14, 22, 48, 0.38);
+  --glass-tag-hover: rgba(24, 36, 76, 0.6);
+  --glass-tag-hot: rgba(132, 18, 24, 0.72);
+  --glass-tag-ink: #fff;
+  --glass-tag-shadow: inset 0 1.2px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.2), 0 10px 22px -8px rgba(0, 5, 20, 0.6);
+  --glass-label-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.7);
+  --glass-label-me: #ffc58a;
+  --glass-cloud: #fff;
+  --glass-cloud-hover: #fff3e3;
+  --glass-cloud-ink: #171a22;
+  --glass-cloud-ink2: #414858;
+  --glass-cloud-accent: #a34700;
+  --glass-cloud-line: #1a1d26;
+  --glass-cloud-shadow: rgba(0, 5, 20, 0.38);
+  --glass-portrait-mix: #33405f;
+  --glass-portrait-base: #1b2440;
+  /* у каждого сотрудника свой цвет имени: светлый для тёмного фона, тёмный для светлого */
+  --glass-name-nastya: #ff9ccb;
+  --glass-name-oleg: #8cc4ff;
+  --glass-name-sveta: #cdb0ff;
+  --glass-name-artem: #6fe3e0;
+  --glass-name-dima: #d3ec7a;
+  --glass-name-nastya-deep: #a01860;
+  --glass-name-oleg-deep: #0f4f9e;
+  --glass-name-sveta-deep: #5b2bb0;
+  --glass-name-artem-deep: #005c5b;
+  --glass-name-dima-deep: #485900;
+}
+
+.dns-product-shell.dns-theme-light,
+.dns-glass-light {
+  --glass-panel: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.4) 45%, rgba(255, 255, 255, 0.58));
+  --glass-bar: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.52) 45%, rgba(255, 255, 255, 0.66));
+  --glass-sheet: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.4) 45%, rgba(255, 255, 255, 0.58));
+  --glass-opaque: #f6f8fc;
+  --glass-shadow: inset 0 1.4px 0 #fff, inset 1.2px 0 0 rgba(255, 255, 255, 0.8), inset 0 -1.2px 0 rgba(255, 255, 255, 0.75), inset 0 0 26px rgba(255, 255, 255, 0.35), 0 20px 46px -16px rgba(40, 56, 96, 0.42), 0 2px 6px rgba(40, 56, 96, 0.14);
+  --glass-brightness: 1.1;
+  --glass-ink: #171a22;
+  --glass-ink-strong: #11151d;
+  --glass-track: rgba(92, 108, 142, 0.2);
+  --glass-tile: rgba(255, 255, 255, 0.5);
+  --glass-tile-hover: rgba(255, 255, 255, 0.85);
+  --glass-up: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.6));
+  --glass-up-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(110, 125, 155, 0.25), 0 8px 14px -7px rgba(58, 72, 110, 0.42);
+  --glass-down: linear-gradient(180deg, rgba(176, 186, 206, 0.42), rgba(236, 240, 247, 0.62));
+  --glass-down-shadow: inset 0 2px 6px rgba(62, 76, 112, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.95);
+  --glass-accent: #ff8a24;
+  --glass-accent-ring: #c25a00;
+  --glass-warn-text: #5a3300;
+  --glass-bad-text: #931616;
+}
+
+/* ---- Стол смены на двух мониторах (начало блока) ----
+ * Стекло общее с залом (--glass-* выше); здесь только то, чего у зала нет.
+ * Действует внутри .sd (styles/shift-desk.css). Акцент стола в обеих темах оранжевый: решение владельца. */
+.sd {
+  --sd-line: var(--glass-track);
+  --sd-raised: var(--glass-up);
+  --sd-raised-shadow: var(--glass-up-shadow);
+  --sd-sunk: var(--glass-down);
+  --sd-sunk-shadow: var(--glass-down-shadow);
+  --sd-glass-shadow: var(--glass-shadow);
+  --sd-brightness: var(--glass-brightness);
+  --sd-ink: var(--glass-ink);
+  --sd-warn: var(--glass-warn-text);
+  --sd-bad: var(--glass-bad-text);
+  --sd-accent: var(--glass-accent);
+  --sd-accent-grad: var(--glass-accent-fill);
+  --sd-on-accent: var(--glass-accent-ink);
+  --sd-ring: var(--glass-accent-ring);
+  --sd-panel: linear-gradient(135deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.045) 42%, rgba(255, 255, 255, 0.1)), rgba(14, 22, 48, 0.4);
+  --sd-fill: rgba(255, 255, 255, 0.085);
+  --sd-panel-shadow: inset 0 1.2px 0 rgba(255, 255, 255, 0.42), inset 0 0 26px rgba(255, 255, 255, 0.05), 0 30px 60px -22px rgba(0, 3, 14, 0.75), 0 8px 20px -10px rgba(0, 3, 14, 0.5);
+  --sd-edge: linear-gradient(145deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.14) 30%, rgba(255, 255, 255, 0.1) 62%, rgba(255, 255, 255, 0.45));
+  --sd-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05) 45%), rgba(18, 25, 48, 0.62);
+  --sd-glass-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.06) 45%), rgba(18, 25, 48, 0.82);
+  --sd-ink2: #dee6f7;
+  --sd-ok: #6ff0b8;
+  --sd-screen: #0b1020;
+  --sd-screen-veil: rgba(11, 16, 32, 0.35);
+  --sd-bezel: linear-gradient(160deg, #3a404d, #14171e 40%, #0c0e13);
+  --sd-bezel-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.2), 0 50px 90px -30px rgba(0, 0, 0, 0.7);
+  --sd-stand: linear-gradient(90deg, #15181f, #4b515f 30%, #2b303b 62%, #12151b);
+  --sd-foot: linear-gradient(180deg, #646b7a, #20242d);
+  --sd-foot-shadow: 0 30px 50px 6px rgba(0, 0, 0, 0.45);
+  --sd-cover-hover: rgba(255, 255, 255, 0.07);
+  --sd-edge-light: rgba(255, 255, 255, 0.16);
+  --sd-photo-shadow: 0 16px 30px -16px rgba(0, 3, 14, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --sd-picked-shadow: 0 16px 34px -14px rgba(255, 130, 30, 0.6);
+  --sd-mask: #000;
+  --sd-alarm: rgba(255, 48, 40, 0.75);
+  --sd-alarm-dot: #ff5a4e;
+  --sd-calm-dot: #46d68c;
+  --sd-calm-pulse: rgba(70, 214, 140, 0.6);
+  --sd-calm-clear: rgba(70, 214, 140, 0);
+  --sd-ring-call: linear-gradient(180deg, #5be39a, #1fa863);
+  --sd-on-call: #06200f;
+  --sd-missed-bg: rgba(255, 90, 78, 0.16);
+  --sd-missed-line: rgba(255, 90, 78, 0.45);
+  --sd-reply-bg: rgba(255, 178, 94, 0.16);
+  --sd-reply-line: rgba(255, 178, 94, 0.5);
+  --sd-picked-bg: linear-gradient(150deg, rgba(255, 158, 69, 0.32), rgba(255, 140, 40, 0.1));
+  --sd-veil: rgba(6, 9, 20, 0.42);
+  /* пункт списка, значок номера, выбранный пункт и недоступная кнопка */
+  --sd-item: transparent;
+  --sd-item-shadow: none;
+  --sd-item-hover: var(--sd-fill);
+  --sd-item-on: var(--sd-fill);
+  --sd-item-on-shadow: inset 0 1px 0 var(--sd-edge-light);
+  --sd-chip: var(--sd-fill);
+  --sd-disabled-shadow: none;
+  --sd-saturate: 1.8;
+  color-scheme: dark;
+}
+
+.sd.sd-light {
+  /* как в образце: панель серее, плитки на ней белые, с тонкой границей и тенью */
+  --sd-panel: linear-gradient(135deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.24) 45%, rgba(255, 255, 255, 0.36));
+  --sd-raised: linear-gradient(180deg, #fff, #f8fafd);
+  --sd-raised-shadow: inset 0 0 0 1px rgba(62, 76, 112, 0.34), 0 8px 14px -7px rgba(40, 52, 88, 0.5);
+  --sd-edge-light: rgba(62, 76, 112, 0.22);
+  --sd-item: var(--sd-raised);
+  --sd-item-shadow: var(--sd-raised-shadow);
+  --sd-item-hover: #fff;
+  --sd-item-on: #fff;
+  --sd-item-on-shadow: inset 0 0 0 2px var(--sd-ring), 0 8px 14px -7px rgba(40, 52, 88, 0.5);
+  --sd-chip: rgba(92, 108, 142, 0.16);
+  --sd-disabled-shadow: inset 0 0 0 1px rgba(62, 76, 112, 0.34);
+  --sd-saturate: 1;
+  --sd-fill: rgba(255, 255, 255, 0.72);
+  --sd-panel-shadow: inset 0 1.2px 0 rgba(255, 255, 255, 0.42), inset 0 0 26px rgba(255, 255, 255, 0.05), 0 30px 54px -24px rgba(58, 72, 110, 0.42), 0 6px 16px -8px rgba(58, 72, 110, 0.22);
+  --sd-edge: linear-gradient(145deg, #fff, rgba(255, 255, 255, 0.6) 40%, rgba(255, 255, 255, 0.4) 62%, #fff);
+  --sd-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.55));
+  --sd-glass-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.82));
+  --sd-ink2: #343b4a;
+  --sd-ok: #0f5230;
+  /* за стеклом дашборда спокойная подложка: предметы стола не должны светить цветными пятнами */
+  /* тёплый нейтральный тон границы бренда (#D8D4C8): холодный под насыщающим стеклом уходил в сиреневый */
+  --sd-screen-veil: rgba(216, 212, 200, 0.9);
+  --sd-stand: linear-gradient(90deg, #9aa1ae, #eef1f6 30%, #c9ced8 62%, #8d94a1);
+  --sd-foot: linear-gradient(180deg, #f7f9fc, #a9b0bd);
+  --sd-missed-bg: rgba(215, 50, 50, 0.13);
+  --sd-reply-bg: rgba(240, 165, 30, 0.2);
+  color-scheme: light;
+}
+/* ---- Стол смены на двух мониторах (конец блока) ---- */

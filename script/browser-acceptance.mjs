@@ -162,7 +162,10 @@ server.stderr?.on("data", (chunk) => output.push(String(chunk)));
 let browser;
 try {
   await waitForServer(baseUrl, server, () => output.join(""));
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROME || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+  });
   for (const viewport of viewports) {
     await runViewport(browser, baseUrl, viewport);
   }

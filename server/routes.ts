@@ -5,6 +5,7 @@ import { createServer, type Server } from "http";
 import { z } from "zod";
 import { accumulateCompetencyTotals } from "@shared/simulation-scoring";
 import { validateCase, shouldBlockCaseSave } from "@shared/case-validation";
+import { storeSceneFlag } from "./feature-flags";
 import { WIKI_NOTE_REQUIRED_FIELDS, type DecideRequest } from "@shared/simulation-content";
 import { canContinueDebrief } from "@shared/debrief";
 import { debriefStorage } from "./debrief-storage";
@@ -381,7 +382,7 @@ export async function registerRoutes(
 
   // Ответ один для всех: полный контент сотрудник берёт из /api/staff/content.
   app.get("/api/simulation-content", (_req, res) => {
-    res.json(toParticipantContent(contentStorage.getPublicContent(false)));
+    res.json({ ...toParticipantContent(contentStorage.getPublicContent(false)), storeScene: storeSceneFlag() });
   });
 
   app.get("/api/health", (_req, res) => {

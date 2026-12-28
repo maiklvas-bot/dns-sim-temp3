@@ -239,7 +239,7 @@ export default function RoleSelectPage() {
           </article>
         </section>
 
-        <ProductFooter version="v4.2" />
+        <ProductFooter version="v4.2" licenses />
       </main>
     </BrandAccessShell>
   );
