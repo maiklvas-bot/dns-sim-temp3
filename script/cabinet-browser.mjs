@@ -686,6 +686,13 @@ async function assertDiagrams(page, theme, tag) {
   assert.deepEqual(weak, [], `подписи схемы не читаются, ${tag}`);
 }
 
+/** Escape сразу после открытия окно ещё не слушает (~50 мс): сначала дать ему открыться. */
+async function closeDialog(page) {
+  await page.waitForTimeout(300);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+}
+
 async function cabinetScreens(browser, base) {
   const staff = await staffPage(browser, base, { width: 1920, height: 950 });
   const { page, errors, expected } = staff;
@@ -728,18 +735,15 @@ async function cabinetScreens(browser, base) {
       await assertDiagrams(page, theme, tag);
       await shot(page, `${tag}-help-all`);
       await page.getByTestId("help-panel").getByRole("button", { name: "Этот экран" }).click();
-      await page.keyboard.press("Escape");
-      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await closeDialog(page);
       await menu("feedback");
       await page.getByTestId("feedback-dialog").waitFor();
       await assertThemed(page.getByTestId("feedback-dialog"), theme, `обратная связь ${tag}`);
       await shot(page, `${tag}-feedback`);
-      await page.keyboard.press("Escape");
-      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await closeDialog(page);
       await menu("admin");
       await assertThemed(page.getByRole("dialog"), theme, `пароль администратора ${tag}`);
-      await page.keyboard.press("Escape");
-      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await closeDialog(page);
       await menu("shifts");
       await page.getByTestId("shifts-table").getByRole("button", { name: /^Удалить смену/ }).first().click();
       const remove = page.getByTestId("delete-dialog");
@@ -760,8 +764,7 @@ async function cabinetScreens(browser, base) {
       const title = match.getByRole("heading", { name: /Матч ЗРД #\d+ · .+ · месяц \d+\/12/ });
       assert.ok(await title.evaluate((node) => { const box = node.getBoundingClientRect(); const at = document.elementFromPoint(box.left + 4, box.top + box.height / 2); return node.contains(at); }), `заголовок матча не виден, ${tag}`);
       await shot(page, `${tag}-match`);
-      await page.keyboard.press("Escape");
-      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await closeDialog(page);
     }
   }
   await page.setViewportSize({ width: 1920, height: 950 });
