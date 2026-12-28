@@ -29,7 +29,7 @@ import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell"
 import storeBg from "@assets/store_bg.png";
 import LinkBanner from "@/components/link-banner";
 import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
-import { ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
+import { NOTHING_FOUND_YET, ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 
 // ============================================================
 // Иконки для компетенций
@@ -522,6 +522,7 @@ export default function ResultsPage(props: any) {
                   <TrendingUp className="w-4 h-4" /> Сильные стороны
                 </h3>
                 <div className="space-y-2">
+                  {strengths.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
                   {strengths.map(c => (
                     <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ background: `${DNS_COLORS.success}08`, borderColor: `${DNS_COLORS.success}15` }}>
                       <div className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.success}15`, color: DNS_COLORS.success }}>
@@ -540,6 +541,7 @@ export default function ResultsPage(props: any) {
                   <TrendingDown className="w-4 h-4" /> Зоны развития
                 </h3>
                 <div className="space-y-2">
+                  {sortedWeaknesses.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
                   {sortedWeaknesses.map(c => (
                     <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ background: `${DNS_COLORS.error}08`, borderColor: `${DNS_COLORS.error}15` }}>
                       <div className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.error}15`, color: DNS_COLORS.error }}>
@@ -832,6 +834,7 @@ export default function ResultsPage(props: any) {
               <h3 className="text-sm font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: DNS_COLORS.success }}>
                 <TrendingUp className="w-4 h-4" /> Сильные стороны
               </h3>
+              {strengths.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
               {strengths.map(c => (
                 <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border mb-1.5" style={{ background: `${DNS_COLORS.success}08`, borderColor: `${DNS_COLORS.success}15` }}>
                   <div className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.success}15`, color: DNS_COLORS.success }}>
@@ -846,6 +849,7 @@ export default function ResultsPage(props: any) {
               <h3 className="text-sm font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: DNS_COLORS.error }}>
                 <TrendingDown className="w-4 h-4" /> Зоны развития
               </h3>
+              {sortedWeaknesses.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
               {sortedWeaknesses.map(c => (
                 <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border mb-1.5" style={{ background: `${DNS_COLORS.error}08`, borderColor: `${DNS_COLORS.error}15` }}>
                   <div className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.error}15`, color: DNS_COLORS.error }}>

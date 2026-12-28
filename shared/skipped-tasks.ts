@@ -149,3 +149,19 @@ export function skippedSections(report: TaskReport | null | undefined) {
     .map((state) => ({ state, title: TASK_STATE_TITLES[state], tasks: (report?.tasks ?? []).filter((task) => task.state === state) }))
     .filter((section) => section.tasks.length > 0);
 }
+
+/**
+ * Сильные стороны и зоны развития по правилу 2 из измеренных компетенций.
+ * Зоны развития — самые низкие среди тех, что ниже ожидаемого уровня. Сильные — самые высокие,
+ * строго выше зон развития и нуля: одна компетенция не стоит в обоих списках.
+ */
+export function pickHighlights<T extends { avg: number }>(measured: T[], count: number, expected: number) {
+  const ascending = [...measured].sort((left, right) => left.avg - right.avg);
+  const weaknesses = ascending.filter((item) => item.avg < expected).slice(0, count);
+  // Равный балл не делится на «сильный» и «слабый»: сильная сторона строго выше всех зон развития.
+  const ceiling = Math.max(0, ...weaknesses.map((item) => item.avg));
+  const strengths = ascending.reverse().filter((item) => item.avg > ceiling).slice(0, count);
+  return { strengths, weaknesses };
+}
+/** Подпись пустого списка сильных сторон или зон развития. */
+export const NOTHING_FOUND_YET = "Пока не выявлены";

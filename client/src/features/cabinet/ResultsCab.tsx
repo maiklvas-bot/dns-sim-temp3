@@ -145,12 +145,11 @@ export default function ResultsCab({ results, extras, view, onCabinet, menu }: R
             {tab === 0 ? (
               <div className="cab-stack cab-gap">
                 <P.RedFlags {...part} />
-                <SkippedNotice skipped={report.skipped} className="cab-pn" />
-                {staff && <SkippedList report={report.taskReport} className="cab-pn" />}
                 <div className="cab-split">
-                  <div className="cab-stack cab-gap"><P.Verdict {...part} /><P.Impactful {...part} /></div>
+                  <div className="cab-stack cab-gap"><P.Verdict {...part} /><SkippedNotice skipped={report.skipped} className="cab-pn" /><P.Impactful {...part} /></div>
                   <div className="cab-stack cab-gap"><P.Numbers {...part} /><P.Strengths {...part} /><P.Patterns {...part} /></div>
                 </div>
+                {staff && <SkippedList report={report.taskReport} className="cab-pn" />}
               </div>
             ) : tab === 1 ? (
               <div className="cab-stack cab-gap">

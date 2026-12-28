@@ -667,6 +667,7 @@ const pdfPauseSchema = z.object({
 const pdfVerdictSchema = z.object({
   level: pdfSafeText(120).optional().default(""),
   description: pdfSafeText(1000).optional().default(""),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 }).strict();
 
 const pdfImpactfulDecisionSchema = z.object({
@@ -703,6 +704,9 @@ export const pdfExportSchema = z.object({
   redFlags: z.array(pdfRedFlagSchema).max(20).optional().default([]),
   scoringRule: z.number().int().min(1).max(100).optional().default(1),
   measuredIds: z.array(pdfSafeText(120)).max(60).optional().default([]),
+  competencies: z.array(z.object({ id: pdfSafeText(120), name: pdfSafeText(200) }).strict()).max(60).optional().default([]),
+  strengthIds: z.array(pdfSafeText(120)).max(10).optional().default([]),
+  weaknessIds: z.array(pdfSafeText(120)).max(10).optional().default([]),
   ruleLabel: pdfSafeText(120).optional().default(""),
   skippedNotice: pdfSafeText(400).optional().default(""),
   skippedSections: z.array(z.object({

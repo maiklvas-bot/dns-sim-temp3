@@ -5,9 +5,9 @@ import type { SimulationState } from "@/context/SimulationContext";
 import { BarChart3, Brain, Target, Users } from "lucide-react";
 import { calculateSimulationScoreSummary } from "@shared/simulation-scoring";
 import { findRedFlags } from "@shared/competency-profile";
-import { ruleLabel, SCORING_RULE, skippedNotice, skippedSections, unansweredCalls, type TaskReport } from "@shared/skipped-tasks";
+import { ruleLabel, SCORING_RULE, skippedNotice, skippedSections, unansweredCalls, type TaskReport, pickHighlights } from "@shared/skipped-tasks";
 
-const EXPECTED_COMPETENCY_LEVEL = 4.0;
+export const EXPECTED_COMPETENCY_LEVEL = 4.0;
 
 function normalizeClientRating(value: unknown, fallback = 3.3) {
   const numeric = Number(value);
@@ -59,7 +59,17 @@ const NO_DATA_VERDICT = {
 };
 
 export function analyzePatterns(decisions: any[], rule = 1): { label: string; value: string; icon: ReactNode }[] {
-  if (!decisions || decisions.length === 0) return [];
+  // Правило 2: вывод только по измеренному, иначе «Недостаточно данных». Прежнее правило не меняется.
+  const unknown = NO_DATA_VERDICT.level;
+  if (!decisions || decisions.length === 0) {
+    if (rule !== SCORING_RULE) return [];
+    return [
+      { label: "Стиль управления", value: unknown, icon: <Users className="w-4 h-4" /> },
+      { label: "Подход к работе", value: unknown, icon: <Brain className="w-4 h-4" /> },
+      { label: "Фокус внимания", value: unknown, icon: <Target className="w-4 h-4" /> },
+      { label: "Качество решений", value: unknown, icon: <BarChart3 className="w-4 h-4" /> },
+    ];
+  }
   const patterns: { label: string; value: string; icon: ReactNode }[] = [];
 
   const delegationScores = decisions
@@ -69,10 +79,10 @@ export function analyzePatterns(decisions: any[], rule = 1): { label: string; va
     ? delegationScores.reduce((a, b) => a + b, 0) / delegationScores.length
     : 2.5;
 
-  // Правило 2: без измерения вывод о стиле не делается (раньше подставлялась середина шкалы).
-  if (rule !== SCORING_RULE || delegationScores.length > 0) patterns.push({
+  patterns.push({
     label: "Стиль управления",
-    value: avgDelegation >= 3.5 ? "Склонность к делегированию" : "Склонность делать всё самому",
+    value: rule === SCORING_RULE && delegationScores.length === 0 ? unknown
+      : avgDelegation >= 3.5 ? "Склонность к делегированию" : "Склонность делать всё самому",
     icon: <Users className="w-4 h-4" />,
   });
 
@@ -83,9 +93,10 @@ export function analyzePatterns(decisions: any[], rule = 1): { label: string; va
     ? planningScores.reduce((a, b) => a + b, 0) / planningScores.length
     : 2.5;
 
-  if (rule !== SCORING_RULE || planningScores.length > 0) patterns.push({
+  patterns.push({
     label: "Подход к работе",
-    value: avgPlanning >= 3.5 ? "Системный подход" : "Реактивное управление",
+    value: rule === SCORING_RULE && planningScores.length === 0 ? unknown
+      : avgPlanning >= 3.5 ? "Системный подход" : "Реактивное управление",
     icon: <Brain className="w-4 h-4" />,
   });
 
@@ -156,13 +167,16 @@ function buildCompetencyRows(source: Record<string, number>, measured: Record<st
     : 0;
   const sorted = [...counted].sort((a, b) => b.avg - a.avg);
 
+  const highlights = rule === SCORING_RULE
+    ? pickHighlights(counted, 3, EXPECTED_COMPETENCY_LEVEL)
+    : { strengths: sorted.slice(0, 3), weaknesses: sorted.slice(-3).reverse() };
+
   return {
     compScores,
     compScoresMap: Object.fromEntries(compScores.map((item) => [item.id, item.avg])),
     measuredIds: counted.map((item) => item.id),
     overallAvg,
-    strengths: sorted.slice(0, 3),
-    weaknesses: sorted.slice(-3).reverse(),
+    ...highlights,
     // В план развития попадает то, что не дотянуло до ожидаемого уровня.
     // Раньше сюда падало всё, кроме безупречной пятёрки, и план развития
     // выписывали даже там, где человек отвечал сильно.
@@ -346,6 +360,9 @@ export function buildPdfPayloadFromReport(
   return {
     scoringRule: report.scoringRule,
     measuredIds: report.measuredIds,
+    competencies: report.compScores.map(({ id, name }) => ({ id, name })),
+    strengthIds: report.strengths.map((item) => item.id),
+    weaknessIds: report.weaknesses.map((item) => item.id),
     ruleLabel: ruleLabel(report.scoringRule),
     skippedNotice: skippedNotice(report.skipped) ?? "",
     skippedSections: staff
@@ -378,7 +395,7 @@ export function buildPdfPayloadFromReport(
     avgScore: report.overallAvg,
     totalTimeMinutes: report.totalMinutes,
     pauses: report.pauseEntries,
-    verdict: { level: report.verdict.level, description: report.verdict.description },
+    verdict: { level: report.verdict.level, description: report.verdict.description, color: report.verdict.color },
     retestDate: report.retestDate,
     impactfulDecisions: report.impactfulDecisions.map((decision: any) => ({
       caseTitle: decision.caseTitle,

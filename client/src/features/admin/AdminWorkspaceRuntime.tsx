@@ -1519,7 +1519,7 @@ export default function AdminPage() {
                             <ul>
                               {insight.strongCompetencies.length > 0 ? insight.strongCompetencies.map((item) => (
                                 <li key={item.id}>{formatComparisonInsightItem(item)}</li>
-                              )) : <li>Недостаточно данных по компетенциям.</li>}
+                              )) : <li>{insight.emptyHighlights}</li>}
                             </ul>
                           </div>
                           <div>
@@ -1527,7 +1527,7 @@ export default function AdminPage() {
                             <ul>
                               {insight.weakCompetencies.length > 0 ? insight.weakCompetencies.map((item) => (
                                 <li key={item.id}>{formatComparisonInsightItem(item)}</li>
-                              )) : <li>Недостаточно данных по компетенциям.</li>}
+                              )) : <li>{insight.emptyHighlights}</li>}
                             </ul>
                           </div>
                         </div>

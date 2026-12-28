@@ -7,7 +7,7 @@ import { calculateSimulationScoreSummary } from "../shared/simulation-scoring";
 import {
   classifyTask,
   ignoredDecision,
-  possibleGain,
+  pickHighlights, possibleGain,
   type ShiftEnd,
   type TaskFacts,
 } from "../shared/skipped-tasks";
@@ -65,6 +65,21 @@ assert.equal(possibleGain(
   [{ contentId: "a", sourceType: "main_case", options: [{ score: 2 }, { score: 4 }] }, { contentId: "b", sourceType: "email", options: [{ score: 5 }] }],
   { difficulty: "medium", settings: { caseWeights: { a: 50 } } },
 ), 7);
+
+// Правило 2: измеренный ноль не бывает сильной стороной, компетенция не стоит в обоих списках.
+const picked = (values: number[], count = 3) => {
+  const { strengths, weaknesses } = pickHighlights(values.map((avg, id) => ({ id, avg })), count, 4);
+  return [strengths.map((item) => item.avg), weaknesses.map((item) => item.avg)];
+};
+assert.deepEqual(picked([0, 0, 0, 0]), [[], [0, 0, 0]]);
+assert.deepEqual(picked([3, 3, 3]), [[], [3, 3, 3]]);
+assert.deepEqual(picked([5, 0]), [[5], [0]]);
+assert.deepEqual(picked([5, 4.5, 4]), [[5, 4.5, 4], []]);
+assert.deepEqual(picked([5, 4, 3, 2, 1, 0]), [[5, 4, 3], [0, 1, 2]]);
+assert.deepEqual(picked([3, 0], 2), [[], [0, 3]]);
+// Равные баллы не делятся: сильная сторона строго выше каждой из зон развития.
+assert.deepEqual(picked([3, 3, 3], 2), [[], [3, 3]]);
+assert.deepEqual(picked([4.5, 3, 3, 3], 3), [[4.5], [3, 3, 3]]);
 
 // Очередь показа: при обрыве то же уходит ещё раз, повторы не дублируются, отказ по существу не повторяется.
 void (async () => {

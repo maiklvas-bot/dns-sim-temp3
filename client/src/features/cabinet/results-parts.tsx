@@ -1,4 +1,5 @@
 /** Блоки итогов нового вида: из них собраны пять вкладок и предпросмотр. */
+import { NOTHING_FOUND_YET } from "@shared/skipped-tasks";
 import { BookOpen } from "lucide-react";
 import CompetencyRadar from "@/components/competency-radar";
 import { EXTENDED_IPR, TYPE_ICONS, getLearningBenefit } from "@/components/development-plan";
@@ -128,7 +129,7 @@ export function Impactful({ results }: PartProps) {
 
 export function Strengths({ results }: PartProps) {
   const { strengths } = results.report;
-  const list = (items: typeof strengths, className: string) => items.map((item) => (
+  const list = (items: typeof strengths, className: string) => items.length === 0 ? <p className="cab-mute">{NOTHING_FOUND_YET}</p> : items.map((item) => (
     <div key={item.id} className="cab-row cab-line">
       <span className="cab-sp">{item.name}</span>
       <b className={`cab-n ${className}`}>{one(item.avg)}</b>

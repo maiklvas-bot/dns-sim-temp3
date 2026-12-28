@@ -144,7 +144,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                     <div key={title}>
                       <h3>{title}</h3>
                       <ul className="adm-ul">
-                        {items.length > 0 ? items.map((item) => <li key={item.id}>{formatComparisonInsightItem(item)}</li>) : <li>Недостаточно данных по компетенциям.</li>}
+                        {items.length > 0 ? items.map((item) => <li key={item.id}>{formatComparisonInsightItem(item)}</li>) : <li>{insight.emptyHighlights}</li>}
                       </ul>
                     </div>
                   ))}
