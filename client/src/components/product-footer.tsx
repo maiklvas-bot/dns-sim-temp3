@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
  * Используем cn (tailwind-merge), чтобы переданный position корректно перекрывал базовый relative.
  */
 export function ProductFooter({
-  version = "Product UI v4.2",
+  version = "Product UI v4.3",
   className = "",
   onVersionClick,
   licenses = false,

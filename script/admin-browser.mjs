@@ -566,6 +566,12 @@ async function cases(admin, tag) {
   await page.getByRole("dialog").getByText("Пошаговая инструкция").waitFor();
   await assertPlainWords(page.getByRole("dialog"), "окно кейса");
   await shot(page, `cases-wiki-${tag}`);
+  const gap = await page.getByRole("dialog").evaluate((node) => {
+    const header = node.querySelector("h2").parentElement;
+    const textRight = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
+    return node.querySelector(':scope > button[class*="absolute"]').getBoundingClientRect().left - textRight;
+  });
+  assert.ok(gap >= 8, `крестик окна «Wiki раздела» налезает на шапку: зазор ${gap}px`);
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await id("adm-case-delete").click();

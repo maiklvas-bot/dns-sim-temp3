@@ -40,8 +40,8 @@ services:
       SQLITE_PATH: /app/data/data.db
       # Синхронизация staff-аккаунтов из env
       SYNC_STAFF_FROM_ENV: "true"
-      # Живой магазин на двух мониторах: off | on
-      STORE_SCENE: ${STORE_SCENE:-off}
+      # Новый вид: on (по умолчанию). STORE_SCENE=off в .env возвращает прежний вид
+      STORE_SCENE: ${STORE_SCENE:-on}
     ports:
       # Привязка к localhost для безопасности (через Nginx проксируется наружу)
       - "127.0.0.1:${APP_PORT:-5000}:${PORT:-5000}"
