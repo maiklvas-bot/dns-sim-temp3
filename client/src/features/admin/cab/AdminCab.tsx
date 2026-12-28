@@ -8,7 +8,7 @@ import { ReleaseHistoryDialog } from "@/components/release-history-dialog";
 import { useStaffExit } from "@/hooks/useStaffExit";
 import { useStaffService } from "@/hooks/useStaffService";
 import { useDnsTheme } from "@/components/theme-toggle";
-import { CabShell, CabTheme, type CabMenu } from "../../cabinet/CabShell";
+import { CabShell, CabTheme, useCabTheme, type CabMenu } from "../../cabinet/CabShell";
 import { Feedback } from "../../cabinet/StaffServiceDialogs";
 import { AdminWiki } from "../components/AdminWiki";
 import { useAuditLog } from "../hooks/useAuditLog";
@@ -17,6 +17,9 @@ import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 import type { AdminTabKey } from "../admin-types";
 import AdminHome from "./AdminHome";
 import AdminJournal from "./AdminJournal";
+import { SignalCreationWizard } from "../cases/SignalCreationWizard";
+import AdminChannels from "./AdminChannels";
+import AdminSchedule from "./AdminSchedule";
 import AdminComparison from "./AdminComparison";
 import AdminResults from "./AdminResults";
 import AdminSettings, { SETTINGS_SECTIONS, type SettingsSection } from "./AdminSettings";
@@ -25,7 +28,7 @@ import UnsavedDialog from "./UnsavedDialog";
 import "@/styles/admin-cabinet.css";
 
 /** Разделы, у которых уже есть новый экран; остальные пока открываются прежним видом. */
-export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users", "settings", "results", "comparison"]);
+export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users", "settings", "results", "comparison", "schedule", "channels"]);
 
 export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const [, navigate] = useLocation();
@@ -37,11 +40,19 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const staff = useStaffAccounts();
   const { tab, setTab, showAdminWiki, setShowAdminWiki, error, notice } = admin;
 
+  const look = useCabTheme();
   const [section, setSection] = useState<SettingsSection>("rhythm");
   const screen = showAdminWiki ? "help" : log ? "log" : tab;
 
   // Несохранённое на экране: уход спрашивает подтверждение, «Обновить» и закрытие вкладки тоже.
-  const dirty = tab === "settings" && admin.settingsDirty;
+  const drafts = tab === "schedule" ? [admin.drafts.schedule]
+    : tab === "channels" ? [admin.drafts[admin.channelTab], admin.drafts.chat]
+      : [];
+  const dirty = (tab === "settings" && admin.settingsDirty) || drafts.some((item) => item.dirty);
+  const discard = () => {
+    if (tab === "settings") admin.discardSettings();
+    drafts.forEach((item) => item.dirty && item.discard());
+  };
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const guard = (action: () => void) => () => (dirty ? setLeave(() => action) : action());
   useEffect(() => {
@@ -124,13 +135,34 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
               : screen === "settings" ? <AdminSettings admin={admin} section={section} onSection={setSection} />
               : screen === "results" ? <AdminResults admin={admin} onCompare={() => open("comparison")} />
               : screen === "comparison" ? <AdminComparison admin={admin} onPick={() => open("results")} />
+              : screen === "schedule" ? <AdminSchedule admin={admin} />
+              : screen === "channels" ? <AdminChannels admin={admin} guard={guard} />
               : <AdminHome admin={admin} onOpen={open} />}
         </main>
       </CabShell>
+      <SignalCreationWizard
+        className={`${look.scope} adm-legacy adm-legacy-dialog`}
+        open={admin.signalWizardOpen}
+        mode={admin.signalWizardMode}
+        step={admin.signalWizardStep}
+        draft={admin.signalWizardDraft}
+        competencies={admin.competencies}
+        chats={admin.chats}
+        emailSenderOptions={admin.emailSenderOptions}
+        emailDepartmentOptions={admin.emailDepartmentOptions}
+        messengerSenderOptions={admin.messengerSenderOptions}
+        messengerRoleOptions={admin.messengerRoleOptions}
+        videoSenderOptions={admin.videoSenderOptions}
+        videoRoleOptions={admin.videoRoleOptions}
+        onOpenChange={admin.setSignalWizardOpen}
+        onStepChange={admin.setSignalWizardStep}
+        onDraftChange={admin.setSignalWizardDraft}
+        onConfirm={admin.confirmSignalWizard}
+      />
       {leave && (
         <UnsavedDialog
           onStay={() => setLeave(null)}
-          onLeave={() => { admin.discardSettings(); setLeave(null); leave(); }}
+          onLeave={() => { discard(); setLeave(null); leave(); }}
         />
       )}
       {service.feedbackOpen && <CabFeedback service={service} />}

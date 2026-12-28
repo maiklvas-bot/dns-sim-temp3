@@ -38,6 +38,7 @@ export function SignalCreationWizard({
   onStepChange,
   onDraftChange,
   onConfirm,
+  className = "",
 }: {
   open: boolean;
   mode: ChannelTab;
@@ -55,6 +56,8 @@ export function SignalCreationWizard({
   onStepChange: (step: number) => void;
   onDraftChange: (draft: EmailCase | MessengerCase | VideoCase) => void;
   onConfirm: () => void | Promise<void>;
+  /** Окно живёт порталом: новый вид передаёт сюда свои классы темы. */
+  className?: string;
 }) {
   const competencyOptions = competencies.map((competency) => ({
     value: competency.id,
@@ -83,7 +86,7 @@ export function SignalCreationWizard({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl border-[#2a3a4e] bg-[#1a2435] text-white">
+      <DialogContent className={`max-w-4xl border-[#2a3a4e] bg-[#1a2435] text-white ${className}`}>
         <DialogHeader>
           <DialogTitle>{wizardConfig.title}</DialogTitle>
           <DialogDescription className="text-[#8aa2c4]">

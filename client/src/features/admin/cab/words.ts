@@ -1,5 +1,5 @@
 /** Служебные слова данных — по-русски. Только для нового вида. */
-const SOURCE_NAMES: Record<string, string> = { main_case: "Звонок", email: "Почта", messenger: "Мессенджер", video: "Видео" };
+const SOURCE_NAMES: Record<string, string> = { main_case: "Звонок", email: "Почта", messenger: "ТёркоГрамм", video: "Видео" };
 
 export const sourceName = (value: string) => SOURCE_NAMES[value] || value;
 

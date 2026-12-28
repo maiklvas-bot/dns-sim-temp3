@@ -59,3 +59,34 @@
 /* Шапка с действиями остаётся на виду при прокрутке. */
 .cab2 .cab-main.adm-cab { padding-top: 0; }
 .cab2 .cab-main.adm-cab > .cab-hd { position: sticky; top: 0; z-index: 6; margin-top: 20px; background: var(--cab-opaque); }
+
+/* Лента дня и каналы. */
+.cab-scope .adm-schedule td { vertical-align: top; }
+.cab-scope .adm-schedule th { vertical-align: bottom; line-height: 1.25; font-size: 13px; padding-right: 8px; }
+.cab-scope .adm-schedule td { padding-right: 8px; }
+.cab-scope .adm-event { min-width: 200px; }
+.cab-scope .adm-event b, .cab-scope .adm-event > small:last-child { display: block; }
+.cab-scope input.adm-num { width: 100%; min-width: 68px; max-width: 110px; padding-left: 10px; padding-right: 8px; }
+.cab-scope .adm-channel { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(190px, 260px) minmax(0, 1fr) minmax(230px, 320px); }
+.cab-scope .adm-channel .cab-pn { padding: 18px; }
+.cab-scope .adm-channel > :first-child > .cab-stack { max-height: 68vh; overflow-y: auto; padding: 3px; }
+.cab-scope .adm-channel .cab-tile { flex: none; text-align: left; }
+.cab-scope .adm-channel .cab-tile b { font-size: 15px; overflow-wrap: anywhere; }
+.cab-scope .adm-influence .adm-comp { grid-template-columns: minmax(90px, 1fr) minmax(40px, 0.8fr) 32px; gap: 8px; font-size: 14px; }
+.cab-scope .adm-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 1500px) {
+  .cab-scope .adm-channel { grid-template-columns: minmax(180px, 230px) minmax(0, 1fr); }
+  .cab-scope .adm-channel > .adm-influence { grid-column: 2; }
+}
+
+/* Части прежнего кабинета: цвета из токенов нового вида. */
+.cab-scope .adm-legacy.dns-product-shell { position: static; min-height: 0; overflow: visible; padding: 0; background: none; }
+.adm-legacy [class*="bg-[#"] { background-color: var(--cab-fill) !important; }
+.adm-legacy [class*="border-[#"] { border-color: var(--cab-fill-hover) !important; }
+.adm-legacy [class*="text-[#"], .adm-legacy .text-white, .adm-legacy h2, .adm-legacy h3, .adm-legacy h4 { color: var(--glass-ink) !important; }
+.adm-legacy :is([class*="text-[#8890a8]"], [class*="text-[#8aa2c4]"], [class*="text-[#9aabc6]"], [class*="text-[#9fb0ca]"], [class*="text-[#70829d]"], [class*="text-[#6f829e]"], [class*="text-[#7f91ad]"], [class*="text-[#91a2bd]"]) { color: var(--cab-ink2) !important; }
+.adm-legacy :is(button[class*="bg-[#f68b1f]"], button[class*="bg-[#00d4aa]"], button[class*="bg-[#4a9eff]"]) { background: var(--glass-accent-fill) !important; color: var(--glass-accent-ink) !important; }
+.adm-legacy :is(input, select, textarea) { background-color: var(--glass-down) !important; color: var(--glass-ink) !important; border-color: var(--cab-fill-hover) !important; }
+.adm-legacy.dns-product-shell::before, .adm-legacy.dns-product-shell::after { display: none; }
+/* Окна прежнего кабинета живут вне области нового вида: берут переменные темы с body. */
+.adm-legacy-dialog { background: var(--cab-opaque) !important; color: var(--glass-ink) !important; border-color: var(--cab-fill-hover) !important; }

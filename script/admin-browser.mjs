@@ -275,6 +275,8 @@ async function newView(browser, base) {
       await homeUsersLog(admin, tag);
       await settings(admin, tag);
       await results(admin, tag);
+      await schedule(admin, tag);
+      await channels(admin, tag);
       if (tag === `${SIZES.at(-1)[0]}-${THEMES.at(-1)}`) await removeResult(admin);
       assert.deepEqual(admin.errors, [], `${tag}\n${admin.errors.join("\n")}`);
       await admin.context.close();
@@ -391,6 +393,148 @@ async function removeResult(admin) {
   admin.errors.splice(0, admin.errors.length, ...gone);
 }
 
+async function schedule(admin, tag) {
+  const { page } = admin;
+  const id = (value) => page.getByTestId(value);
+  await open(page, "scenario");
+  const rows = page.locator("[data-testid=adm-schedule] tbody tr");
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 34, "в ленте дня не все события");
+  await screen(admin, "schedule", tag);
+  const first = () => rows.first().getAttribute("data-row");
+  const before = await first();
+  await rows.first().getByRole("button", { name: "Ниже" }).click();
+  assert.notEqual(await first(), before, "порядок не изменился");
+  await open(page, "dashboard");
+  await id("adm-unsaved").waitFor();
+  await id("adm-stay").click();
+  await id("adm-schedule-discard").click();
+  assert.equal(await first(), before, "порядок не вернулся");
+  await rows.first().locator("[data-field=decisionDeadlineSeconds]").fill("200");
+  await id("adm-schedule-auto").click();
+  await open(page, "dashboard");
+  await id("adm-leave").click();
+  await screen(admin, "dashboard", tag);
+}
+
+async function channels(admin, tag) {
+  const { page } = admin;
+  const id = (value) => page.getByTestId(value);
+  const signals = page.locator("[data-testid=adm-signals] button");
+  await open(page, "scenario", "email");
+  await signals.first().waitFor();
+  assert.equal(await signals.count(), 8);
+  await screen(admin, "channels", `email-${tag}`);
+  const subject = await id("adm-signal-subject").inputValue();
+  await id("adm-signal-subject").fill(`${subject} — правка`);
+  await signals.nth(1).click();
+  await id("adm-unsaved").waitFor();
+  await id("adm-stay").click();
+  assert.equal(await id("adm-signal-subject").inputValue(), `${subject} — правка`);
+  assert.equal((await save(admin, id("adm-signal-save"), "/api/admin/email-cases")).subject, `${subject} — правка`);
+  await id("adm-signal-discard").waitFor({ state: "detached" });
+  await id("adm-signal-subject").fill(subject);
+  await save(admin, id("adm-signal-save"), "/api/admin/email-cases");
+
+  const parts = page.getByRole("group", { name: "Раздел редактора" });
+  await parts.getByRole("button", { name: /Ответы/ }).click();
+  await screen(admin, "channels", `email-options-${tag}`);
+  await parts.getByRole("button", { name: "Сроки и звук" }).click();
+  await screen(admin, "channels", `email-timing-${tag}`);
+  await parts.getByRole("button", { name: "Что увидит участник" }).click();
+
+  // Новое письмо мастером, потом удаление через подтверждение.
+  await id("adm-signal-new").click();
+  const wizard = page.getByRole("dialog");
+  await wizard.locator("input").first().fill(`Проба ${tag}`);
+  await shot(page, `wizard-${tag}`);
+  await wizard.getByRole("button", { name: "Далее" }).click();
+  await wizard.getByRole("button", { name: "Далее" }).click();
+  await shot(page, `wizard-time-${tag}`);
+  await save(admin, wizard.getByRole("button", { name: "Создать и сохранить" }), "/api/admin/email-cases");
+  await wizard.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-signals] button").length === 9);
+  await page.waitForFunction((text) => document.querySelector("[data-testid=adm-signal-subject]")?.value === text, `Проба ${tag}`);
+  await id("adm-signal-delete").click();
+  await shot(page, `signal-confirm-${tag}`);
+  await id("adm-signal-confirm-no").click();
+  assert.equal(await signals.count(), 9);
+  await id("adm-signal-delete").click();
+  await id("adm-signal-confirm-yes").click();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-signals] button").length === 8);
+
+  await open(page, "messenger");
+  await id("adm-signal-message").waitFor();
+  await screen(admin, "channels", `messenger-${tag}`);
+  await id("adm-chats").click();
+  await id("adm-chats-dialog").waitFor();
+  await shot(page, `chats-${tag}`);
+  await id("adm-chat-new").click();
+  await id("adm-chat-name").fill(`Проба ${tag}`);
+  await id("adm-chat-members").pressSequentially("Анна, Борис");
+  const chat = await save(admin, id("adm-chat-save"), "/api/admin/chats");
+  assert.deepEqual(chat.members, ["Анна", "Борис"]);
+  await id("adm-chat-delete").click();
+  await id("adm-chat-yes").click();
+  await id("adm-chats-dialog").getByRole("button", { name: `Проба ${tag}` }).waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+
+  await open(page, "video");
+  await id("adm-signal-situation").waitFor();
+  await screen(admin, "channels", `video-${tag}`);
+}
+
+/** Расписание и письмо канала: прежний и новый вид шлют одни и те же тела. */
+async function sameContent(browser, base) {
+  const sent = [];
+  for (const size of [[1000, 700], SIZES[1]]) {
+    const fresh = size[0] >= 1024;
+    const admin = await adminPage(browser, base, size, "dark");
+    const { page } = admin;
+    const posted = [];
+    await page.route((url) => url.pathname.startsWith("/api/admin/"), (route) => {
+      const request = route.request();
+      if (request.method() === "GET") return route.continue();
+      posted.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() });
+      const body = request.postDataJSON();
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: body?.id }) });
+    });
+    const oldNav = (name) => page.locator(".dns-admin-structure-nav").getByRole("button", { name }).click();
+    const count = async (n) => { for (let i = 0; posted.length < n && i < 200; i += 1) await page.waitForTimeout(100); assert.equal(posted.length, n); };
+    if (fresh) {
+      await open(page, "scenario");
+      await page.locator("[data-testid=adm-schedule] tbody tr").first().locator("[data-field=decisionDeadlineSeconds]").fill("200");
+      await page.getByTestId("adm-schedule-save").click();
+    } else {
+      await oldNav("Расписание");
+      await page.locator(".dns-admin-shell").getByText("Срок решения, сек").first().locator("xpath=..").locator("input").fill("200");
+      await page.getByRole("button", { name: "Сохранить расписание" }).click();
+    }
+    await count(34);
+    await page.waitForTimeout(800);
+    if (fresh) {
+      await open(page, "email");
+      await page.getByTestId("adm-signal-save").click();
+      await count(35);
+      await page.getByTestId("adm-signal-delete").click();
+      await page.getByTestId("adm-signal-confirm-yes").click();
+    } else {
+      await oldNav("Каналы");
+      await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+      await count(35);
+      await page.waitForTimeout(800);
+      await page.getByRole("button", { name: "Удалить", exact: true }).last().click();
+    }
+    await count(36);
+    assert.deepEqual(admin.errors, [], admin.errors.join("\n"));
+    sent.push(posted);
+    await admin.context.close();
+  }
+  const strip = (value) => JSON.parse(JSON.stringify(value, (key, item) => (key === "updatedAt" ? undefined : item)));
+  assert.equal(sent[0][0].body.timing.decisionDeadlineSeconds, 200);
+  assert.deepEqual(strip(sent[1]), strip(sent[0]), "расписание или каналы расходятся с прежним видом");
+}
+
 /** Подписи радара целиком внутри своей панели. */
 async function assertRadarLabels(page) {
   const outside = await page.locator(".adm-radar").evaluate((box) => {
@@ -488,6 +632,7 @@ try {
         await oldView(browser, server.base, [1000, 700], "narrow");
         await sameSettings(browser, server.base);
         await sameRequests(browser, server.base);
+        await sameContent(browser, server.base);
         await newView(browser, server.base);
       } else {
         await oldView(browser, server.base, SIZES[1], "off");

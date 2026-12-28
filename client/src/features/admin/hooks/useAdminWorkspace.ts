@@ -46,6 +46,7 @@ import {
   createEmptyMessenger,
   createEmptyVideo,
 } from "../admin-model";
+import { useTrackedDraft } from "./useTrackedDraft";
 
 /** Состояние и действия кабинета администратора: один на прежний и новый вид. */
 export function useAdminWorkspace({ keepUnsaved = false }: {
@@ -77,11 +78,16 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   const [auditHistoryOpen, setAuditHistoryOpen] = useState(false);
   const [signalWizardStep, setSignalWizardStep] = useState(0);
   const [signalWizardMode, setSignalWizardMode] = useState<ChannelTab>("email");
-  const [caseDraft, setCaseDraft] = useState<SimCase | null>(null);
-  const [emailDraft, setEmailDraft] = useState<EmailCase | null>(null);
-  const [messengerDraft, setMessengerDraft] = useState<MessengerCase | null>(null);
-  const [videoDraft, setVideoDraft] = useState<VideoCase | null>(null);
-  const [chatDraft, setChatDraft] = useState<ChatInfo | null>(null);
+  const caseState = useTrackedDraft<SimCase | null>(null);
+  const { draft: caseDraft, setDraft: setCaseDraft } = caseState;
+  const emailState = useTrackedDraft<EmailCase | null>(null);
+  const { draft: emailDraft, setDraft: setEmailDraft } = emailState;
+  const messengerState = useTrackedDraft<MessengerCase | null>(null);
+  const { draft: messengerDraft, setDraft: setMessengerDraft } = messengerState;
+  const videoState = useTrackedDraft<VideoCase | null>(null);
+  const { draft: videoDraft, setDraft: setVideoDraft } = videoState;
+  const chatState = useTrackedDraft<ChatInfo | null>(null);
+  const { draft: chatDraft, setDraft: setChatDraft } = chatState;
   const [settingsDraft, setSettingsDraft] = useState<Record<string, any>>(() => normalizeSettingsDraft({}));
   // Что пришло с сервера: по расхождению с этим видно несохранённое.
   const settingsBaseline = useRef("");
@@ -105,7 +111,8 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   const [activePreviewKey, setActivePreviewKey] = useState<string | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const [signalWizardDraft, setSignalWizardDraft] = useState<EmailCase | MessengerCase | VideoCase>(() => createEmptyEmail(1));
-  const [scheduleDraft, setScheduleDraft] = useState<ScheduleRow[]>([]);
+  const scheduleState = useTrackedDraft<ScheduleRow[]>([]);
+  const { draft: scheduleDraft, setDraft: setScheduleDraft } = scheduleState;
   const [comparisonSelection, setComparisonSelection] = useState<number[]>([]);
   const [mailDialog, setMailDialog] = useState<{ rowId: number; mode: "contact" | "results" | "training" } | null>(null);
   // диагностика SMTP из вкладки «Настройки»: конфиг + живое соединение, без отправки письма
@@ -155,7 +162,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       }
     }
     if (contentQuery.data) {
-      setScheduleDraft(buildScheduleRows(contentQuery.data));
+      scheduleState.load(buildScheduleRows(contentQuery.data), keepUnsaved);
     }
     if (resultsQuery.data && !selectedResultId && resultsQuery.data[0]) {
       setSelectedResultId(resultsQuery.data[0].id);
@@ -169,28 +176,28 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       return;
     }
     const found = contentQuery.data?.cases?.find((item: SimCase) => item.id === selectedCaseId);
-    setCaseDraft(found ? deepClone(found) : null);
+    caseState.load(found ? deepClone(found) : null, keepUnsaved);
     setSelectedCaseCycleIndex(0);
   }, [selectedCaseId, contentQuery.data?.cases]);
 
   useEffect(() => {
     const found = contentQuery.data?.emailCases?.find((item: EmailCase) => item.id === selectedEmailId);
-    setEmailDraft(found ? deepClone(found) : null);
+    emailState.load(found ? deepClone(found) : null, keepUnsaved);
   }, [selectedEmailId, contentQuery.data?.emailCases]);
 
   useEffect(() => {
     const found = contentQuery.data?.messengerCases?.find((item: MessengerCase) => item.id === selectedMessengerId);
-    setMessengerDraft(found ? deepClone(found) : null);
+    messengerState.load(found ? deepClone(found) : null, keepUnsaved);
   }, [selectedMessengerId, contentQuery.data?.messengerCases]);
 
   useEffect(() => {
     const found = contentQuery.data?.messengerChats?.find((item: ChatInfo) => item.id === selectedChatId);
-    setChatDraft(found ? deepClone(found) : null);
+    chatState.load(found ? deepClone(found) : null, keepUnsaved);
   }, [selectedChatId, contentQuery.data?.messengerChats]);
 
   useEffect(() => {
     const found = contentQuery.data?.videoCases?.find((item: VideoCase) => item.id === selectedVideoId);
-    setVideoDraft(found ? deepClone(found) : null);
+    videoState.load(found ? deepClone(found) : null, keepUnsaved);
   }, [selectedVideoId, contentQuery.data?.videoCases]);
 
   useEffect(() => {
@@ -515,6 +522,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     try {
       if (tab === "cases" && caseDraft) {
         const response = await apiRequest("POST", "/api/admin/cases", caseDraft);
+        caseState.markSaved(caseDraft);
         const payload = await response.json();
         setSelectedCaseId(payload.id);
         const issueCount = Array.isArray(payload.validationIssues) ? payload.validationIssues.length : 0;
@@ -524,16 +532,19 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       }
       if (tab === "channels" && channelTab === "email" && emailDraft) {
         const response = await apiRequest("POST", "/api/admin/email-cases", emailDraft);
+        emailState.markSaved(emailDraft);
         const payload = await response.json();
         setSelectedEmailId(payload.id);
       }
       if (tab === "channels" && channelTab === "messenger" && messengerDraft) {
         const response = await apiRequest("POST", "/api/admin/messenger-cases", messengerDraft);
+        messengerState.markSaved(messengerDraft);
         const payload = await response.json();
         setSelectedMessengerId(payload.id);
       }
       if (tab === "channels" && channelTab === "video" && videoDraft) {
         const response = await apiRequest("POST", "/api/admin/video-cases", videoDraft);
+        videoState.markSaved(videoDraft);
         const payload = await response.json();
         setSelectedVideoId(payload.id);
       }
@@ -567,7 +578,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
       const publishedDraft = { ...caseDraft, isActive: true };
       const response = await apiRequest("POST", "/api/admin/cases", publishedDraft);
       const payload = await response.json();
-      setCaseDraft(publishedDraft);
+      caseState.load(publishedDraft);
       setSelectedCaseId(payload.id);
       await invalidateRuntimeContent();
       // Публикация меняет isActive, но не qaStatus, поэтому серверный гейт её не блокирует —
@@ -735,6 +746,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
         }
       }
 
+      scheduleState.markSaved(scheduleDraft);
       await invalidateRuntimeContent();
     } catch (err: any) {
       setError(err.message || "Не удалось сохранить расписание");
@@ -745,7 +757,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
 
   const startCaseCreation = () => {
     const draft = createEmptyCase((contentQuery.data?.cases?.length || 0) + 1);
-    setCaseDraft(draft);
+    caseState.start(draft);
     setSelectedCaseId("");
     setSelectedCaseCycleIndex(0);
     setCaseEditorOpen(true);
@@ -795,7 +807,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
         clearDraftFromStorage(DRAFT_STORAGE_KEYS.signalWizard);
         await invalidateRuntimeContent();
         setSelectedEmailId(savedId);
-        setEmailDraft({ ...nextDraft, id: savedId });
+        emailState.load({ ...nextDraft, id: savedId });
         setSignalWizardOpen(false);
       } catch (err: any) {
         setError(err.message || "Не удалось создать письмо. Черновик сохранён в браузере.");
@@ -815,7 +827,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
         clearDraftFromStorage(DRAFT_STORAGE_KEYS.signalWizard);
         await invalidateRuntimeContent();
         setSelectedMessengerId(savedId);
-        setMessengerDraft({ ...nextDraft, id: savedId });
+        messengerState.load({ ...nextDraft, id: savedId });
         setSignalWizardOpen(false);
       } catch (err: any) {
         setError(err.message || "Не удалось создать сообщение. Черновик сохранён в браузере.");
@@ -835,7 +847,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
         clearDraftFromStorage(DRAFT_STORAGE_KEYS.signalWizard);
         await invalidateRuntimeContent();
         setSelectedVideoId(savedId);
-        setVideoDraft({ ...nextDraft, id: savedId });
+        videoState.load({ ...nextDraft, id: savedId });
         setSignalWizardOpen(false);
       } catch (err: any) {
         setError(err.message || "Не удалось создать видеосигнал. Черновик сохранён в браузере.");
@@ -1066,6 +1078,7 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
     try {
       const response = await apiRequest("POST", "/api/admin/chats", chatDraft);
       const payload = await response.json();
+      chatState.markSaved(chatDraft);
       setSelectedChatId(payload.id);
       await queryClient.invalidateQueries({ queryKey: ["/api/staff/content"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/simulation-content"] });
@@ -1092,6 +1105,14 @@ export function useAdminWorkspace({ keepUnsaved = false }: {
   const contentLoaded = !!contentQuery.data;
 
   return {
+    drafts: {
+      case: caseState,
+      email: emailState,
+      messenger: messengerState,
+      video: videoState,
+      chat: chatState,
+      schedule: scheduleState,
+    },
     tab,
     setTab,
     channelTab,
