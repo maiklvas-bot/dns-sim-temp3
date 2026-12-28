@@ -19,6 +19,7 @@ export function FloatingCard({
   gap = 12,
   children,
   className = "",
+  above = false,
 }: {
   /** Точка привязки в координатах окна — обычно позиция курсора или кнопки. */
   anchor: { x: number; y: number };
@@ -26,6 +27,8 @@ export function FloatingCard({
   gap?: number;
   children: ReactNode;
   className?: string;
+  /** Раскрыть вверх от точки: высота измеряется, угадывать её не нужно. */
+  above?: boolean;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
@@ -44,7 +47,7 @@ export function FloatingCard({
       }
 
       let top = anchor.y + gap;
-      if (top + height + margin > window.innerHeight) {
+      if (above || top + height + margin > window.innerHeight) {
         top = Math.max(margin, anchor.y - height - gap);
       }
 
@@ -54,7 +57,7 @@ export function FloatingCard({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [anchor.x, anchor.y, gap, width]);
+  }, [above, anchor.x, anchor.y, gap, width]);
 
   if (typeof document === "undefined") {
     return null;

@@ -218,6 +218,8 @@ export class StoreHall {
     if (d >= 30 && minutes > this.clockStart.minutes) this.minutesPerSecond = (minutes - this.clockStart.minutes) / d;
   }
 
+  /** Шаги: кто-то подошёл. Когда звучать, решает хозяин (не поверх звонка и речи). */
+  steps() { if (!this.dead && !this.readOnly) this.audio.steps(); }
   /** В тексте сигнала сказано про очередь: она появляется у кассы. */
   surge(n: number) { this.whenStarted(() => this.sim!.surge(n)); }
   sendToCash() { this.whenStarted(() => { this.sim!.sendToCash(); this.render(); }); }

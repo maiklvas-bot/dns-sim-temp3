@@ -1,6 +1,6 @@
 /** Тексты стола и отчёт зала: имена и роли, обрезка по словам, деньги, вторая касса, хранение итога. */
 import assert from "node:assert/strict";
-import { clipWords, hallMarkZone, lowerRole, mentionsSecondCash, money, splitSource } from "../client/src/features/simulation/desk/desk-text";
+import { clipWords, hallMarkZone, lowerRole, mentionsSecondCash, money, pausedSeconds, pauseStopNotice, pauseWouldEndShift, splitSource } from "../client/src/features/simulation/desk/desk-text";
 import { emptyReport, loadReport, mergeReport, saveReport } from "../client/src/features/simulation/desk/hall-report";
 
 let passed = 0;
@@ -60,6 +60,33 @@ check("отчёт зала переживает перезагрузку и сб
   assert.deepEqual(loadReport("b", store), emptyReport());
   map.set("dns-desk-hall", "{");
   assert.deepEqual(loadReport("a", store), emptyReport());
+});
+
+const done = (seconds: number) => ({ startedAtUnixMs: 0, endedAtUnixMs: seconds * 1000, durationSeconds: seconds });
+const running = { startedAtUnixMs: 1_000_000, endedAtUnixMs: null, durationSeconds: 0 };
+
+check("пауза: идущая входит в сумму, предел 30 минут виден и до паузы, и на паузе", () => {
+  const now = running.startedAtUnixMs + 600_000;
+  assert.equal(pausedSeconds([done(100), running], now), 700);
+  assert.equal(pauseWouldEndShift({ isPaused: true, pauses: [done(1200), running] }, now), false, "ровно 30 минут ещё можно");
+  assert.equal(pauseWouldEndShift({ isPaused: true, pauses: [done(1201), running] }, now), true);
+  assert.equal(pauseWouldEndShift({ isPaused: false, pauses: [done(1800)] }, now), true);
+  assert.equal(pauseWouldEndShift({ isPaused: false, pauses: [done(1799)] }, now), false);
+});
+
+check("пауза: пять раз можно, шестое нажатие завершает смену", () => {
+  const five = Array.from({ length: 5 }, () => done(1));
+  assert.equal(pauseWouldEndShift({ isPaused: false, pauses: five.slice(1) }), false);
+  assert.equal(pauseWouldEndShift({ isPaused: false, pauses: five }), true);
+  assert.equal(pauseWouldEndShift({ isPaused: true, pauses: five }, 0), false);
+});
+
+check("причина остановки по паузам называется в обоих случаях", () => {
+  const press = "Симуляция остановлена: превышены ограничения по паузам (макс. 5 пауз и 30 минут суммарно).";
+  const resume = "Симуляция завершена из-за нарушения правил пауз: более 5 пауз или более 30 минут суммарно.";
+  assert.equal(pauseStopNotice(press), press);
+  assert.equal(pauseStopNotice(resume), resume);
+  assert.equal(pauseStopNotice("Позвал второго кассира"), undefined);
 });
 
 console.log(`desk-text-check: ${passed} проверок пройдено`);

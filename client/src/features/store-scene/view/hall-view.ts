@@ -112,6 +112,8 @@ export function createHallView(container: HTMLElement, handlers: ViewHandlers): 
       const [level, text] = problem(s, k), mark = sim.marks.find((q) => q.dept === k), hot = level === 2 || !!mark;
       const wide = hot || m.hovered === k || s.dep === k || !!e.dataset.pushed;
       const label = mark ? mark.text : e.dataset.pushed && level === 2 ? `${DEPT[k].n}: ${text[0].toLowerCase()}${text.slice(1)}` : level === 2 ? text : DEPT[k].n;
+      if (mark) e.dataset.mark = mark.id;
+      else delete e.dataset.mark;
       const cls = `tg${hot ? " hot" : ""}${s.dep === k ? " cur" : ""}${wide ? " w" : ""}`;
       if (patch(e, `${cls}|${level}|${label}`, () => [h("i", { class: `d${hot ? 2 : level}` }), wide && h("span", {}, label)])) {
         e.className = cls;
