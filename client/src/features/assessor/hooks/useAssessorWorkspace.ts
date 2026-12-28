@@ -22,6 +22,7 @@ import { DEFAULT_METRICS, DIFFICULTY_INFO, SIMULATION_ROLE_CARDS, TIME_PROFILE_R
 import type { AssessorChannelItemIds, AssessorChannels, AssessorDifficulty, AssessorLaunchResult, AssessorPanel, AssessorParticipantConfig, AssessorSetupMode, AssessorSimulationRoleId } from "../assessor-types";
 import { cloneChannelItemIds, cloneMetrics, createAssessorParticipantId, createDefaultParticipantSetup } from "../assessor-utils";
 import { fetchZrdMatchList } from "../../zrd/zrd-match-api";
+import { readQueueDraft, saveQueueDraft } from "../queue-draft";
 import { useStaffExit } from "@/hooks/useStaffExit";
 import { useSetupValidation } from "../hooks/useSetupValidation";
 
@@ -57,10 +58,12 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
   // ── Basic fields ──
   const [assessorName, setAssessorName] = useState("");
   const [participantName, setParticipantName] = useState("");
-  const [participantSetups, setParticipantSetups] = useState<AssessorParticipantConfig[]>(() => [
+  // Очередь, оставленная перед уходом из кабинета в этой же вкладке.
+  const [restoredQueue] = useState(readQueueDraft);
+  const [participantSetups, setParticipantSetups] = useState<AssessorParticipantConfig[]>(() => restoredQueue?.setups ?? [
     createDefaultParticipantSetup("participant-1"),
   ]);
-  const [activeParticipantId, setActiveParticipantId] = useState("participant-1");
+  const [activeParticipantId, setActiveParticipantId] = useState(restoredQueue?.activeId ?? "participant-1");
   const [simulationRole, setSimulationRole] = useState<AssessorSimulationRoleId>("participant");
   const [difficulty, setDifficulty] = useState<AssessorDifficulty>("medium");
 
@@ -190,6 +193,12 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     setSpeedMultiplier(setup.speedMultiplier);
     setStartError(null);
   };
+
+  // Поля активного участника возвращаются после эффектов выше: те ставят значения по умолчанию.
+  useEffect(() => {
+    const active = restoredQueue?.setups.find((item) => item.id === restoredQueue.activeId);
+    if (active) applyParticipantSetup(active);
+  }, []);
 
   const saveActiveParticipantSetup = () => {
     const nextSetup = captureCurrentParticipantSetup();
@@ -479,6 +488,15 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
     0,
     visibleParticipantSetups.findIndex((item) => item.id === activeParticipantId),
   );
+  const restoringQueue = useRef(Boolean(restoredQueue));
+  useEffect(() => {
+    // Первый проход после возврата: поля ещё пустые, черновик ими не переписываем.
+    if (restoringQueue.current) {
+      restoringQueue.current = false;
+      return;
+    }
+    saveQueueDraft({ setups: visibleParticipantSetups, activeId: activeParticipantId });
+  });
   const activeParticipantLabel = participantName.trim() || `Участник ${activeParticipantIndex + 1}`;
   // имена, уже введённые на шаге 1 («Кто проходит оценку») — ЗРД-мастер выбирает из них, а не переспрашивает
   const knownParticipantNames = useMemo(() => {

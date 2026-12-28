@@ -968,6 +968,8 @@ async function cabinetScreens(browser, base) {
   await page.getByRole("group", { name: "Фильтр смен" }).getByRole("button", { name: /^Все/ }).click();
   await page.getByTestId("shifts-table").getByRole("button", { name: "Наблюдать" }).first().click();
   await page.waitForURL(/#\/simulation/);
+  // Страница смены открывается целиком, кабинет размонтируется: очередь должна это пережить.
+  await page.getByTestId("cab2").waitFor({ state: "detached" });
   await page.goto(`${base}/#/evaluator`);
   await page.getByTestId("cab2").waitFor();
 
@@ -1037,6 +1039,14 @@ async function cabinetScreens(browser, base) {
   await page.goto(`${base}/#/evaluator`);
   await menu("logout");
   await page.waitForURL(/#\/staff-login/);
+  // После выхода ФИО из очереди не остаются следующему, кто войдёт в этой вкладке.
+  await page.getByTestId("staff-login-username").fill("evaluator");
+  await page.getByTestId("staff-login-password").fill(password);
+  await page.getByTestId("staff-login-submit").click();
+  await page.getByTestId("cab2").waitFor();
+  await menu("start");
+  await screen("new");
+  assert.equal(await page.getByTestId("input-participant-name").inputValue(), "", "ФИО из очереди пережило выход");
   assert.deepEqual(errors.filter((text) => !/Failed to load resource|elevat/i.test(text)), [], "кабинет оценщика");
   await staff.context.close();
 
