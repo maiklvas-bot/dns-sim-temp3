@@ -113,6 +113,15 @@ async function participant(browser, base, code, size = { width, height }, prepar
   return { context, page, errors, requests };
 }
 
+/**
+ * Дождаться очередной отправки состояния участника целиком и сразу перезагружать: следующая ещё не ушла.
+ * Иначе reload обрывает запрос на лету, и в консоли остаётся «Failed to fetch».
+ */
+async function studentSyncDone(page) {
+  const response = await page.waitForResponse((item) => item.url().endsWith("/student-sync"));
+  await response.finished();
+}
+
 const shot = async (page, name) => {
   if (shots) await page.screenshot({ path: path.join(shots, `${name}-${width}-${theme}.png`) });
 };
@@ -178,6 +187,7 @@ async function playShift(browser, base, staff) {
         // Перезагрузка идущего звонка без паузы здесь не проверяется: она закрыта только call-controller-check.
         await id("desk-dock-pause").click();
         await id("desk-resume").waitFor();
+        await studentSyncDone(page);
         await page.reload();
         await id("desk-resume").waitFor({ timeout: 60_000 });
         await id("desk-call").waitFor();
@@ -297,6 +307,8 @@ async function playShift(browser, base, staff) {
     }
 
     if (need.has("reload") && !need.has("missed") && !need.has("decision") && !(await id("desk-call").isVisible())) {
+      await studentSyncDone(page);
+      if (await id("desk-call").isVisible()) continue;
       const waiting = await page.locator(".store-hall [data-act=listen]").count();
       await page.reload();
       await id("desk-dashboard").waitFor({ timeout: 30_000 });
@@ -421,6 +433,7 @@ async function lostAccess(browser, base, staff) {
   await tabTo(page, "link-problem-action");
   await shot(page, "20-403-end");
 
+  await studentSyncDone(page);
   await page.reload();
   await id("link-problem-action").waitFor({ timeout: 60_000 });
   await shot(page, "21-403-reload");
@@ -456,6 +469,7 @@ async function visitorFlow(browser, base, staff) {
   const cap = await id("desk-cap-2").getAttribute("title");
   assert.ok(!cap.includes(name), `дашборд повторяет сигнал о посетителе: ${cap}`);
   // Перезагрузка: человек всё ещё ждёт, сигнал о нём не повторяется.
+  await studentSyncDone(page);
   const heard = await page.evaluate(() => sessionStorage.getItem("dns-desk-heard"));
   await page.reload();
   await front(page, 1);
