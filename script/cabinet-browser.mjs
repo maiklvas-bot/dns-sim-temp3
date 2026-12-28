@@ -362,9 +362,11 @@ async function results(browser, base) {
   assert.match(await view.getByTestId("results-call-log").innerText(), /На балл не влияет/);
   await view.getByRole("button", { name: "Написать участнику" }).click();
   await view.getByRole("dialog").waitFor();
-  assert.equal(await view.locator("[role=dialog] input[type=email]").inputValue(), "probe@example.com");
+  assert.equal(await view.locator("[data-testid=mail-dialog] input[type=email]").inputValue(), "probe@example.com");
   await shot(view, "res-staff-mail");
-  await view.getByRole("button", { name: "Закрыть" }).click();
+  await view.getByRole("button", { name: "Письмо", exact: true }).click();
+  await view.getByRole("button", { name: "Назначить обучение" }).click();
+  await view.getByRole("button", { name: "Close" }).click();
   await view.getByTestId("cab-menu-toggle").click();
   await view.getByTestId("cab-menu-cabinet").hover();
   await view.locator(".cab-tip").waitFor();

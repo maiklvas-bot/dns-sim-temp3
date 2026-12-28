@@ -2,10 +2,10 @@
 import { useState } from "react";
 import { AlertTriangle, ArrowLeft, BarChart3, Download, FileText, LayoutDashboard, Loader2, LogOut, Mail, RotateCcw } from "lucide-react";
 import LinkBanner from "@/components/link-banner";
-import { ParticipantMailDialog } from "@/features/admin/components/ParticipantMailDialog";
 import type { ResultsReport } from "@/hooks/useResultsReport";
 import type { useShiftExtras } from "@/hooks/useShiftExtras";
 import { CabShell, TipButton, type CabMenuItem } from "./CabShell";
+import MailDialog from "./MailDialog";
 import * as P from "./results-parts";
 
 const TABS = ["Вывод", "Компетенции", "Решения", "Магазин и сроки", "План развития"];
@@ -181,8 +181,7 @@ export default function ResultsCab({ results, extras, onCabinet, onLogout }: Res
         )}
       </main>
       {mail && (
-        <ParticipantMailDialog
-          mode="contact"
+        <MailDialog
           participantName={participantName}
           defaultEmail={persistedResultQuery.data?.session?.participantEmail}
           report={report}

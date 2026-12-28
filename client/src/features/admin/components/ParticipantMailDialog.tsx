@@ -1,10 +1,6 @@
-import { useState } from "react";
 import { Mail, FileText, CalendarClock, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { buildPdfPayloadFromReport } from "@/lib/report-data";
-import { contactParticipantMail, sendResultsMail, scheduleTrainingMail } from "@/lib/staff-mail";
-
-type MailMode = "contact" | "results" | "training";
+import { useParticipantMail, type MailMode } from "@/hooks/useParticipantMail";
 
 const MODE_META: Record<MailMode, { icon: typeof Mail; title: string; cta: string }> = {
   contact: { icon: Mail, title: "Связаться с участником", cta: "Отправить письмо" },
@@ -28,42 +24,10 @@ export function ParticipantMailDialog({
 }) {
   const meta = MODE_META[mode];
   const Icon = meta.icon;
-  const [to, setTo] = useState(defaultEmail?.trim() || "");
-  const [subject, setSubject] = useState(`Сообщение от оценщика — ${participantName}`);
-  const [message, setMessage] = useState("");
-  const [summary, setSummary] = useState("");
-  const [trainingDate, setTrainingDate] = useState("");
-  const [note, setNote] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim());
-  const canSend = emailValid && !sending && (
-    mode === "contact" ? message.trim().length > 0
-      : mode === "results" ? summary.trim().length > 0 && Boolean(report)
-        : trainingDate.trim().length > 0
-  );
-
-  const handleSend = async () => {
-    if (!canSend) return;
-    setSending(true);
-    setError(null);
-    try {
-      if (mode === "contact") {
-        await contactParticipantMail({ to: to.trim(), participantName, subject: subject.trim(), message: message.trim() });
-      } else if (mode === "results") {
-        await sendResultsMail({ to: to.trim(), participantName, summary: summary.trim(), pdfPayload: buildPdfPayloadFromReport(report as any) });
-      } else {
-        await scheduleTrainingMail({ to: to.trim(), participantName, trainingDate: trainingDate.trim(), note: note.trim() || undefined });
-      }
-      setSent(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось отправить письмо");
-    } finally {
-      setSending(false);
-    }
-  };
+  const {
+    to, setTo, subject, setSubject, message, setMessage, summary, setSummary, trainingDate, setTrainingDate, note, setNote,
+    sending, error, sent, emailValid, canSend, handleSend,
+  } = useParticipantMail({ mode, participantName, defaultEmail, report });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(8,12,22,0.7)", backdropFilter: "blur(4px)" }} role="dialog" aria-modal="true" aria-label={meta.title}>
