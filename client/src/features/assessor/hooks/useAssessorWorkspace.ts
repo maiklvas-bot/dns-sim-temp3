@@ -360,7 +360,8 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       const result = await createLiveSessionForSetup(currentSetup);
       setLaunchResults([result]);
       setLiveSimulationRole("assessor-setup");
-      await liveSessionsQuery.refetch();
+      // Список смен не ждём: без сети запрос стоит на паузе, а коды уже выданы.
+      void liveSessionsQuery.refetch();
       setActivePanel("sessions");
     } catch (error) {
       console.error("Failed to create live session", error);
@@ -404,7 +405,8 @@ export function useAssessorWorkspace(staffRole: "admin" | "evaluator") {
       publishLaunchResults(results);
       partialLaunch.current = false;
       setLiveSimulationRole("assessor-setup");
-      await liveSessionsQuery.refetch();
+      // Список смен не ждём: без сети запрос стоит на паузе, а коды уже выданы.
+      void liveSessionsQuery.refetch();
       setActivePanel("sessions");
     } catch (error) {
       console.error("Failed to create live sessions", error);

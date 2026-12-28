@@ -762,6 +762,29 @@ async function offlineLaunch(browser, base) {
   await staff.context.close();
 }
 
+/** Сеть пропала сразу после создания смен: запуск завершается и коды видны, не дожидаясь списка. */
+async function offlineAfterLaunch(browser, base, names) {
+  const staff = await staffPage(browser, base, { width: 1920, height: 950 });
+  const { page, context } = staff;
+  await page.getByTestId("input-assessor-name").fill("Оценщик Обрыв");
+  for (const [index, name] of names.entries()) {
+    if (index > 0) await page.getByRole("button", { name: "Пустой", exact: true }).click();
+    await page.getByTestId("input-participant-name").fill(name);
+    await page.getByTestId("mode-easy").click();
+  }
+  let count = 0;
+  await page.route("**/api/live-sessions", async (route) => {
+    const response = await route.fetch();
+    count += 1;
+    if (count === names.length) await context.setOffline(true);
+    return route.fulfill({ response });
+  });
+  await page.getByTestId("button-start").click();
+  await page.getByTestId("last-launch").locator(".cab-tile").nth(names.length - 1).waitFor({ timeout: 8000 });
+  await context.setOffline(false);
+  await staff.context.close();
+}
+
 /** Смена, которой нет в памяти сервера (после перезапуска), остаётся в «Результатах» и в счётчике меню. */
 async function storedOnly(browser, server) {
   await server.restartWithoutLive();
@@ -1109,6 +1132,9 @@ try {
         console.log("Сбой запуска на втором участнике: проверен.");
         await offlineLaunch(browser, server.base);
         console.log("Обрыв сети на втором участнике: проверен.");
+        await offlineAfterLaunch(browser, server.base, ["Один Без Сети"]);
+        await offlineAfterLaunch(browser, server.base, ["Очередь Первый", "Очередь Второй"]);
+        console.log("Обрыв сети сразу после запуска: проверен.");
         await samePayload(browser, server.base);
         console.log("Запуск смены и матча: тело запроса совпадает со старым видом.");
         await cabinetScreens(browser, server.base);
