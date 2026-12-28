@@ -15,10 +15,10 @@ import { createTaskReporter } from "../client/src/features/simulation-engine/per
 
 const timeUp: ShiftEnd = { reason: "time_up", finishedAt: 600_000, elapsed: 600, speed: 1 };
 const manual: ShiftEnd = { ...timeUp, reason: "manual" };
-const shown: TaskFacts = { answered: false, error: false, hasOptions: true, shownAt: 0, shownElapsed: 0, deadlineSeconds: 120 };
+const shown: TaskFacts = { answered: false, hasOptions: true, shownAt: 0, shownElapsed: 0, deadlineSeconds: 120 };
 
 assert.equal(classifyTask({ ...shown, answered: true }, timeUp), "answered");
-assert.equal(classifyTask({ ...shown, answered: true, error: true }, timeUp), "answered", "ответ после ошибки засчитан");
+assert.equal(classifyTask({ ...shown, answered: true, hasOptions: false }, timeUp), "answered", "ответ засчитан всегда");
 assert.equal(classifyTask(shown, timeUp), "ignored", "срок истёк");
 assert.equal(classifyTask(shown, manual), "ignored");
 assert.equal(classifyTask({ ...shown, deadlineSeconds: null }, manual), "ignored", "сам завершил с открытой задачей");
@@ -27,7 +27,6 @@ assert.equal(classifyTask({ ...shown, deadlineSeconds: 900 }, timeUp), "not_enou
 assert.equal(classifyTask(shown, { ...timeUp, reason: "pause_limit" }), "not_enough_time");
 assert.equal(classifyTask(shown, { ...timeUp, reason: null }), "not_enough_time", "обрыв, причина неизвестна");
 assert.equal(classifyTask({ ...shown, shownAt: null }, manual), "not_shown");
-assert.equal(classifyTask({ ...shown, error: true }, manual), "error");
 assert.equal(classifyTask({ ...shown, hasOptions: false }, manual), "error");
 // Время ставит сервер: заявленное клиентом время смены только смягчает.
 assert.equal(classifyTask(shown, { ...timeUp, finishedAt: 60_000 }), "not_enough_time", "по часам сервера прошла минута");
@@ -38,7 +37,7 @@ assert.equal(classifyTask(shown, { ...timeUp, finishedAt: 60_000, speed: 10 }), 
 const answered = [5, 3, 4].map((score, index) => ({
   caseId: `M${index}`, sourceType: "main_case", score, competencyScores: { planning: score },
 }));
-const facts: Record<string, TaskFacts> = { skip: shown, unseen: { ...shown, shownAt: null }, broken: { ...shown, error: true } };
+const facts: Record<string, TaskFacts> = { skip: shown, unseen: { ...shown, shownAt: null }, broken: { ...shown, hasOptions: false } };
 const skipped = Object.entries(facts)
   .filter(([, task]) => classifyTask(task, timeUp) === "ignored")
   .map(([id]) => ignoredDecision({

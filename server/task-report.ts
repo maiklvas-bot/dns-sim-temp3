@@ -32,7 +32,6 @@ export function buildTaskReport(
 ) {
   const answered = new Set(answers.map((answer) => taskKey(answer.sourceType, answer.contentId, answer.cycle)));
   const shown = new Map(events.filter((event) => event.kind === "shown").map((event) => [event.taskKey, event]));
-  const failed = new Set(events.filter((event) => event.kind === "error").map((event) => event.taskKey));
   const totalSeconds = Number(session.timeLimit || 0) * 60;
   const entries: SkippedTaskEntry[] = [];
   const ignored: SkippableTask[] = [];
@@ -48,13 +47,14 @@ export function buildTaskReport(
       const show = shown.get(id);
       const shownElapsed = show?.shownElapsed ?? null;
       const simTime = shownElapsed == null ? "" : getSimTimeFromElapsed(shownElapsed, totalSeconds);
+      // Сначала срок, по которому шёл таймер участника; без таймера — граница из настроек.
       const deadlineSeconds = info?.deadlineSeconds
         ?? (info && shownElapsed != null
           ? extractScenarioDeadline(info.texts, simTime, shownElapsed, Number(session.timeLimit))?.totalSeconds ?? null
-          : null);
+          : null)
+        ?? info?.boundarySeconds ?? null;
       const state = classifyTask({
         answered: answered.has(id),
-        error: failed.has(id),
         hasOptions: options.length > 0,
         shownAt: show ? Date.parse(show.createdAt) : null,
         shownElapsed,

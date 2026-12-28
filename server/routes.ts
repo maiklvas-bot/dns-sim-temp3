@@ -404,20 +404,6 @@ function toParticipantResult(result: SessionResult) {
   return { ...rest, skipped: report ? { count: report.ignoredCount, possibleGain: report.possibleGain } : null };
 }
 
-/**
- * Сервер отклонил ответ из-за содержимого: у этапа нет такого варианта. Задача не идёт
- * в итог. Вариант другой задачи этой же смены ошибкой кейса не считается.
- */
-function recordContentError(session: SimulationSession, request: DecideRequest) {
-  const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
-  if (snapshot?.scoringRule !== SCORING_RULE) return;
-  const foreign = Object.values(snapshot.items).some((item) =>
-    item.cycles.some((options) => options.some((option) => option.publicId === request.optionId)));
-  if (!foreign) {
-    sessionStorage.addTaskEvent(session.id, taskKey(request.sourceType, request.contentId, request.cycle), "error", null);
-  }
-}
-
 /** Пересчитать по ответам результат, присланный без списка решений раньше последнего ответа. */
 function refreshResultFromAnswers(sessionId: number, snapshot: ScoringSnapshot) {
   if (!snapshot.resultFromAnswers) return;
@@ -1299,7 +1285,6 @@ export async function registerRoutes(
       const session = req.simulationSession!;
       const request = req.validatedBody as DecideRequest;
       const result = decide(session, request);
-      if (result.status === 404) recordContentError(session, request);
       if (result.status === 200 && result.answer) {
         const snapshot = parseScoringSnapshot(session.scoringSnapshotJson);
         if (snapshot) refreshResultFromAnswers(session.id, snapshot);

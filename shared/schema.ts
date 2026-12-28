@@ -419,7 +419,7 @@ export const sessionTaskEvents = sqliteTable("session_task_events", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   sessionId: integer("session_id").notNull().references(() => simulationSessions.id, { onDelete: "cascade" }),
   taskKey: text("task_key").notNull(),
-  kind: text("kind").notNull(), // shown | error
+  kind: text("kind").notNull(), // shown
   shownElapsed: integer("shown_elapsed"),
   createdAt: text("created_at").notNull(),
 });

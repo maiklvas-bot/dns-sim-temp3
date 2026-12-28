@@ -29,8 +29,6 @@ export interface ShiftEnd {
 
 export interface TaskFacts {
   answered: boolean;
-  /** сервер отклонил ответ из-за содержимого или этапа нет в смене */
-  error: boolean;
   hasOptions: boolean;
   /** время сервера, мс; null — о показе не сообщали */
   shownAt: number | null;
@@ -42,7 +40,6 @@ export interface TaskFacts {
 
 export function classifyTask(task: TaskFacts, end: ShiftEnd): TaskState {
   if (task.answered) return "answered";
-  if (task.error) return "error";
   if (task.shownAt == null) return "not_shown";
   if (!task.hasOptions) return "error";
   if (end.reason === "manual") return "ignored";

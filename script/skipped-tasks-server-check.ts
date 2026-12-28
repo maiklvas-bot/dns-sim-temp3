@@ -58,8 +58,9 @@ export async function skippedTaskServerChecks({ check, call, sqlite, contentStor
     assert.equal((await session.decide("SKIP1", 2, option("SKIP1", 2, 3))).status, 200);
     assert.equal((await session.decide("SKIP2", 1, option("SKIP2", 1, 3))).status, 200);
     assert.equal((await session.show("SKIP2", 2)).body.shown, 1);
+    // У SKIP3 к старту смены у этапа не осталось активных вариантов: это ошибка кейса.
+    sqlite.prepare("UPDATE simulation_sessions SET scoring_snapshot_json = json_set(scoring_snapshot_json, '$.items.\"main_case:SKIP3\".cycles[0]', json('[]')) WHERE id = ?").run(session.id);
     assert.equal((await session.show("SKIP3", 1)).status, 200);
-    assert.equal((await session.decide("SKIP3", 1, "o_unknown_option_of_this")).status, 404);
     const result = await session.finish();
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(result.body.totalScore, 11);
@@ -93,7 +94,13 @@ export async function skippedTaskServerChecks({ check, call, sqlite, contentStor
     assert.equal((await other.details()).result, null);
   });
 
-  await check("вариант другой задачи не выдаётся за ошибку кейса", async () => {
+  await check("выдуманный вариант или вариант другой задачи не даёт «ошибка кейса»: это пропуск", async () => {
+    const forged = await start(["SKIP1"]);
+    await forged.show("SKIP1", 1);
+    assert.equal((await forged.decide("SKIP1", 1, "o_unknown_option_of_this")).status, 404);
+    assert.deepEqual((await forged.finish()).body.skipped, { count: 1, possibleGain: 5 });
+    assert.equal((await forged.details()).result.taskReport.tasks[0].state, "ignored");
+
     const session = await start(["SKIP1", "SKIP2"]);
     await session.show("SKIP1", 1);
     assert.equal((await session.decide("SKIP1", 1, option("SKIP2", 1, 5))).status, 404);
@@ -124,6 +131,38 @@ export async function skippedTaskServerChecks({ check, call, sqlite, contentStor
     const details = await session.details();
     assert.equal(details.calls.length, 1);
     assert.equal(details.calls[0].outcome, "missed");
+  });
+
+  await check("задача без таймера: пропуск после срока, который видит администратор", async () => {
+    // Задача без таймера участника: срок тот же, что видит администратор (письмо 300, чат 180, видео 240, этап 180).
+    const option = { id: "o", text: "a", score: 3, competencyScores: {}, effects: {} };
+    const signal = (extra: object) => ({ primaryCompetency: "planning", options: [option], subject: "s", senderName: "s", message: "m", title: "t", situation: "x", timing: null, ...extra });
+    const content = {
+      cases: [{
+        id: "K", title: "k", description: "d", trigger: { text: "t" }, primaryCompetencies: ["planning"], timing: null,
+        cycles: [{ id: "c1", cycle: 1, situation: "s", signal: { content: "c" }, timing: {}, options: [option] }],
+      }],
+      emailCases: [signal({ id: "E" })],
+      messengerCases: [signal({ id: "M" })],
+      videoCases: [signal({ id: "V", timing: { decisionDeadlineSeconds: 500 } })],
+    } as any;
+    const { buildScoringSnapshot } = await import("../server/session-scoring");
+    const { buildTaskReport } = await import("../server/task-report");
+    const snapshot = buildScoringSnapshot(content, "medium", ["K"]);
+    /** Какие задачи проигнорированы, если все показаны за lead секунд смены до конца по времени. */
+    const ignoredAfter = (lead: number, speed = 1) => {
+      const shownElapsed = 3600 - lead;
+      const events = ["main_case:K:1", "email:E:1", "messenger:M:1", "video:V:1"].map((key) => (
+        { taskKey: key, kind: "shown", shownElapsed, createdAt: new Date(0).toISOString() }));
+      const end: import("../shared/skipped-tasks").ShiftEnd = { reason: "time_up", finishedAt: (lead / speed) * 1000, elapsed: 3600, speed };
+      return buildTaskReport(snapshot, { selectedCaseIdsJson: '["K"]', timeLimit: 60 }, [], events, end)
+        .report.tasks.filter((task) => task.state === "ignored").map((task) => task.sourceType).sort();
+    };
+    assert.deepEqual(ignoredAfter(100), []);
+    assert.deepEqual(ignoredAfter(181), ["main_case", "messenger"]);
+    assert.deepEqual(ignoredAfter(301), ["email", "main_case", "messenger"]);
+    assert.deepEqual(ignoredAfter(501), ["email", "main_case", "messenger", "video"]);
+    assert.deepEqual(ignoredAfter(301, 2), ["email", "main_case", "messenger"], "секунды смены, а не часов");
   });
 
   await check("смена без поля scoringRule считается по прежнему правилу", async () => {

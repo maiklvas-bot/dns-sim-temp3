@@ -18,6 +18,7 @@ import {
   type SimulationScoringSettings,
 } from "@shared/simulation-scoring";
 import { SCORING_RULE } from "@shared/skipped-tasks";
+import { decisionDeadlineSeconds } from "@shared/simulation-timing";
 import type { CaseOption, MetricEffects, PublicSimulationContent, SessionSourceType } from "@shared/simulation-content";
 import { toCycleMeta, type CycleMeta } from "@shared/case-flow";
 import { publicOptionId } from "./option-id";
@@ -54,7 +55,11 @@ export interface SnapshotItem {
   cycleMeta?: CycleMeta[];
   /** Ниже — для правила 2: название, компетенции и срок решения каждого этапа на момент старта. */
   primaryCompetencies?: string[];
-  tasks?: Array<{ title: string; deadlineSeconds: number | null; texts: string[] }>;
+  /**
+   * deadlineSeconds — срок, по которому идёт таймер участника (или null); boundarySeconds — граница
+   * «успел/не успел» для пропуска у задачи без таймера. Таймера и штрафов она не даёт.
+   */
+  tasks?: Array<{ title: string; deadlineSeconds: number | null; boundarySeconds: number; texts: string[] }>;
 }
 
 export interface ScoringSnapshot {
@@ -102,11 +107,13 @@ const snapshotOption = (sourceType: SessionSourceType, contentId: string) => (op
 
 /** Название и срок сигнала канала. У писем срока нет: движок участника его не заводит. */
 function channelTask(sourceType: "email" | "messenger" | "video", item: any) {
-  if (sourceType === "email") return { title: `Письмо: ${item.subject}`, deadlineSeconds: null, texts: [] };
+  const boundarySeconds = decisionDeadlineSeconds(sourceType, item.timing);
+  if (sourceType === "email") return { title: `Письмо: ${item.subject}`, deadlineSeconds: null, boundarySeconds, texts: [] };
   const messenger = sourceType === "messenger";
   return {
     title: messenger ? `ТёрКограмм: ${item.senderName}` : `Видео: ${item.title}`,
     deadlineSeconds: item.timing?.decisionDeadlineSeconds ?? null,
+    boundarySeconds,
     texts: messenger ? [item.senderName, item.message] : [item.title, item.situation],
   };
 }
@@ -131,6 +138,7 @@ export function buildScoringSnapshot(
       tasks: caseItem.cycles.map((cycle) => ({
         title: cycle.title || caseItem.title,
         deadlineSeconds: (cycle.timing || caseItem.timing)?.decisionDeadlineSeconds ?? null,
+        boundarySeconds: decisionDeadlineSeconds("main_case", cycle.timing, caseItem.timing),
         texts: [cycle.situation, cycle.signal.content, caseItem.trigger.text, caseItem.description],
       })),
       repeatable: caseItem.cycles.some((cycle, index) => cycle.options.some((option) => {

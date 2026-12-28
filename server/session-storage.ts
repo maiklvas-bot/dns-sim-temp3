@@ -104,7 +104,7 @@ export class SessionStorage {
   }
 
   /** Повтор ничего не меняет: остаётся время первого сообщения. */
-  addTaskEvent(sessionId: number, taskKey: string, kind: "shown" | "error", shownElapsed: number | null) {
+  addTaskEvent(sessionId: number, taskKey: string, kind: "shown", shownElapsed: number | null) {
     db.insert(sessionTaskEvents).values({ sessionId, taskKey, kind, shownElapsed, createdAt: new Date().toISOString() })
       .onConflictDoNothing().run();
   }

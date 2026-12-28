@@ -96,6 +96,18 @@ export function simMinutesToRealSeconds(simMinutes: number, timeLimitMinutes: nu
   return Math.max(10, Math.round((simMinutes / SIM_DAY_SPAN_MINUTES) * sessionSeconds));
 }
 
+/** Срок решения, когда он не задан в настройках: то же число администратор видит в «Ленте дня». */
+export const DEFAULT_DECISION_DEADLINE_SECONDS = { main_case: 180, email: 300, messenger: 180, video: 240 } as const;
+
+/** Срок решения в секундах смены: первый заданный из настроек по порядку, иначе значение по умолчанию для канала. */
+export function decisionDeadlineSeconds(
+  sourceType: keyof typeof DEFAULT_DECISION_DEADLINE_SECONDS,
+  ...timings: Array<{ decisionDeadlineSeconds?: number | null } | null | undefined>
+): number {
+  const configured = timings.find((timing) => timing?.decisionDeadlineSeconds != null);
+  return configured?.decisionDeadlineSeconds ?? DEFAULT_DECISION_DEADLINE_SECONDS[sourceType];
+}
+
 export function buildConfiguredDeadline(
   totalSeconds: number | null | undefined,
   elapsedSeconds: number,
