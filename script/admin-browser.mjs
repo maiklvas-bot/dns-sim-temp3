@@ -92,8 +92,9 @@ async function adminPage(browser, base, [width, height], theme) {
 }
 
 const shot = async (page, name) => {
-  if (!shots) return;
+  // Пауза нужна и без снимков: окно успевает открыться и принять Escape.
   await page.waitForTimeout(350);
+  if (!shots) return;
   await page.screenshot({ path: path.join(shots, `${name}.png`) });
 };
 
@@ -157,6 +158,7 @@ async function homeUsersLog(admin, tag) {
   await page.getByTestId("adm-log-details").waitFor();
   await shot(page, `log-details-${tag}`);
   await page.keyboard.press("Escape");
+  await page.getByTestId("adm-log-details").waitFor({ state: "detached" });
 
   await open(page, "help");
   await page.getByTestId("adm-screen-help").waitFor();
@@ -168,7 +170,7 @@ async function homeUsersLog(admin, tag) {
   await page.keyboard.press("Escape");
   await open(page, "news");
   await page.getByText("История изменений продукта").waitFor();
-  await page.keyboard.press("Escape");
+  await closeDialog(page);
   await open(page, "dashboard");
   await screen(admin, "dashboard", tag);
 }
@@ -297,7 +299,7 @@ async function results(admin, tag) {
   const rows = page.locator("[data-testid=adm-results] tbody tr");
   await open(page, "results");
   await rows.first().waitFor();
-  assert.equal(await rows.count(), 7);
+  assert.equal(await rows.count(), 8);
   assert.equal(await rows.filter({ hasText: "Пробный Ульян" }).locator("input[type=checkbox]").isDisabled(), true, "незавершённое попало в сравнение");
   await id("adm-results-status").selectOption("in_progress");
   await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 1);
@@ -305,7 +307,7 @@ async function results(admin, tag) {
   await id("adm-results-name").fill("Карина");
   await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 1);
   await id("adm-results-name").fill("");
-  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 7);
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 8);
   await screen(admin, "results", tag);
 
   // Выгрузки ограничены сервером (10 за 15 минут), поэтому только в тёмной теме.
@@ -396,7 +398,7 @@ async function removeResult(admin) {
   const answer = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/api/admin/results/"));
   await page.getByTestId("adm-result-remove").click();
   assert.ok((await answer).ok(), "удаление результата");
-  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 6);
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=adm-results] tbody tr").length === 7);
   await page.waitForTimeout(800);
   // Общий хук до обновления списка успевает снова запросить детали удалённого (так и в прежнем виде).
   const gone = admin.errors.filter((text) => !/404.*\/api\/staff\/results\/7/.test(text));
@@ -491,7 +493,7 @@ async function channels(admin, tag) {
   await id("adm-chat-delete").click();
   await id("adm-chat-yes").click();
   await id("adm-chats-dialog").getByRole("button", { name: `Проба ${tag}` }).waitFor({ state: "detached" });
-  await page.keyboard.press("Escape");
+  await closeDialog(page);
 
   await open(page, "video");
   await id("adm-signal-situation").waitFor();
@@ -549,7 +551,7 @@ async function cases(admin, tag) {
     await assertTreeReadable(id("adm-tree-dialog"));
     await assertTreeFits(id("adm-tree-dialog"));
     await shot(page, `cases-tree-${tag}`);
-    await page.keyboard.press("Escape");
+    await closeDialog(page);
   } else {
     assert.ok(await page.locator(".adm-editor > .adm-tree svg").first().isVisible(), "дерева кейса нет");
   }
@@ -559,7 +561,7 @@ async function cases(admin, tag) {
   const labels = await id("adm-flow-dialog").locator(".dns-flow-node-badge, .dns-flow-target").allInnerTexts();
   assert.doesNotMatch(labels.join(" "), /цикл/i, "служебное слово в схеме путей");
   await shot(page, `cases-flow-${tag}`);
-  await page.keyboard.press("Escape");
+  await closeDialog(page);
   await id("adm-case-wiki").click();
   await page.getByRole("dialog").getByText("Пошаговая инструкция").waitFor();
   await assertPlainWords(page.getByRole("dialog"), "окно кейса");
@@ -692,6 +694,12 @@ async function caseHelp(admin, tag) {
   await shot(page, `cases-help-${tag}`);
   await page.mouse.click(view.width - 4, view.height - 4);
   await card.waitFor({ state: "detached" });
+}
+
+/** Escape и ожидание, пока окно уйдёт: затухающая подложка перехватывает следующий клик. */
+async function closeDialog(page) {
+  await page.keyboard.press("Escape");
+  await page.locator("[role=dialog]").first().waitFor({ state: "detached" });
 }
 
 /** Окно стоит по центру экрана (после окончания анимации). */
