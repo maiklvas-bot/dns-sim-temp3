@@ -191,8 +191,7 @@ async function joinScreens(browser, base, scene) {
         await page.getByRole("button", { name: "Инструкция" }).click();
         await page.getByRole("dialog").waitFor();
         await shot(page, `briefing-${tag}`);
-        await page.keyboard.press("Escape");
-        await page.getByRole("dialog").waitFor({ state: "detached" });
+        await closeDialog(page);
       }
 
       await page.goto(`${base}/#/student`);
@@ -844,9 +843,13 @@ async function assertDiagrams(page, theme, tag) {
   assert.deepEqual(weak, [], `подписи схемы не читаются, ${tag}`);
 }
 
-/** Escape сразу после открытия окно ещё не слушает (~50 мс): сначала дать ему открыться. */
+/**
+ * Escape в момент появления окна Radix пропускает: слой учитывается после отрисовки.
+ * Готовность — фокус внутри окна и ещё два кадра.
+ */
 async function closeDialog(page) {
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => [...document.querySelectorAll("[role=dialog]")].some((node) => node.contains(document.activeElement)));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
 }
