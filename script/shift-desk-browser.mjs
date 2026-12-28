@@ -17,6 +17,8 @@ const executablePath = process.env.CHROME || process.env.PLAYWRIGHT_CHROMIUM_EXE
 // Вход по коду сначала пробует матч ЗРД (lib/join-by-code.ts): для кода живой сессии 404 там ожидаем.
 const EXPECTED_404 = "/api/zrd/match/join";
 const HALL_FILES = /people-[\w-]+\.bin|\/scene-[\w-]+\.js|hall0?-[\w-]+\.(mp3|jpg)/;
+// Модуль зала узнаётся по содержимому: имя чанка сборщик меняет.
+const isHallModule = (body) => body.includes("store-hall");
 
 if (!existsSync("dist/index.cjs")) throw new Error("Сначала npm run build");
 if (shots) mkdirSync(shots, { recursive: true });
@@ -89,12 +91,13 @@ async function staffSession(browser, base) {
 }
 
 /** Страница участника: копит ошибки консоли, нарушения CSP, ответы 4xx/5xx и список запросов. */
-async function participant(browser, base, code, size = { width, height }) {
+async function participant(browser, base, code, size = { width, height }, prepare) {
   const context = await browser.newContext({ viewport: size });
   await context.addInitScript((value) => {
     localStorage.setItem("dns-simcenter-theme", value);
     document.addEventListener("securitypolicyviolation", (e) => console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`));
   }, theme);
+  await prepare?.(context);
   const page = await context.newPage();
   const errors = [];
   const requests = [];
@@ -134,7 +137,8 @@ async function assertNoHiddenScroll(page) {
 }
 
 async function playShift(browser, base, staff) {
-  const config = await staff.create("Приёмка С. Т.");
+  // Смена с запасом: на медленном раннере все шаги должны успеть случиться.
+  const config = await staff.create("Приёмка С. Т.", { timeLimit: 40 });
   const { context, page, errors, requests } = await participant(browser, base, config.accessCode);
   const id = (name) => page.getByTestId(name);
   await id("desk-start").waitFor({ timeout: 60_000 });
@@ -146,7 +150,7 @@ async function playShift(browser, base, staff) {
   await shot(page, "03-common");
   await assertHeaderFits(page);
 
-  const need = new Set(["missed", "answered", "visitor", "mark", "mail", "chat", "video", "decision", "pause", "reload"]);
+  const need = new Set(["missed", "reloadCall", "answered", "mark", "personal", "mail", "chat", "video", "decision", "pause", "reload"]);
   const done = (step) => {
     if (need.delete(step)) console.log(`  ${step}`);
   };
@@ -162,8 +166,7 @@ async function playShift(browser, base, staff) {
     await id("desk-next").click();
   };
 
-  const deadline = Date.now() + 330_000;
-  let personal = false;
+  const deadline = Date.now() + 420_000;
   while (need.size && Date.now() < deadline) {
     await page.waitForTimeout(300);
     assert.equal(await id("desk-results").count(), 0, `смена кончилась раньше проверок: ${[...need]}`);
@@ -171,6 +174,17 @@ async function playShift(browser, base, staff) {
     if (await id("desk-call").isVisible()) {
       if (need.has("missed")) {
         await shot(page, "04-call");
+        // Перезагрузка во время звонка. На паузе срок звонка стоит, поэтому результат не зависит от скорости машины.
+        // Перезагрузка идущего звонка без паузы здесь не проверяется: она закрыта только call-controller-check.
+        await id("desk-dock-pause").click();
+        await id("desk-resume").waitFor();
+        await page.reload();
+        await id("desk-resume").waitFor({ timeout: 60_000 });
+        await id("desk-call").waitFor();
+        assert.equal(await id("desk-start").count(), 0, "после перезагрузки снова стартовое окно");
+        await shot(page, "04-call-reload");
+        await id("desk-resume").click();
+        done("reloadCall");
         await id("desk-call").waitFor({ state: "detached", timeout: 20_000 });
         done("missed");
         await front(page, 2);
@@ -184,46 +198,48 @@ async function playShift(browser, base, staff) {
             return video && video.readyState >= 2 && !video.seeking && video.currentTime > 0;
           });
           assert.ok(await clip.evaluate((video) => video.paused), "пропущенное видео запустилось само");
+          done("video");
           await page.waitForTimeout(300);
         }
         await shot(page, "05-missed");
+        // Пока задача главного сценария ждёт решения, следующая (и посетитель) не приходит.
+        await decide("05-missed");
       } else {
-        await id("call-answer").click();
+        // Звонок длится 10 настоящих секунд: на медленной машине не успели — примем следующий.
+        if (!(await id("call-answer").click({ timeout: 8000 }).then(() => true, () => false))) continue;
         await page.waitForTimeout(900);
         done("answered");
+        // Принятый видеозвонок тоже показывает ролик: отдельной задачи с кнопкой может уже не быть.
+        if (await page.locator(".sd-video video").count()) done("video");
         await shot(page, "06-answered");
         await decide("06-answered");
       }
       continue;
     }
 
+    // Личное обращение обязано случиться: проверяем карточку и отвечаем в ней.
     const card = page.locator(".store-hall .who[role=alertdialog]");
-    if (!personal && (await card.count())) {
+    if (need.has("personal") && (await card.count())) {
       await front(page, 1);
-      await page.waitForTimeout(700);
       if (await card.count()) {
         const heights = await card.locator(".op").evaluateAll((nodes) => nodes.map((node) => node.offsetHeight));
         assert.ok(new Set(heights).size === 1 && heights[0] < 70, `ответы карточки разной высоты или в две строки: ${heights}`);
         await shot(page, "18-personal");
-        personal = true;
+        // Карточка живёт 15 секунд: не успели — дождёмся следующей.
+        if (await card.locator(".op").first().click({ timeout: 3000 }).then(() => true, () => false)) {
+          await card.waitFor({ state: "detached" });
+          done("personal");
+        }
       }
       continue;
     }
 
     const listen = page.locator(".store-hall [data-act=listen]");
-    if (need.has("visitor") && (await listen.count())) {
-      const name = await page.locator(".store-hall .who b").first().innerText();
+    // Ждущий в зале задерживает личные обращения: принимаем. Сам приход проверяет visitorFlow.
+    if (await listen.count()) {
       await front(page, 1);
-      await page.waitForTimeout(2500);
-      await shot(page, "07-visitor-hall");
-      const cap = await id("desk-cap-2").getAttribute("title");
-      assert.ok(!cap.includes(name), `дашборд повторяет сигнал о посетителе: ${cap}`);
-      await listen.click();
-      await id("option-0").waitFor();
-      await page.waitForTimeout(900);
-      await shot(page, "08-visitor-dash");
-      done("visitor");
-      await decide("08-visitor");
+      await listen.first().click();
+      await decide("08-visitor-next");
       continue;
     }
 
@@ -284,7 +300,7 @@ async function playShift(browser, base, staff) {
       const waiting = await page.locator(".store-hall [data-act=listen]").count();
       await page.reload();
       await id("desk-dashboard").waitFor({ timeout: 30_000 });
-      await page.waitForTimeout(2500);
+      await page.locator(".store-hall").waitFor({ timeout: 30_000 });
       assert.equal(await id("desk-start").count(), 0, "после перезагрузки снова стартовое окно");
       if (waiting) await page.locator(".store-hall [data-act=listen]").waitFor({ timeout: 20_000 });
       await shot(page, "15-reload");
@@ -354,6 +370,209 @@ async function playShift(browser, base, staff) {
   await idle.context.close();
 }
 
+const tabTo = async (page, testId) => {
+  for (let i = 0; i < 30; i += 1) {
+    if ((await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) === testId) return;
+    await page.keyboard.press("Tab");
+  }
+  assert.fail(`с клавиатуры не дойти до ${testId}`);
+};
+
+async function join(browser, base, staff, name, extra, prepare) {
+  const config = await staff.create(name, extra);
+  return participant(browser, base, config.accessCode, { width, height }, prepare);
+}
+
+const start = async (page) => {
+  await page.waitForFunction(() => document.querySelector("[data-testid=desk-start]")?.disabled === false, null, { timeout: 60_000 });
+  await page.getByTestId("desk-start").click();
+};
+
+/** Довести смену до выбранного варианта: открыть задачу, звонки отклонять. */
+async function openDecision(page) {
+  const id = (name) => page.getByTestId(name);
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    if (await id("desk-call").isVisible()) await id("call-message-0").click();
+    await front(page, 2);
+    if ((await id("option-0").isVisible()) && (await id("option-0").isEnabled())) return;
+    const task = page.locator(".sd-task").first();
+    if (await task.isVisible()) await task.click();
+    await page.waitForTimeout(500);
+  }
+  assert.fail("не дождались задачи с вариантами");
+}
+
+/** 403 на отправке решения: кнопка «Продолжить здесь» доступна поверх итога и после перезагрузки. */
+async function lostAccess(browser, base, staff) {
+  const name = "Приёмка Б. С.";
+  const { context, page, errors } = await join(browser, base, staff, name);
+  const id = (testId) => page.getByTestId(testId);
+  const deny = (route) => route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ message: "Нет доступа" }) });
+  await start(page);
+  await openDecision(page);
+  await page.route("**/api/sessions/*/decide", deny);
+  await id("option-0").click();
+  await id("desk-send").click();
+  await id("link-problem-action").waitFor();
+  await id("button-end").click();
+  await id("desk-finish-confirm").click();
+  await id("desk-results").waitFor();
+  await tabTo(page, "link-problem-action");
+  await shot(page, "20-403-end");
+
+  await page.reload();
+  await id("link-problem-action").waitFor({ timeout: 60_000 });
+  await shot(page, "21-403-reload");
+  await page.unroute("**/api/sessions/*/decide", deny);
+  await tabTo(page, "link-problem-action");
+  await page.keyboard.press("Enter");
+  await id("link-problem").waitFor({ state: "detached", timeout: 30_000 });
+  await assert.doesNotReject(async () => {
+    for (const until = Date.now() + 30_000; ; await page.waitForTimeout(500)) {
+      const saved = (await staff.results()).find((item) => item.participantName === name);
+      if (saved?.technicalStatus === "completed") {
+        const details = await staff.details(saved.id);
+        if (details.result && details.answers.length > 0) return;
+      }
+      if (Date.now() > until) throw new Error(`результат не сохранён: ${JSON.stringify(saved)}`);
+    }
+  });
+  assert.deepEqual(errors.filter((text) => !/403|Failed to send decision/.test(text)), [], errors.join("\n"));
+  await context.close();
+}
+
+/** Посетитель ждёт в зале: сигнал один раз, дашборд его не повторяет, «Выслушать» открывает задачу. */
+async function visitorFlow(browser, base, staff) {
+  const { context, page, errors } = await join(browser, base, staff, "Приёмка П. С.", { selectedCaseIds: ["CASE-07"] });
+  const id = (testId) => page.getByTestId(testId);
+  await start(page);
+  await front(page, 1);
+  const listen = page.locator(".store-hall [data-act=listen]");
+  await listen.waitFor({ timeout: 120_000 });
+  const name = await page.locator(".store-hall .who b").first().innerText();
+  await page.waitForFunction(() => sessionStorage.getItem("dns-desk-heard")?.includes("CASE-07"), null, { timeout: 30_000 });
+  await shot(page, "07-visitor-hall");
+  const cap = await id("desk-cap-2").getAttribute("title");
+  assert.ok(!cap.includes(name), `дашборд повторяет сигнал о посетителе: ${cap}`);
+  // Перезагрузка: человек всё ещё ждёт, сигнал о нём не повторяется.
+  const heard = await page.evaluate(() => sessionStorage.getItem("dns-desk-heard"));
+  await page.reload();
+  await front(page, 1);
+  await listen.waitFor({ timeout: 60_000 });
+  assert.equal(await page.evaluate(() => sessionStorage.getItem("dns-desk-heard")), heard);
+  await listen.click();
+  await id("option-0").waitFor();
+  await shot(page, "08-visitor-dash");
+  await id("option-0").click();
+  await id("desk-send").click();
+  await id("desk-sent").waitFor();
+  assert.deepEqual(errors, [], errors.join("\n"));
+  await context.close();
+}
+
+/** Звонок поверх «Завершить смену?»: фокус с клавиатуры доходит до «Ответить», окно его не забирает. */
+async function callOverDialog(browser, base, staff) {
+  const { context, page, errors } = await join(browser, base, staff, "Приёмка З. В.", { selectedCaseIds: ["CASE-03"] });
+  const id = (testId) => page.getByTestId(testId);
+  await start(page);
+  await front(page, 2);
+  await id("button-end").click();
+  await id("desk-finish-confirm").waitFor();
+  await id("desk-call").waitFor({ timeout: 120_000 });
+  await tabTo(page, "call-answer");
+  await page.waitForTimeout(2000);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-testid")), "call-answer", "окно забрало фокус у «Ответить»");
+  await shot(page, "26-call-over-dialog");
+  await page.keyboard.press("Enter");
+  await id("desk-call").waitFor({ state: "detached" });
+  await page.waitForFunction(() => sessionStorage.getItem("rrs.runtime-draft")?.includes('"outcome":"answered"'));
+  assert.deepEqual(errors, [], errors.join("\n"));
+  await context.close();
+}
+
+/** Модуль зала не загрузился: задачи зала на дашборде, есть «Повторить»; заодно лимит пауз и окна. */
+async function brokenHall(browser, base, staff) {
+  const block = async (route) => {
+    const response = await route.fetch();
+    return isHallModule(await response.text()) ? route.abort() : route.fulfill({ response });
+  };
+  const { context, page } = await join(browser, base, staff, "Приёмка В. З.", { selectedCaseIds: ["CASE-07"] },
+    (ctx) => ctx.route("**/assets/*.js", block));
+  const id = (testId) => page.getByTestId(testId);
+  await start(page);
+  await front(page, 1);
+  await id("desk-hall-failed").waitFor({ timeout: 30_000 });
+  assert.ok((await id("desk-hall-failed").innerText()).includes("Зал не загрузился, задачи приходят на дашборд"));
+  await shot(page, "22-hall-failed");
+  // Посетитель приходит задачей дашборда: звучит сигнал, у монитора тень и подпись.
+  await page.waitForFunction(() => sessionStorage.getItem("dns-desk-heard")?.includes("CASE-07"), null, { timeout: 90_000 });
+  await page.locator("[data-testid=desk-monitor-2].sd-hot").waitFor();
+  assert.notEqual(await id("desk-cap-2").getAttribute("title"), "Новых событий нет");
+  await front(page, 2);
+  await page.locator(".sd-task", { hasText: "Тихонов" }).first().click();
+  await id("option-0").waitFor();
+  await shot(page, "23-hall-failed-task");
+
+  // Пять пауз, шестая спрашивает подтверждение; окна держат фокус и закрывают фон.
+  for (let i = 0; i < 5; i += 1) {
+    await id("desk-dock-pause").click();
+    await id("desk-resume").waitFor();
+    if (i === 0) {
+      for (let n = 0; n < 6; n += 1) await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => Boolean(document.activeElement?.closest(".sd-dialog")) && document.querySelector(".sd-stage").inert), "фокус вышел из окна паузы");
+      await page.keyboard.press("Escape");
+    } else await id("desk-resume").click();
+    await id("desk-resume").waitFor({ state: "detached" });
+  }
+  await id("desk-dock-pause").click();
+  await id("desk-finish-confirm").waitFor();
+  await page.keyboard.press("Escape");
+  await id("desk-finish-confirm").waitFor({ state: "detached" });
+  await id("desk-dock-pause").click();
+  await id("desk-finish-confirm").click();
+  await id("desk-results").waitFor();
+  assert.ok((await page.locator(".sd-summary").innerText()).includes("ограничения по паузам"), "итог не называет причину");
+  await shot(page, "24-pause-limit");
+
+  await context.unroute("**/assets/*.js", block);
+  await page.reload();
+  await page.locator(".store-hall").waitFor({ timeout: 60_000 });
+  await context.close();
+
+  // «Повторить» на сломанном зале возвращает его.
+  const again = await join(browser, base, staff, "Приёмка Г. З.", {}, (ctx) => ctx.route("**/assets/*.js", block));
+  await start(again.page);
+  await front(again.page, 1);
+  await again.page.getByTestId("desk-hall-failed").waitFor({ timeout: 30_000 });
+  await again.context.unroute("**/assets/*.js", block);
+  await again.page.getByTestId("desk-hall-failed").getByRole("button", { name: "Повторить" }).click();
+  await again.page.locator(".store-hall").waitFor({ timeout: 60_000 });
+  assert.equal(await again.page.getByTestId("desk-hall-failed").count(), 0);
+  await again.context.close();
+}
+
+/** Модуль зала завис: «К работе» доступна не позже чем через 5 секунд. */
+async function hungHall(browser, base, staff) {
+  const hang = async (route) => {
+    const response = await route.fetch();
+    if (!isHallModule(await response.text())) await route.fulfill({ response });
+  };
+  const { context, page } = await join(browser, base, staff, "Приёмка Д. З.", {}, (ctx) => ctx.route("**/assets/*.js", hang));
+  await page.getByTestId("desk-start").waitFor({ timeout: 60_000 });
+  const shown = Date.now();
+  await start(page);
+  assert.ok(Date.now() - shown < 8000, `«К работе» ждала ${Date.now() - shown} мс`);
+  await front(page, 1);
+  await page.getByText("Загружаю зал").waitFor();
+  await shot(page, "25-hall-hung");
+  // Зависший, но не упавший модуль: через 20 секунд говорим «дольше обычного», а не «не загрузился».
+  await page.getByText("Зал загружается дольше обычного, задачи приходят на дашборд").waitFor({ timeout: 30_000 });
+  assert.equal(await page.getByText("Зал не загрузился").count(), 0);
+  await shot(page, "25-hall-slow");
+  await context.close();
+}
+
 /** Счётчики смены не наезжают на соседей в шапке. */
 async function assertHeaderFits(page) {
   const over = await page.locator(".sd .sd-day > .sd-row").evaluate((row) => row.scrollWidth - row.clientWidth);
@@ -363,7 +582,9 @@ async function assertHeaderFits(page) {
 /** off или узкое окно: прежний экран, и ничего из зала по сети не идёт. */
 async function oldScreen(browser, base, staff, size, label) {
   const config = await staff.create(label);
-  const { context, page, errors, requests } = await participant(browser, base, config.accessCode, size);
+  // Подмена флага из окна в production-сборке не действует: экран остаётся прежним.
+  const override = label === "off" ? (ctx) => ctx.addInitScript(() => { window.__DNS_STORE_SCENE__ = "on"; }) : undefined;
+  const { context, page, errors, requests } = await participant(browser, base, config.accessCode, size, override);
   await page.getByTestId("button-end").waitFor({ timeout: 30_000 });
   await page.waitForTimeout(4000);
   await shot(page, label);
@@ -382,6 +603,10 @@ try {
       if (storeScene === "on") {
         await oldScreen(browser, server.base, staff, { width: 1000, height: 700 }, "narrow");
         await playShift(browser, server.base, staff);
+        for (const scenario of [callOverDialog, visitorFlow, lostAccess, brokenHall, hungHall]) {
+          await scenario(browser, server.base, staff);
+          console.log(`  ${scenario.name}`);
+        }
       } else {
         await oldScreen(browser, server.base, staff, { width, height }, "off");
       }

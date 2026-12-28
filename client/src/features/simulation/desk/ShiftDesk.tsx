@@ -3,8 +3,10 @@ import { Maximize, Pause, Volume2, VolumeX } from "lucide-react";
 import MonitorIcon from "./MonitorIcon";
 import "@/styles/shift-desk.css";
 import { getSimulationProgressSummary, useSimulation } from "@/context/SimulationContext";
-import { holdVoice, isVoicePlaying, playAudioImmediate, primeAudioPlayback, setAudioMuted, stopCurrentAudio } from "@/data/audio-map";
+import { holdVoice, isVoicePlaying, playAudioFile, playAudioImmediate, primeAudioPlayback, resolveChannelSoundSource, setAudioMuted, stopCurrentAudio } from "@/data/audio-map";
 import { formatDuration } from "@/lib/simulation-timing";
+import { getSimulationSettingsSnapshot } from "@/lib/runtime-content";
+import type { SimulationRuntimeSettings } from "@shared/simulation-content";
 import { CASES_DATA } from "@/data/cases";
 import { orderOptionsForShift } from "../../simulation-engine/scheduling/case-scheduler";
 import { getSimulationTickStep } from "../../simulation-engine/timers/timer-utils";
@@ -13,8 +15,8 @@ import type { RealisticMetrics } from "../../simulation-engine/simulation-types"
 import {
   callRecord, closeCall, emptyController, listCalls, stepCalls, type PendingCall,
 } from "./call-controller";
-import { buildTasks, deadlineView, deskLayout, pauseWouldEndShift, type DeskTask, type Front, type TaskChannel } from "./desk-model";
-import { clipWords, hallMarkZone, mentionsQueue, mentionsSecondCash, splitSource } from "./desk-text";
+import { buildTasks, deadlineView, deskLayout, type DeskTask, type Front, type TaskChannel } from "./desk-model";
+import { clipWords, hallMarkZone, mentionsQueue, mentionsSecondCash, pauseStopNotice, pauseWouldEndShift, splitSource } from "./desk-text";
 import { useHall } from "./use-hall";
 import { createRinger } from "./call-sound";
 import CallCard from "./CallCard";
@@ -23,6 +25,8 @@ import ShiftDashboard, { type SentDecision } from "./ShiftDashboard";
 import { useTip } from "./Tip";
 
 const SEEN_KEY = "dns-desk-started";
+/** О ком из пришедших уже был звук: после перезагрузки не повторяется. */
+const HEARD_KEY = "dns-desk-heard";
 
 interface Hot { id: string; label: string; urgent: boolean }
 
@@ -103,11 +107,10 @@ function useCalls(hallLabels: () => string[]) {
   return { ...view, finish };
 }
 
-export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
+export default function ShiftDesk({ theme, status, tools, onResults }: {
   theme: "dark" | "light";
   status: ReactNode;
   tools: ReactNode;
-  banner: ReactNode;
   onResults: () => void;
 }) {
   const { state, dispatch, isReadOnly, submitDecision, canDecide, setDeskView } = useSimulation();
@@ -199,7 +202,7 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
 
   const send = () => {
     const option = options[picked];
-    if (!selected || !option || !canDecide || isReadOnly || state.isPaused) return;
+    if (!selected || !option || !canDecide || isReadOnly || state.isPaused || state.isCompleted) return;
     sentRef.current = {
       task: selected,
       late: Boolean(selected.deadline && state.elapsedSeconds > selected.deadline.dueAtElapsed),
@@ -213,16 +216,9 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
     });
   };
 
-  const next = () => {
-    dispatch({ type: "DISMISS_CONSEQUENCE" });
-    sentRef.current = null;
-    setOwn(null);
-    const task = tasks.find((item) => !item.ringing);
-    if (task) open(task);
-  };
 
   const togglePause = () => {
-    if (pauseWouldEndShift(state)) return setConfirm("pause");
+    if (!state.isPaused && pauseWouldEndShift(state)) return setConfirm("pause");
     dispatch({ type: "TOGGLE_PAUSE" });
   };
 
@@ -295,7 +291,7 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
         heard.current.add(signal.id);
         if (mentionsQueue(`${signal.title} ${signal.fullSituation} ${signal.preview}`)) scene.surge(8);
       }
-      if (signal.isAcknowledged) continue;
+      if (signal.isAcknowledged || !hall.ready) continue;
       const zone = hallMarkZone(CASES_DATA.find((item) => item.id === signal.caseId)?.zones_affected);
       if (signal.type === "visitor") {
         now.set(signal.id, "visitor");
@@ -312,7 +308,20 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
       else scene.unmark(id);
     });
     inHall.current = now;
-  }, [scene, state.activeSignals]);
+  }, [scene, hall.ready, state.activeSignals]);
+
+  // Пришедший человек слышен один раз: сигнал и шаги, не поверх звонка, ролика и речи.
+  useEffect(() => {
+    if (!soundOn || !running || paused || !started || calls.call || clipPlaying || isVoicePlaying()) return;
+    const stored = JSON.parse(window.sessionStorage.getItem(HEARD_KEY) || "{}");
+    const done: string[] = stored.run === state.runKey ? stored.ids : [];
+    const came = state.activeSignals.filter((s) => s.type === "visitor" && !s.isExpired && !s.isAcknowledged && !done.includes(s.id));
+    if (!came.length) return;
+    const settings = getSimulationSettingsSnapshot<SimulationRuntimeSettings>();
+    playAudioFile(resolveChannelSoundSource(settings?.messengerSoundAssetId, "messenger"), 0.55);
+    scene?.steps();
+    window.sessionStorage.setItem(HEARD_KEY, JSON.stringify({ run: state.runKey, ids: [...done, ...came.map((s) => s.id)] }));
+  }, [state.activeSignals, state.elapsedSeconds, soundOn, running, paused, started, calls.call, clipPlaying, scene]);
 
   // Решили поставить на кассу второго — в зале к кассе идёт человек.
   const decided = useRef(state.decisions.length);
@@ -327,7 +336,8 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
   /** Сигнал, о котором пока говорит только зал: человек пришёл или у отдела метка. */
   const onlyHall = (task: DeskTask) => {
     const signal = task.signal;
-    if (!signal || signal.isAcknowledged) return false;
+    // Зала нет (грузится или не загрузился): о таком сигнале говорит дашборд.
+    if (!hall.ready || !signal || signal.isAcknowledged) return false;
     return signal.type === "visitor"
       || (signal.type === "zone_signal" && Boolean(hallMarkZone(CASES_DATA.find((item) => item.id === signal.caseId)?.zones_affected)));
   };
@@ -357,16 +367,36 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
   for (const n of [1, 2] as const) if (front === n) hot[n].forEach((item) => seen.current[n].add(item.id));
   const alarm = (n: 1 | 2) => front !== n && hot[n].some((item) => item.urgent || !seen.current[n].has(item.id));
 
+  /** «К следующему» не открывает само того, кто ждёт в зале, и звонящего. */
+  const following = tasks.find((task) => !task.ringing && !onlyHall(task));
+  const next = () => {
+    dispatch({ type: "DISMISS_CONSEQUENCE" });
+    sentRef.current = null;
+    setOwn(null);
+    if (following) open(following);
+  };
+
   // ─── Клавиши ───
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const dialog = !isReadOnly && running && !started ? "start" : confirm ?? (paused ? "paused" : state.isCompleted && !isReadOnly ? "end" : null);
+  const dialogOpen = useRef(false);
+  dialogOpen.current = Boolean(dialog);
+  // Под окном цифры не доходят до карточек зала.
+  useEffect(() => {
+    const block = (event: KeyboardEvent) => {
+      if (dialogOpen.current && /^[1-9]$/.test(event.key)) event.stopPropagation();
+    };
+    document.addEventListener("keydown", block, true);
+    return () => document.removeEventListener("keydown", block, true);
+  }, []);
   keys.current = (event) => {
+    if (dialog) return;
     if (event.altKey && /^Digit[123]$/.test(event.code)) {
       event.preventDefault();
       setFront((Number(event.code[5]) % 3) as Front);
       return;
     }
-    if (dialog || front !== 2 || sent || !selected || isReadOnly || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (front !== 2 || sent || !selected || isReadOnly || event.altKey || event.ctrlKey || event.metaKey) return;
     if (/^[1-5]$/.test(event.key) && Number(event.key) <= options.length) setPicked(Number(event.key) - 1);
     // Enter на кнопке действия нажимает саму кнопку; на задаче и варианте — отправляет выбранное.
     else if (event.key === "Enter" && picked >= 0 && !(event.target instanceof HTMLButtonElement && !event.target.matches(".sd-option, .sd-task"))) {
@@ -386,6 +416,12 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
     // Монитор позади и под общим столом не принимает ни мышь, ни клавиши.
     for (const n of [1, 2]) bodies.current[n]?.toggleAttribute("inert", front !== n);
   }, [front]);
+
+  // Под окном всё остальное не принимает ни мышь, ни клавиши; звонок и строка о связи остаются.
+  const stageRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    stageRef.current?.toggleAttribute("inert", Boolean(dialog));
+  }, [dialog]);
 
   const clock = state.simDateTime;
   const remaining = formatDuration(state.timeRemaining);
@@ -411,7 +447,21 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
       <div className="sd-scene sd-scene-split" />
       <div className="sd-scene sd-scene-front" />
 
-      {monitor(1, <div className="sd-hall-host" ref={hallRef} />)}
+      <div className="sd-stage" ref={stageRef}>
+      {monitor(1, (
+        <>
+          <div className="sd-hall-host" ref={hallRef} />
+          {hall.unavailable ? (
+            <div className="sd-hall-wait sd-glass" data-testid="desk-hall-failed" role="alert">
+              <b>{hall.failed ? "Зал не загрузился" : "Зал загружается дольше обычного"}, задачи приходят на дашборд</b>
+              {/* Неудачную загрузку модуля браузер запоминает до перезагрузки; смена восстановится из черновика. */}
+              <button type="button" className="sd-btn sd-primary" onClick={() => window.location.reload()}>Повторить</button>
+            </div>
+          ) : !hall.ready && (
+            <div className="sd-hall-wait sd-glass" role="status">Загружаю зал, {Math.round(hall.progress * 100)}%</div>
+          )}
+        </>
+      ))}
       {monitor(2, (
         <ShiftDashboard
           clock={clock}
@@ -421,7 +471,6 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
           participant={state.participantName}
           status={status}
           tools={tools}
-          banner={banner}
           tasks={tasks}
           answered={state.decisions}
           filter={filter}
@@ -430,7 +479,13 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
           review={review}
           onReview={(decision) => { setReview(decision); setOwn(null); if (state.showConsequence) dispatch({ type: "DISMISS_CONSEQUENCE" }); }}
           onOpen={(task) => open(task)}
-          onListen={(url) => { if (soundOn) playAudioImmediate(url, 1); }}
+          onListen={(url) => {
+            setSound(true);
+            setAudioMuted(false);
+            playAudioImmediate(url, 1);
+          }}
+          listen={isReadOnly || !state.enabledChannels.audio ? "off" : sound ? "on" : "muted"}
+          hasNext={Boolean(following)}
           sent={sent}
           onNext={next}
           options={options}
@@ -438,7 +493,7 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
           onPick={setPicked}
           onSend={send}
           onLater={later}
-          canSend={canDecide && !paused}
+          canSend={canDecide && !paused && !state.isCompleted}
           sendingId={sending}
           readOnly={isReadOnly}
           paused={paused}
@@ -485,9 +540,10 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
           <button type="button" aria-label="Во весь экран" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => undefined); }} {...tip.bind("Во весь экран")}><Maximize /></button>
         )}
       </div>
+      </div>
 
       {dialog === "start" && (
-        <StartDialog progress={hall.progress} onStart={(withSound) => {
+        <StartDialog progress={hall.unavailable ? 1 : hall.progress} onStart={(withSound) => {
           setSound(withSound);
           if (withSound) void primeAudioPlayback();
           window.sessionStorage.setItem(SEEN_KEY, state.runKey);
@@ -496,8 +552,7 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
       )}
       {dialog === "paused" && (
         <PauseDialog
-          count={state.pauses.length}
-          seconds={state.pauses.reduce((sum, p) => sum + p.durationSeconds, 0)}
+          pauses={state.pauses}
           simTime={state.simDateTime}
           readOnly={isReadOnly}
           onResume={() => dispatch({ type: "TOGGLE_PAUSE" })}
@@ -521,7 +576,7 @@ export default function ShiftDesk({ theme, status, tools, banner, onResults }: {
           total={progress.total}
           report={hall.report}
           calls={state.callLog ?? []}
-          notice={state.lastOptionText.startsWith("Симуляция остановлена") ? state.lastOptionText : undefined}
+          notice={pauseStopNotice(state.lastOptionText)}
           saving={Boolean(state.pendingDecision)}
           onResults={onResults}
         />

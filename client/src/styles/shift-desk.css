@@ -79,6 +79,8 @@
 
 /* ── Магазин ── */
 .sd .sd-hall-host { position: absolute; inset: 0; }
+.sd .sd-stage { display: contents; }
+.sd .sd-hall-wait { position: absolute; left: 50%; top: 50%; z-index: 2; display: grid; justify-items: center; gap: 18px; width: 720px; margin-left: -360px; padding: 34px 38px; transform: translateY(-50%); text-align: center; font-size: 25px; }
 .sd .sd-clock { font-weight: 900; font-size: 44px; line-height: 1; }
 
 /* ── Дашборд ── */
@@ -92,7 +94,6 @@
 .sd .sd-day > .sd-row > span { white-space: nowrap; }
 .sd .sd-name { flex: none; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .sd .sd-tag { flex: none; padding: 3px 10px; border-radius: 9px; background: var(--sd-fill); font-size: 17px; font-weight: 700; white-space: nowrap; }
-.sd .sd-banner { position: absolute; left: 26px; right: 26px; top: 100px; z-index: 4; }
 .sd .sd-work { flex: 1; min-height: 0; display: grid; grid-template-columns: 344px minmax(0, 1fr) minmax(0, 1.4fr) 312px; gap: 24px; padding: 22px 26px 24px; }
 .sd .sd-work:has(.sd-video) { grid-template-columns: 344px minmax(0, 1.25fr) minmax(0, 1.1fr) 312px; }
 .sd .sd-panel { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; padding: 24px; border-radius: 26px; }
@@ -221,3 +222,7 @@
   .sd .sd-panel, .sd .sd-top, .sd .sd-glass { background: var(--sd-screen); }
   .sd.sd-light .sd-panel, .sd.sd-light .sd-top, .sd.sd-light .sd-glass { background: hsl(var(--background)); }
 }
+
+/* Строка о связи стоит над столом (вне .sd): звонок и окна уходят ниже неё. */
+body:has([data-testid="link-problem"]) .sd .sd-call-wrap { top: 76px; }
+body:has([data-testid="link-problem"]) .sd .sd-veil { padding-top: 76px; }

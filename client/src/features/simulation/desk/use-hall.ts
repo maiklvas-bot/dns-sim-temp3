@@ -9,6 +9,8 @@ import { emptyReport, loadReport, mergeReport, saveReport, type HallReport } fro
 export type HallModule = typeof import("@/features/store-scene");
 
 const NO_HOT: HotState = { zones: [], waiting: [], labels: [] };
+/** Дольше этого не ждём: задачи зала переходят на дашборд, пока он не догрузится. */
+const HALL_GIVE_UP_MS = 20_000;
 
 export function useHall(container: RefObject<HTMLDivElement>, { run, seed, readOnly, onOpen }: {
   run: string;
@@ -20,6 +22,8 @@ export function useHall(container: RefObject<HTMLDivElement>, { run, seed, readO
   const [progress, setProgress] = useState(0);
   const [hot, setHot] = useState<HotState>(NO_HOT);
   const [report, setReport] = useState<HallReport>(emptyReport);
+  const [failed, setFailed] = useState(false);
+  const [late, setLate] = useState(false);
   const open = useRef(onOpen);
   open.current = onOpen;
   const save = useRef<() => void>(() => undefined);
@@ -36,6 +40,10 @@ export function useHall(container: RefObject<HTMLDivElement>, { run, seed, readO
     };
     const onHide = () => save.current();
     window.addEventListener("pagehide", onHide);
+    setFailed(false);
+    setLate(false);
+    setProgress(0);
+    const giveUp = window.setTimeout(() => setLate(true), HALL_GIVE_UP_MS);
     import("@/features/store-scene").then((module) => {
       if (gone || !container.current) return;
       scene = new module.StoreHall(container.current, { seed, readOnly, shownPersonal: base.shown });
@@ -51,10 +59,11 @@ export function useHall(container: RefObject<HTMLDivElement>, { run, seed, readO
     }).catch((error) => {
       // без зала смена идёт дальше: все задачи есть на дашборде
       console.warn("Зал не загрузился:", error);
-      setProgress(1);
+      if (!gone) setFailed(true);
     });
     return () => {
       gone = true;
+      window.clearTimeout(giveUp);
       window.removeEventListener("pagehide", onHide);
       save.current();
       save.current = () => undefined;
@@ -71,5 +80,6 @@ export function useHall(container: RefObject<HTMLDivElement>, { run, seed, readO
     if (!readOnly) setReport(loadReport(run));
   };
 
-  return { hall, progress, hot, report, keep };
+  const ready = Boolean(hall) && progress >= 1;
+  return { hall, ready, unavailable: failed || (late && !ready), failed, progress, hot, report, keep };
 }
