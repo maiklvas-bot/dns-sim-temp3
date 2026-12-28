@@ -2,7 +2,7 @@
  * Каркас нового вида кабинетов: фон, боковое меню, прокручиваемая середина.
  * Подсказки и окна идут порталом и получают тот же класс и тему (useCabScope).
  */
-import { createContext, Fragment, useContext, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Moon, PanelLeftClose, Sun } from "lucide-react";
 import storeBg from "@assets/store_bg.png";
 import { FloatingCard } from "@/components/floating-card";
@@ -89,6 +89,19 @@ export interface CabMenu {
   items: CabMenuItem[];
   bottom: CabMenuItem[];
   user?: string;
+  /** Много пунктов: строки плотнее, на низком окне нижняя группа — значками с подсказкой. */
+  dense?: boolean;
+}
+
+function useShortWindow() {
+  const [short, setShort] = useState(() => window.matchMedia("(max-height: 899px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-height: 899px)");
+    const update = () => setShort(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return short;
 }
 
 function MenuButton({ item, collapsed }: { item: CabMenuItem; collapsed: boolean }) {
@@ -104,7 +117,8 @@ function MenuButton({ item, collapsed }: { item: CabMenuItem; collapsed: boolean
     : <button type="button" {...props}>{content}</button>;
 }
 
-function CabNav({ items, bottom, user }: CabMenu) {
+function CabNav({ items, bottom, user, dense }: CabMenu) {
+  const short = useShortWindow();
   const { light, toggleTheme } = useCabScope();
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(NAV_KEY) === "collapsed");
   const toggle = () => {
@@ -115,8 +129,9 @@ function CabNav({ items, bottom, user }: CabMenu) {
   // Тема стоит после обратной связи, как в образце; без неё — первой.
   const after = bottom.findIndex((item) => item.id === "feedback") + 1;
   const order = [...bottom.slice(0, after), theme, ...bottom.slice(after)];
+  const icons = !!dense && short && !collapsed;
   return (
-    <nav className={`cab-nav${collapsed ? " cab-collapsed" : ""}`} aria-label="Меню">
+    <nav className={`cab-nav${collapsed ? " cab-collapsed" : ""}${dense ? " cab-dense" : ""}`} aria-label="Меню">
       <div className="cab-nav-head">
         <CabLogo className="" />
         <TipButton tip={collapsed ? "Развернуть меню" : "Свернуть меню"} className="cab-toggle" onClick={toggle} data-testid="cab-menu-toggle">
@@ -136,9 +151,9 @@ function CabNav({ items, bottom, user }: CabMenu) {
           </Fragment>
         ))}
       </div>
-      <div className="cab-nav-bottom">
+      <div className={`cab-nav-bottom${icons ? " cab-icons" : ""}`}>
         {!collapsed && user && <small className="cab-user">{user}</small>}
-        {order.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+        {order.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed || icons} />)}
       </div>
     </nav>
   );

@@ -6,3 +6,25 @@
 .cab-scope .adm-pre { max-height: 40vh; margin: 6px 0 0; overflow: auto; padding: 12px 14px; border-radius: 14px; background: var(--cab-fill); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Справочник берёт стили прежнего кабинета; фон страницы и высоту во весь экран ему не нужны. */
 .cab-scope .adm-wiki.dns-product-shell { position: static; min-height: 0; overflow: visible; padding: 18px; border-radius: 26px; background: var(--cab-opaque); }
+.cab-scope .adm-score { font-size: 40px; }
+.cab-scope .adm-scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.cab-scope .adm-scale i { height: 10px; border-radius: 5px; background: var(--glass-down); box-shadow: var(--glass-down-shadow); }
+.cab-scope .adm-scale i.adm-on { background: var(--glass-accent-fill); }
+.cab-scope .adm-file { padding-top: 13px; font-size: 15px; }
+.cab-scope .adm-preview { width: 100%; max-height: 240px; border-radius: 16px; object-fit: contain; background: var(--cab-fill); }
+.cab-scope textarea.adm-code { min-height: 320px; font-family: ui-monospace, monospace; font-size: 13px; }
+.cab-scope .cab-tile .cab-label > span { font-weight: 700; }
+
+/* Меню администратора: пунктов много, все подразделы видны без прокрутки. */
+.cab2 .cab-nav.cab-dense, .cab2 .cab-nav.cab-dense .cab-nav-items, .cab2 .cab-nav.cab-dense .cab-nav-bottom { gap: 4px; }
+.cab2 .cab-nav.cab-dense { margin-top: 8px; margin-bottom: 8px; padding-top: 12px; padding-bottom: 12px; }
+.cab2 .cab-nav.cab-dense .cab-nav-head { margin-bottom: 4px; }
+.cab2 .cab-nav.cab-dense button.cab-item { height: 42px; }
+.cab2 .cab-nav.cab-dense button.cab-sub { height: 34px; }
+.cab2 .cab-nav.cab-dense .cab-nav-bottom.cab-icons { flex-direction: row; flex-wrap: wrap; }
+.cab2 .cab-nav.cab-dense .cab-icons button.cab-item { justify-content: center; width: calc((100% - 12px) / 4); padding: 0; }
+.cab2 .cab-nav.cab-dense .cab-icons .cab-tx, .cab2 .cab-nav.cab-dense .cab-icons .cab-user { display: none; }
+@media (max-height: 759px) {
+  .cab2 .cab-nav.cab-dense button.cab-item { height: 38px; }
+  .cab2 .cab-nav.cab-dense button.cab-sub { height: 32px; }
+}

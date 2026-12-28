@@ -1,5 +1,5 @@
 /** Кабинет администратора в новом виде. Состояние и действия приходят из useAdminWorkspace. */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import {
   ArrowLeftRight, BarChart3, CircleHelp, History, Layers, LayoutDashboard, LogOut, MessageSquare, Newspaper, Settings2, Users,
@@ -17,11 +17,13 @@ import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 import type { AdminTabKey } from "../admin-types";
 import AdminHome from "./AdminHome";
 import AdminJournal from "./AdminJournal";
+import AdminSettings, { SETTINGS_SECTIONS, type SettingsSection } from "./AdminSettings";
 import AdminUsers from "./AdminUsers";
+import UnsavedDialog from "./UnsavedDialog";
 import "@/styles/admin-cabinet.css";
 
 /** Разделы, у которых уже есть новый экран; остальные пока открываются прежним видом. */
-export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users"]);
+export const CAB_TABS: ReadonlySet<AdminTabKey> = new Set<AdminTabKey>(["dashboard", "users", "settings"]);
 
 export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const [, navigate] = useLocation();
@@ -33,20 +35,35 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
   const staff = useStaffAccounts();
   const { tab, setTab, showAdminWiki, setShowAdminWiki, error, notice } = admin;
 
+  const [section, setSection] = useState<SettingsSection>("rhythm");
   const screen = showAdminWiki ? "help" : log ? "log" : tab;
-  const open = (next: AdminTabKey) => {
+
+  // Несохранённое на экране: уход спрашивает подтверждение, «Обновить» и закрытие вкладки тоже.
+  const dirty = tab === "settings" && admin.settingsDirty;
+  const [leave, setLeave] = useState<(() => void) | null>(null);
+  const guard = (action: () => void) => () => (dirty ? setLeave(() => action) : action());
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const go = (next: AdminTabKey) => {
     setLog(false);
     setShowAdminWiki(false);
     setTab(next);
   };
+  const open = (next: AdminTabKey) => (next === tab ? go(next) : guard(() => go(next))());
   const item = (id: AdminTabKey, label: string, icon: JSX.Element) => ({ id, label, icon, active: screen === id, onClick: () => open(id) });
   const sub = (id: string, label: string, active: boolean, onClick: () => void) => ({ id, label, active, onClick });
   const inScenario = !showAdminWiki && !log && (tab === "schedule" || tab === "cases" || tab === "channels");
-  const channel = (id: "email" | "messenger" | "video") => () => { open("channels"); admin.setChannelTab(id); };
+  const channel = (id: "email" | "messenger" | "video") => guard(() => { go("channels"); admin.setChannelTab(id); });
   const inResults = !showAdminWiki && !log && (tab === "results" || tab === "comparison");
 
   const menu: CabMenu = {
     user: admin.staffQuery.data?.displayName,
+    dense: true,
     items: [
       item("dashboard", "Кабинет", <LayoutDashboard />),
       {
@@ -67,15 +84,18 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
         ],
       },
       item("users", "Пользователи", <Users />),
-      item("settings", "Настройки", <Settings2 />),
+      {
+        ...item("settings", "Настройки", <Settings2 />),
+        children: SETTINGS_SECTIONS.map(([id, label]) => sub(`settings-${id}`, label, section === id, () => { open("settings"); setSection(id); })),
+      },
     ],
     bottom: [
-      { id: "help", label: "Справка", icon: <CircleHelp />, active: screen === "help", onClick: () => { setLog(false); setShowAdminWiki(true); } },
-      { id: "log", label: "Журнал действий", icon: <History />, active: screen === "log", onClick: () => { setShowAdminWiki(false); setLog(true); } },
+      { id: "help", label: "Справка", icon: <CircleHelp />, active: screen === "help", onClick: guard(() => { setLog(false); setShowAdminWiki(true); }) },
+      { id: "log", label: "Журнал действий", icon: <History />, active: screen === "log", onClick: guard(() => { setShowAdminWiki(false); setLog(true); }) },
       { id: "feedback", label: "Обратная связь", icon: <MessageSquare />, onClick: () => service.setFeedbackOpen(true) },
       { id: "news", label: "Что нового", icon: <Newspaper />, onClick: () => admin.setReleaseHistoryOpen(true) },
-      { id: "evaluator", label: "В оценщика", icon: <ArrowLeftRight />, onClick: () => navigate("/evaluator") },
-      { id: "logout", label: "Выйти", icon: <LogOut />, onClick: () => { void exit.handleLogout(); } },
+      { id: "evaluator", label: "В оценщика", icon: <ArrowLeftRight />, onClick: guard(() => navigate("/evaluator")) },
+      { id: "logout", label: "Выйти", icon: <LogOut />, onClick: guard(() => { void exit.handleLogout(); }) },
     ],
   };
 
@@ -99,9 +119,16 @@ export default function AdminCab({ admin }: { admin: AdminWorkspaceApi }) {
             </div>
           ) : screen === "log" ? <AdminJournal log={audit} />
             : screen === "users" ? <AdminUsers staff={staff} />
+              : screen === "settings" ? <AdminSettings admin={admin} section={section} onSection={setSection} />
               : <AdminHome admin={admin} onOpen={open} />}
         </main>
       </CabShell>
+      {leave && (
+        <UnsavedDialog
+          onStay={() => setLeave(null)}
+          onLeave={() => { admin.discardSettings(); setLeave(null); leave(); }}
+        />
+      )}
       {service.feedbackOpen && <CabFeedback service={service} />}
       <ReleaseHistoryDialog open={admin.releaseHistoryOpen} onOpenChange={admin.setReleaseHistoryOpen} themeClass={themeClass} />
     </>

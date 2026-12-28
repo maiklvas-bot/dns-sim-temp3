@@ -136,8 +136,8 @@ export default function AdminPage() {
     onScroll();
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
-  const admin = useAdminWorkspace();
   const newView = useStoreScene();
+  const admin = useAdminWorkspace({ keepUnsaved: newView });
   const {
     tab,
     setTab,
@@ -213,7 +213,7 @@ export default function AdminPage() {
     mailDialog,
     setMailDialog,
     mailDiag,
-    setMailDiag,
+    runMailDiagnostics,
     staffQuery,
     contentQuery,
     resultsQuery,
@@ -1651,15 +1651,7 @@ export default function AdminPage() {
                     variant="outline"
                     className="border-[#2a3a4e] bg-transparent text-[#8ec5ff]"
                     disabled={mailDiag.loading}
-                    onClick={async () => {
-                      setMailDiag({ loading: true, result: null });
-                      try {
-                        const res = await apiRequest("GET", "/api/feedback/diagnostics");
-                        setMailDiag({ loading: false, result: await res.json() });
-                      } catch (err: any) {
-                        setMailDiag({ loading: false, result: { configured: false, ok: false, error: err?.message || "Запрос диагностики не прошёл" } });
-                      }
-                    }}
+                    onClick={runMailDiagnostics}
                   >
                     {mailDiag.loading ? "Проверяем..." : "Проверить соединение"}
                   </Button>

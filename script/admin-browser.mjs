@@ -3,7 +3,7 @@
 // SHOTS=<папка> сохраняет снимки. База временная, вне репозитория.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +17,10 @@ const executablePath = process.env.CHROME || process.env.PLAYWRIGHT_CHROMIUM_EXE
 
 if (!existsSync("dist/index.cjs")) throw new Error("Сначала npm run build");
 if (shots) mkdirSync(shots, { recursive: true });
+
+// Сервер пишет загрузки в uploads/ рабочей папки: после прогона убираем только свои файлы.
+const uploaded = () => (existsSync("uploads") ? readdirSync("uploads") : []);
+const uploadedBefore = new Set(uploaded());
 
 const freePort = () => new Promise((resolve, reject) => {
   const server = net.createServer();
@@ -109,6 +113,8 @@ async function screen(admin, name, tag) {
   await page.getByTestId(`adm-screen-${name}`).waitFor();
   await page.waitForTimeout(400);
   await assertNoSideScroll(page, `${name} ${tag}`);
+  const clipped = await page.locator(".cab-nav-items").evaluate((box) => box.scrollHeight - box.clientHeight);
+  assert.ok(clipped <= 1, `меню обрезано на ${clipped}px: ${name} ${tag}`);
   await shot(page, `${name}-${tag}`);
 }
 
@@ -154,12 +160,107 @@ async function homeUsersLog(admin, tag) {
   await screen(admin, "dashboard", tag);
 }
 
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+const lastWrite = (admin, path) => admin.writes.filter((item) => item.path === path).at(-1);
+async function save(admin, button, path) {
+  const answer = admin.page.waitForResponse((r) => r.request().method() !== "GET" && new URL(r.url()).pathname === path);
+  await button.click();
+  assert.ok((await answer).ok(), `сохранение ${path}`);
+  return lastWrite(admin, path).body;
+}
+
+async function settings(admin, tag) {
+  const { page } = admin;
+  const id = (value) => page.getByTestId(value);
+  await open(page, "settings");
+  await screen(admin, "settings", `rhythm-${tag}`);
+  assert.equal(await page.locator(".adm-cab .cab-chip", { hasText: "сейчас не используется" }).count(), 4, "пометка у четырёх неработающих настроек");
+
+  const reminder = id("adm-set-reminderIntervalSeconds");
+  const before = await reminder.inputValue();
+  await reminder.fill("7");
+  // Уход с несохранённым спрашивает; «Остаться» ничего не меняет.
+  await open(page, "users");
+  await id("adm-unsaved").waitFor();
+  await shot(page, `settings-unsaved-${tag}`);
+  await id("adm-stay").click();
+  assert.equal(await reminder.inputValue(), "7");
+  // Загрузка файла обновляет контент: несохранённое остаётся.
+  await open(page, "settings-media");
+  const refetched = page.waitForResponse((r) => r.url().includes("/api/staff/content"));
+  await id("adm-upload-waiting").setInputFiles({ name: `wait-${tag}.png`, mimeType: "image/png", buffer: PNG });
+  await refetched;
+  await page.locator(".adm-cab img.adm-preview").waitFor();
+  await id("adm-play-callSoundAssetId").click();
+  await page.getByText("Играет").first().waitFor();
+  await screen(admin, "settings", `media-${tag}`);
+  await open(page, "settings-rhythm");
+  assert.equal(await reminder.inputValue(), "7", "обновление контента затёрло правку");
+  await open(page, "users");
+  await id("adm-leave").click();
+  await screen(admin, "users", tag);
+  await open(page, "settings");
+  assert.equal(await reminder.inputValue(), before, "отменённая правка осталась");
+
+  await open(page, "settings-briefing");
+  await id("adm-briefing-template").click();
+  const marker = "{{instructionVideoBlock}}";
+  const markers = async () => (await id("adm-briefing-html").inputValue()).split(marker).length - 1;
+  await id("adm-briefing-video").click();
+  assert.equal(await markers(), 1, "видео-блок в шаблоне задвоился");
+  await id("adm-briefing-html").fill("<p>Текст</p>");
+  await id("adm-briefing-video").click();
+  assert.equal(await markers(), 1, "видео-блок не вставлен");
+  await screen(admin, "settings", `briefing-${tag}`);
+  await open(page, "settings-mail");
+  await id("adm-mail-check").click();
+  await page.getByText("SMTP не сконфигурирован").waitFor();
+  await screen(admin, "settings", `mail-${tag}`);
+  await open(page, "settings-rhythm");
+  await reminder.fill("4");
+  await id("adm-set-mediumAutoCaseCount").fill("11");
+  const body = await save(admin, id("adm-settings-save"), "/api/admin/settings");
+  assert.equal(body.reminderIntervalSeconds, 4);
+  assert.equal(body.mediumAutoCaseCount, 11);
+  await id("adm-settings-discard").waitFor({ state: "detached" });
+  await reminder.fill(before);
+  await save(admin, id("adm-settings-save"), "/api/admin/settings");
+}
+
+/** Тело сохранения настроек в новом виде то же, что в прежнем. */
+async function sameSettings(browser, base) {
+  const bodies = [];
+  for (const size of [[1000, 700], SIZES[1]]) {
+    const admin = await adminPage(browser, base, size, "dark");
+    const { page } = admin;
+    if (size[0] < 1024) {
+      await page.locator(".dns-admin-structure-nav").getByRole("button", { name: "Настройки" }).click();
+      const field = page.locator(".dns-admin-shell").getByText("Повтор напоминания").first().locator("xpath=ancestor::div[2]").locator("input");
+      await field.waitFor();
+      await field.fill("5");
+      bodies.push(await save(admin, page.getByRole("button", { name: "Сохранить", exact: true }), "/api/admin/settings"));
+    } else {
+      await open(page, "settings");
+      await page.getByTestId("adm-set-reminderIntervalSeconds").fill("5");
+      bodies.push(await save(admin, page.getByTestId("adm-settings-save"), "/api/admin/settings"));
+    }
+    assert.deepEqual(admin.errors, [], admin.errors.join("\n"));
+    await admin.context.close();
+  }
+  assert.equal(bodies[0].reminderIntervalSeconds, 5);
+  // updatedAt ставит сервер при каждом сохранении.
+  const strip = ({ updatedAt, ...body }) => body;
+  assert.deepEqual(strip(bodies[1]), strip(bodies[0]), "тела сохранения настроек расходятся");
+}
+
 async function newView(browser, base) {
   for (const size of SIZES) {
     for (const theme of THEMES) {
       const tag = `${size[0]}-${theme}`;
       const admin = await adminPage(browser, base, size, theme);
       await homeUsersLog(admin, tag);
+      await settings(admin, tag);
       assert.deepEqual(admin.errors, [], `${tag}\n${admin.errors.join("\n")}`);
       await admin.context.close();
       console.log(`  ${tag}`);
@@ -185,6 +286,7 @@ try {
     try {
       if (storeScene === "on") {
         await oldView(browser, server.base, [1000, 700], "narrow");
+        await sameSettings(browser, server.base);
         await newView(browser, server.base);
       } else {
         await oldView(browser, server.base, SIZES[1], "off");
@@ -196,4 +298,5 @@ try {
   }
 } finally {
   await browser.close();
+  for (const name of uploaded()) if (!uploadedBefore.has(name)) rmSync(path.join("uploads", name), { force: true });
 }

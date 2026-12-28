@@ -48,7 +48,10 @@ import {
 } from "../admin-model";
 
 /** Состояние и действия кабинета администратора: один на прежний и новый вид. */
-export function useAdminWorkspace() {
+export function useAdminWorkspace({ keepUnsaved = false }: {
+  /** новый вид: обновление контента не затирает несохранённые правки */
+  keepUnsaved?: boolean;
+} = {}) {
   const [tab, setTab] = useState<TabKey>("dashboard");
   const [channelTab, setChannelTab] = useState<ChannelTab>("email");
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
@@ -80,6 +83,14 @@ export function useAdminWorkspace() {
   const [videoDraft, setVideoDraft] = useState<VideoCase | null>(null);
   const [chatDraft, setChatDraft] = useState<ChatInfo | null>(null);
   const [settingsDraft, setSettingsDraft] = useState<Record<string, any>>(() => normalizeSettingsDraft({}));
+  // Что пришло с сервера: по расхождению с этим видно несохранённое.
+  const settingsBaseline = useRef("");
+  const latestSettings = useRef(settingsDraft);
+  latestSettings.current = settingsDraft;
+  const settingsDirty = settingsBaseline.current !== "" && JSON.stringify(settingsDraft) !== settingsBaseline.current;
+  const discardSettings = () => {
+    if (settingsBaseline.current) setSettingsDraft(JSON.parse(settingsBaseline.current));
+  };
   const [resultStatusFilter, setResultStatusFilter] = useState("");
   const [resultParticipantFilter, setResultParticipantFilter] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -136,7 +147,12 @@ export function useAdminWorkspace() {
       setSelectedVideoId(contentQuery.data.videoCases[0].id);
     }
     if (contentQuery.data?.settings) {
-      setSettingsDraft(normalizeSettingsDraft(contentQuery.data.settings));
+      const next = normalizeSettingsDraft(contentQuery.data.settings);
+      const dirty = settingsBaseline.current !== "" && JSON.stringify(latestSettings.current) !== settingsBaseline.current;
+      if (!(keepUnsaved && dirty)) {
+        settingsBaseline.current = JSON.stringify(next);
+        setSettingsDraft(next);
+      }
     }
     if (contentQuery.data) {
       setScheduleDraft(buildScheduleRows(contentQuery.data));
@@ -481,6 +497,17 @@ export function useAdminWorkspace() {
     }
   };
 
+  /** Конфигурация почты и живое соединение, без отправки письма. */
+  const runMailDiagnostics = async () => {
+    setMailDiag({ loading: true, result: null });
+    try {
+      const res = await apiRequest("GET", "/api/feedback/diagnostics");
+      setMailDiag({ loading: false, result: await res.json() });
+    } catch (err: any) {
+      setMailDiag({ loading: false, result: { configured: false, ok: false, error: err?.message || "Запрос диагностики не прошёл" } });
+    }
+  };
+
   const saveCurrent = async () => {
     setSaving(true);
     setError("");
@@ -512,6 +539,8 @@ export function useAdminWorkspace() {
       }
       if (tab === "settings") {
         await apiRequest("PUT", "/api/admin/settings", settingsDraft);
+        // Сохранённое больше не считается правкой: следующий ответ сервера заменит черновик.
+        settingsBaseline.current = JSON.stringify(settingsDraft);
       }
       if (tab === "schedule") {
         await saveSchedule();
@@ -1139,6 +1168,9 @@ export function useAdminWorkspace() {
     mailDialog,
     setMailDialog,
     mailDiag,
+    runMailDiagnostics,
+    settingsDirty,
+    discardSettings,
     setMailDiag,
     queryClient,
     staffQuery,
