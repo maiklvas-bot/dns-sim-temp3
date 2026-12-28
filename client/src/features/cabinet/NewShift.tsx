@@ -28,7 +28,7 @@ export default function NewShift({ workspace, go }: { workspace: AssessorWorkspa
           <input className="cab-field" value={w.assessorName} onChange={(event) => w.setAssessorName(event.target.value)} placeholder="Иванов И.И." data-testid="input-assessor-name" />
         </label>
       </header>
-      <div className="cab-three">
+      <div className="cab-three cab-new">
         <section className="cab-pn">
           <h2>Участники</h2>
           <small>{ready} из {w.visibleParticipantSetups.length} готовы. Настройки у каждого свои.</small>
@@ -108,35 +108,39 @@ export default function NewShift({ workspace, go }: { workspace: AssessorWorkspa
         </section>
 
         <section className="cab-pn" data-testid="launch-check">
-          <h2>Проверка перед запуском</h2>
-          {w.activeSetupValidation.issues.length > 0 && (
-            <div className="cab-note cab-stack">
-              <b>Нужно исправить</b>
-              {w.activeSetupValidation.issues.map((issue) => <span key={issue} className="cab-row"><AlertTriangle className="cab-warn" />{issue}</span>)}
+          <div className="cab-check-body">
+            <h2>Проверка перед запуском</h2>
+            {w.activeSetupValidation.issues.length > 0 && (
+              <div className="cab-note cab-stack">
+                <b>Нужно исправить</b>
+                {w.activeSetupValidation.issues.map((issue) => <span key={issue} className="cab-row"><AlertTriangle className="cab-warn" />{issue}</span>)}
+              </div>
+            )}
+            {w.reviewItems.filter((item) => item.done).map((item) => (
+              <div key={item.title} className="cab-row" style={{ alignItems: "flex-start" }}>
+                <Check className="cab-ok" />
+                <span className="cab-pair"><b>{item.title}</b><small className="cab-extra">{item.detail}</small></span>
+              </div>
+            ))}
+            <div className="cab-nums">
+              <span className="cab-pair"><b className="cab-n">{w.estimatedTimeLimit}</b><small>минут</small></span>
+              <span className="cab-pair"><b className="cab-n">{w.activeCaseCount}</b><small>кейсов</small></span>
+              <span className="cab-pair"><b className="cab-n">{w.enabledChannelLabels.length}</b><small>каналов</small></span>
+              <span className="cab-pair"><b className="cab-n">{w.selectedChannelSignalCount}</b><small>событий</small></span>
             </div>
-          )}
-          {w.reviewItems.filter((item) => item.done).map((item) => (
-            <div key={item.title} className="cab-row" style={{ alignItems: "flex-start" }}>
-              <Check className="cab-ok" />
-              <span className="cab-pair"><b>{item.title}</b><small>{item.detail}</small></span>
-            </div>
-          ))}
-          <div className="cab-nums">
-            <span className="cab-pair"><b className="cab-n">{w.estimatedTimeLimit}</b><small>минут</small></span>
-            <span className="cab-pair"><b className="cab-n">{w.activeCaseCount}</b><small>кейсов</small></span>
-            <span className="cab-pair"><b className="cab-n">{w.enabledChannelLabels.length}</b><small>каналов</small></span>
-            <span className="cab-pair"><b className="cab-n">{w.selectedChannelSignalCount}</b><small>событий</small></span>
+            <small className="cab-extra">{w.enabledChannelLabels.join(", ") || "Каналы выключены"}</small>
           </div>
-          <small>{w.enabledChannelLabels.join(", ") || "Каналы выключены"}</small>
-          {w.startError && <p className="cab-bad" role="alert"><b>{w.startError}</b></p>}
-          <button type="button" className="cab-btn" onClick={() => { w.saveActiveParticipantSetup(); }}><Save />Сохранить настройку</button>
-          {zrd ? (
-            <button type="button" className="cab-btn cab-primary" onClick={() => go("zrd")} data-testid="button-start"><Play />Настроить матч ЗРД</button>
-          ) : (
-            <button type="button" className="cab-btn cab-primary" onClick={w.handleStart} disabled={ready === 0 || w.isStarting} data-testid="button-start">
-              {w.isStarting ? <><Loader2 className="cab-spin" />Запускаем...</> : <><Play />{ready > 1 ? `Запустить готовых: ${ready}` : "Запустить симуляцию"}</>}
-            </button>
-          )}
+          <div className="cab-check-actions">
+            {w.startError && <p className="cab-bad" role="alert"><b>{w.startError}</b></p>}
+            <button type="button" className="cab-btn" onClick={() => { w.saveActiveParticipantSetup(); }}><Save />Сохранить настройку</button>
+            {zrd ? (
+              <button type="button" className="cab-btn cab-primary" onClick={() => go("zrd")} data-testid="button-start"><Play />Настроить матч ЗРД</button>
+            ) : (
+              <button type="button" className="cab-btn cab-primary" onClick={w.handleStart} disabled={ready === 0 || w.isStarting} data-testid="button-start">
+                {w.isStarting ? <><Loader2 className="cab-spin" />Запускаем...</> : <><Play />{ready > 1 ? `Запустить готовых: ${ready}` : "Запустить симуляцию"}</>}
+              </button>
+            )}
+          </div>
         </section>
       </div>
     </>

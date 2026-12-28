@@ -57,7 +57,7 @@ function MatchTable({ rows, workspace, cab }: { rows: Match[] } & Pick<Props, "w
 
 function DeleteButton({ session, cab, workspace }: { session: LiveSimulationMonitorSummary } & Pick<Props, "workspace" | "cab">) {
   return (
-    <TipButton tip="Удалить" className="cab-btn cab-square" aria-label={`Удалить смену: ${session.participantName}`} disabled={workspace.removeLoadingId === session.liveSessionId}
+    <TipButton tip="Удалить" className="cab-btn cab-square cab-danger-icon" aria-label={`Удалить смену: ${session.participantName}`} disabled={workspace.removeLoadingId === session.liveSessionId}
       onClick={() => cab.setPendingDelete({ id: session.liveSessionId, name: session.participantName, completed: session.status === "completed" })}>
       <Trash2 />
     </TipButton>
@@ -69,10 +69,10 @@ export function ConfirmDelete({ workspace, cab }: Pick<Props, "workspace" | "cab
   if (!target) return null;
   return (
     <CabDialog title="Удалить смену?" onClose={() => cab.setPendingDelete(null)} testId="delete-dialog"
-      description={`${target.name}. ${target.completed ? "Смена уйдёт из списка; сохранённый отчёт останется в «Результатах»." : "Участник потеряет доступ к смене, код перестанет действовать."}`}>
+      description={`${target.name} — ${target.completed ? "смена уйдёт из списка; сохранённый отчёт останется в «Результатах»." : "участник потеряет доступ к смене, код перестанет действовать."}`}>
       <div className="cab-row cab-end">
         <button type="button" className="cab-btn" onClick={() => cab.setPendingDelete(null)}>Отмена</button>
-        <button type="button" className="cab-btn cab-primary" onClick={() => { cab.setPendingDelete(null); void workspace.removeLiveSession(target.id); }} data-testid="confirm-delete">Удалить</button>
+        <button type="button" className="cab-btn cab-danger" onClick={() => { cab.setPendingDelete(null); void workspace.removeLiveSession(target.id); }} data-testid="confirm-delete">Удалить</button>
       </div>
     </CabDialog>
   );

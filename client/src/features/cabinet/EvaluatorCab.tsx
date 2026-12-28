@@ -1,4 +1,5 @@
 /** Кабинет оценщика в новом виде: меню и пять экранов. Состояние и действия приходят из страницы. */
+import { SCENARIOS } from "@shared/zrd/content-scenarios";
 import type { AssessorWorkspaceState } from "@/features/assessor/hooks/useAssessorWorkspace";
 import type { EvaluatorCabState } from "@/hooks/useEvaluatorCab";
 import type { StaffExit } from "@/hooks/useStaffExit";
@@ -51,10 +52,11 @@ export default function EvaluatorCab({ workspace, cab, exit }: Props & { exit: S
 /** Окна стоят рядом с видом: смена ширины их не закрывает. */
 export function EvaluatorDialogs({ workspace, cab, exit, wide }: Props & { exit: StaffExit; wide: boolean }) {
   const match = workspace.monitorZrdMatches.find((item) => item.id === cab.matchId);
+  const about = match ? ` · ${SCENARIOS[match.scenario]?.title ?? match.scenario} · месяц ${match.tick}/12` : "";
   return (
     <CabTheme>
       {cab.matchId !== null && (
-        <CabDialog title={`Матч ЗРД #${cab.matchId}`} onClose={() => cab.setMatchId(null)} wide testId="match-dialog">
+        <CabDialog title={`Матч ЗРД #${cab.matchId}${about}`} onClose={() => cab.setMatchId(null)} wide testId="match-dialog">
           <ZrdMatch key={cab.matchId} matchId={cab.matchId} seats={(match?.seats ?? []).map((seat) => ({ ...seat, aiLevel: null }))} knownNames={workspace.knownParticipantNames} />
         </CabDialog>
       )}

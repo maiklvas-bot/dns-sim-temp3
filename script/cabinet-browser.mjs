@@ -648,6 +648,44 @@ async function samePayload(browser, base) {
   }
 }
 
+/** Элемент целиком на экране и ничем не перекрыт: прокручивать ничего не нужно. */
+async function assertVisible(locator, where) {
+  const seen = await locator.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight + 0.5 && box.right <= innerWidth + 0.5
+      && [box.top + 3, box.bottom - 3].every((y) => node.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+  });
+  assert.ok(seen, `не видно без прокрутки: ${where}`);
+}
+
+const lightness = (color) => {
+  const [r, g, b] = color.match(/[\d.]+/g).map(Number);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+};
+
+/** Окно порталом берёт ту же тему, что и страница. */
+async function assertThemed(dialog, theme, where) {
+  await dialog.waitFor();
+  const value = lightness(await dialog.evaluate((node) => getComputedStyle(node).backgroundColor));
+  assert.ok(theme === "light" ? value > 0.8 : value < 0.25, `фон окна не по теме (${theme}, ${value.toFixed(2)}): ${where}`);
+}
+
+/** Схемы справочника читаются: чёрных заливок «по умолчанию» нет, подписи по теме. */
+async function assertDiagrams(page, theme, tag) {
+  const diagrams = page.locator(".cab-diagram svg").first();
+  await diagrams.waitFor();
+  const paint = await page.locator(".cab-diagram svg").evaluateAll((nodes) => nodes.flatMap((svg) => ({
+    boxes: [...svg.querySelectorAll("rect")].map((node) => getComputedStyle(node).fill),
+    texts: [...svg.querySelectorAll("text")].map((node) => getComputedStyle(node).fill),
+  })));
+  const boxes = paint.flatMap((item) => item.boxes);
+  const texts = paint.flatMap((item) => item.texts);
+  assert.ok(texts.length > 0, `в схеме нет подписей, ${tag}`);
+  assert.ok(!boxes.includes("rgb(0, 0, 0)") && !texts.includes("rgb(0, 0, 0)"), `чёрная заливка в схеме, ${tag}`);
+  const weak = texts.filter((color) => { const value = lightness(color); return theme === "light" ? value > 0.65 : value < 0.35; });
+  assert.deepEqual(weak, [], `подписи схемы не читаются, ${tag}`);
+}
+
 async function cabinetScreens(browser, base) {
   const staff = await staffPage(browser, base, { width: 1920, height: 950 });
   const { page, errors, expected } = staff;
@@ -673,16 +711,57 @@ async function cabinetScreens(browser, base) {
         await assertNoSideScroll(page, `${tag} ${id}`);
         const clipped = await page.locator(".cab-tbl-wrap").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth + 1).length);
         await shot(page, `${tag}-${id}`);
+        for (const item of ["roles", "logout"]) await assertVisible(page.getByTestId(`cab-menu-${item}`), `меню ${item}, ${tag} ${id}`);
+        if (id === "new") {
+          for (const [what, locator] of [["проверка", page.getByTestId("launch-check")], ["запуск", page.getByTestId("button-start")]]) await assertVisible(locator, `${what}, ${tag}`);
+          const hidden = await page.locator("[data-testid=launch-check] .cab-check-body").evaluate((node) => node.scrollHeight - node.clientHeight);
+          assert.ok(hidden <= 1, `проверка перед запуском не помещается, ${tag}: ${hidden} px`);
+        }
         assert.equal(clipped, 0, `таблица обрезана, ${tag} ${id}`);
       }
       await menu("help");
       await page.getByTestId("help-panel").waitFor();
+      await assertThemed(page.getByTestId("help-panel"), theme, `справка ${tag}`);
       await shot(page, `${tag}-help`);
+      await page.getByTestId("help-panel").getByRole("button", { name: "Вся справка" }).click();
+      await page.getByTestId("help-panel").locator("summary").first().click();
+      await assertDiagrams(page, theme, tag);
+      await shot(page, `${tag}-help-all`);
+      await page.getByTestId("help-panel").getByRole("button", { name: "Этот экран" }).click();
       await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
       await menu("feedback");
       await page.getByTestId("feedback-dialog").waitFor();
+      await assertThemed(page.getByTestId("feedback-dialog"), theme, `обратная связь ${tag}`);
       await shot(page, `${tag}-feedback`);
       await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await menu("admin");
+      await assertThemed(page.getByRole("dialog"), theme, `пароль администратора ${tag}`);
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await menu("shifts");
+      await page.getByTestId("shifts-table").getByRole("button", { name: /^Удалить смену/ }).first().click();
+      const remove = page.getByTestId("delete-dialog");
+      await assertThemed(remove, theme, `удаление ${tag}`);
+      assert.notEqual(
+        await page.getByTestId("confirm-delete").evaluate((node) => getComputedStyle(node).backgroundImage + getComputedStyle(node).color),
+        await page.locator(".cab-btn.cab-primary").first().evaluate((node) => getComputedStyle(node).backgroundImage + getComputedStyle(node).color),
+        "кнопка удаления выглядит как главная",
+      );
+      await shot(page, `${tag}-delete`);
+      await remove.getByRole("button", { name: "Отмена" }).click();
+      await page.getByTestId("zrd-table").getByRole("button", { name: "Открыть матч" }).first().click();
+      const match = page.getByTestId("match-dialog");
+      await match.getByRole("button", { name: "Запустить" }).waitFor();
+      await assertThemed(match, theme, `матч ${tag}`);
+      // Заголовок называет матч и остаётся на месте, когда содержимое прокручено.
+      await match.getByRole("button", { name: "Запустить" }).scrollIntoViewIfNeeded();
+      const title = match.getByRole("heading", { name: /Матч ЗРД #\d+ · .+ · месяц \d+\/12/ });
+      assert.ok(await title.evaluate((node) => { const box = node.getBoundingClientRect(); const at = document.elementFromPoint(box.left + 4, box.top + box.height / 2); return node.contains(at); }), `заголовок матча не виден, ${tag}`);
+      await shot(page, `${tag}-match`);
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
     }
   }
   await page.setViewportSize({ width: 1920, height: 950 });

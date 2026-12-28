@@ -123,19 +123,23 @@ function CabNav({ items, bottom, user }: CabMenu) {
           <PanelLeftClose />
         </TipButton>
       </div>
-      {items.map((item) => (
-        <Fragment key={item.id}>
-          <MenuButton item={item} collapsed={collapsed} />
-          {!collapsed && item.active && item.children?.map((child) => (
-            <button key={child.id} type="button" className={`cab-item cab-sub${child.active ? " cab-on" : ""}`} aria-current={child.active ? "page" : undefined} onClick={child.onClick} data-testid={`cab-menu-${child.id}`}>
-              <span className="cab-tx">{child.label}</span>
-            </button>
-          ))}
-        </Fragment>
-      ))}
-      <span className="cab-sp" />
-      {!collapsed && user && <small className="cab-user">{user}</small>}
-      {order.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+      {/* Разделы прокручиваются внутри; нижняя группа («К ролям», «Выйти») видна всегда. */}
+      <div className="cab-nav-items">
+        {items.map((item) => (
+          <Fragment key={item.id}>
+            <MenuButton item={item} collapsed={collapsed} />
+            {!collapsed && item.active && item.children?.map((child) => (
+              <button key={child.id} type="button" className={`cab-item cab-sub${child.active ? " cab-on" : ""}`} aria-current={child.active ? "page" : undefined} onClick={child.onClick} data-testid={`cab-menu-${child.id}`}>
+                <span className="cab-tx">{child.label}</span>
+              </button>
+            ))}
+          </Fragment>
+        ))}
+      </div>
+      <div className="cab-nav-bottom">
+        {!collapsed && user && <small className="cab-user">{user}</small>}
+        {order.map((item) => <MenuButton key={item.id} item={item} collapsed={collapsed} />)}
+      </div>
     </nav>
   );
 }

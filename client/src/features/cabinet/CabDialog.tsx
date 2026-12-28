@@ -17,12 +17,13 @@ export function CabDialog({ title, description, onClose, wide = false, side = fa
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className={`${scope} cab-dialog ${side ? "cab-side" : wide ? "max-w-4xl" : "max-w-xl"}`} data-testid={testId} {...(description ? {} : { "aria-describedby": undefined })}>
-        <div className="cab-stack cab-dialog-body">
+        <div className="cab-dialog-frame">
           <DialogHeader className="text-left">
             <DialogTitle className="cab-dialog-title">{title}</DialogTitle>
             {description && <DialogDescription className="cab-mute">{description}</DialogDescription>}
           </DialogHeader>
-          {children}
+          {/* Прокручивается только содержимое: заголовок окна всегда на виду. */}
+          <div className="cab-stack cab-dialog-body">{children}</div>
         </div>
       </DialogContent>
     </Dialog>

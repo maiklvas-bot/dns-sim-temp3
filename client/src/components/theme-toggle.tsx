@@ -11,8 +11,16 @@ function readInitialTheme(): DnsTheme {
   return stored === "light" ? "light" : "dark";
 }
 
+/** Тему держат несколько мест сразу (страница и окна порталом): переключение доходит до всех. */
+const listeners = new Set<(theme: DnsTheme) => void>();
+
 export function useDnsTheme() {
   const [theme, setTheme] = useState<DnsTheme>(readInitialTheme);
+
+  useEffect(() => {
+    listeners.add(setTheme);
+    return () => { listeners.delete(setTheme); };
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.dnsTheme = theme;
@@ -22,7 +30,10 @@ export function useDnsTheme() {
   return {
     theme,
     themeClass: theme === "light" ? "dns-theme-light" : "dns-theme-dark",
-    toggleTheme: () => setTheme((current) => (current === "light" ? "dark" : "light")),
+    toggleTheme: () => {
+      const next: DnsTheme = theme === "light" ? "dark" : "light";
+      listeners.forEach((update) => update(next));
+    },
   };
 }
 
