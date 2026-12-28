@@ -1609,7 +1609,9 @@ export function reducer(state: SimulationState, action: Action): SimulationState
         };
       }
 
-      stopCurrentAudio();
+      // Стол сам придерживает речь и продолжает с того же места.
+      if (isDeskViewActive()) stopLoopingAudio();
+      else stopCurrentAudio();
 
       return {
         ...state,

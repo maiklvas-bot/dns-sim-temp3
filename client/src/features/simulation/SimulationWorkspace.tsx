@@ -20,6 +20,8 @@ import LinkBanner from "@/components/link-banner";
 import { SimulationProgressCompact, SimulationProgressRail } from "./layout/SimulationProgressRail";
 import { useIsMobile } from "@/hooks/use-mobile";
 import storeBg from "@assets/store_bg.png";
+import ShiftDesk from "./desk/ShiftDesk";
+import { useStoreScene } from "./desk/store-scene";
 
 // Тип иконки из lucide-react
 type LucideIcon = React.ComponentType<{ className?: string }>;
@@ -37,6 +39,8 @@ export default function SimulationPage() {
   const { state, dispatch, isReadOnly, livePresence, liveSessionConfig, liveSocketConnected, liveStatus, mode } = useSimulation();
   const { theme, themeClass, toggleTheme } = useDnsTheme();
   const isMobile = useIsMobile();
+  // STORE_SCENE=on и широкое окно: внутри той же оболочки стол с двумя мониторами.
+  const deskView = useStoreScene();
 
   const staffQuery = useQuery({
     queryKey: ["/api/staff/me"],
@@ -73,11 +77,12 @@ export default function SimulationPage() {
 
   // Navigate to results when completed
   useEffect(() => {
-    if (state.isCompleted && !state.pendingDecision) {
+    // На столе участника итог смены открывается кнопкой из окна «Смена окончена».
+    if (state.isCompleted && !state.pendingDecision && !(deskView && !isReadOnly)) {
       const timeout = setTimeout(() => navigate("/results"), 1500);
       return () => clearTimeout(timeout);
     }
-  }, [state.isCompleted, state.pendingDecision, navigate]);
+  }, [state.isCompleted, state.pendingDecision, navigate, deskView, isReadOnly]);
 
   const isLowTime = state.timeRemaining < 120;
   const pendingSignals = state.activeSignals.filter(s => !s.isExpired).length;
@@ -155,16 +160,50 @@ export default function SimulationPage() {
       <div className="dns-theme-overlay absolute inset-0 bg-gradient-to-b from-[#0d1421f2] via-[#16213ef5] to-[#0d1421f7]" />
 
       {/* Toast notifications */}
-      <ToastNotifications />
+      {!deskView && <ToastNotifications />}
 
       {/* Consequence modal */}
-      <ConsequenceModal />
+      {!deskView && <ConsequenceModal />}
 
       {/* Decision journal sheet */}
       <DecisionJournal />
 
       {/* Content */}
       <div className={`relative ${useTabbedPanels ? "z-[60]" : "z-10"} flex flex-col h-full`}>
+        {deskView ? (
+          <ShiftDesk
+            theme={theme}
+            onResults={() => navigate("/results")}
+            banner={<LinkBanner className="sd-banner" />}
+            status={(
+              <>
+                {mode === "student" && liveSessionConfig && !state.isCompleted && (
+                  <span className="sd-tag" data-testid="desk-code">Код {liveSessionConfig.accessCode}</span>
+                )}
+                {state.isTestMode && <span className="sd-tag sd-warn">Тестовый режим</span>}
+                {liveSyncIndicator && <span className="sd-tag" title={liveSyncIndicator.helper}>{liveSyncIndicator.label}</span>}
+              </>
+            )}
+            tools={(
+              <>
+                <ThemeToggle theme={theme} onToggle={toggleTheme} />
+                {mode !== "student" && (
+                  <button type="button" className="sd-btn" onClick={() => dispatch({ type: "TOGGLE_JOURNAL" })} data-testid="button-journal">
+                    <FileText />Журнал ({state.decisions.length})
+                  </button>
+                )}
+                {isReadOnly && (
+                  <>
+                    <button type="button" className="sd-btn" onClick={() => { setLiveSimulationRole("assessor-setup"); navigate("/evaluator"); }}>
+                      В кабинет оценщика
+                    </button>
+                    <button type="button" className="sd-btn" onClick={() => navigate("/evaluator")}>Новая / текущие сессии</button>
+                  </>
+                )}
+              </>
+            )}
+          />
+        ) : (<>
         {/* HEADER */}
         <header className="mx-2 mt-2 flex flex-col gap-2 rounded-xl border border-[#f68b1f]/20 bg-[#101826]/88 px-3 py-2 shadow-2xl backdrop-blur-xl md:mx-3 md:flex-row md:items-center md:justify-between md:px-4">
           {/* Left header group */}
@@ -404,8 +443,10 @@ export default function SimulationPage() {
           </div>
         </div>
 
+        </>)}
+
         {/* Completion overlay */}
-        {state.isCompleted && (
+        {state.isCompleted && !(deskView && !isReadOnly) && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#1a1a2e]/90 backdrop-blur-sm">
             <div className="text-center">
               <div className="text-3xl mb-3">✅</div>
@@ -496,13 +537,13 @@ export default function SimulationPage() {
           </div>
         )}
 
-        {isReadOnly && state.isRunning && (
+        {isReadOnly && state.isRunning && !deskView && (
           <div className="pointer-events-none absolute right-4 top-16 z-20 rounded-full border border-[#4a9eff]/35 bg-[#4a9eff]/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8ec5ff]">
             Режим наблюдения
           </div>
         )}
 
-        {state.isPaused && !state.isCompleted && (
+        {state.isPaused && !state.isCompleted && !deskView && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#0d1117]/70 backdrop-blur-sm">
             <div className="w-full max-w-md rounded-2xl border border-[#2a3a4e] bg-[#141c2b]/95 p-6 text-center shadow-2xl">
               <PauseCircle className="mx-auto mb-3 h-10 w-10 text-[#00d4aa]" />
@@ -536,7 +577,7 @@ export default function SimulationPage() {
           </div>
         )}
       </div>
-      <ProductFooter className="absolute inset-x-0 bottom-0 mt-0 py-1.5" version="" />
+      {!deskView && <ProductFooter className="absolute inset-x-0 bottom-0 mt-0 py-1.5" version="" />}
     </div>
   );
 }
