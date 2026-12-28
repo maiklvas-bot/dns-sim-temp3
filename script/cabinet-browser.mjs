@@ -492,6 +492,15 @@ async function walkResults(page, label) {
         await page.getByRole("tab", { name: TABS[index] }).click();
         await assertNoSideScroll(page, `${tag}, ${TABS[index]}`);
         await shot(page, `res-${tag}-${index}`);
+        if (index === 1 && theme === "light") {
+          // Зашитые под тёмный фон жёлтый и зелёный на светлом не читаются: их здесь быть не должно.
+          const bright = await page.locator(".cab-radar *").evaluateAll((nodes) => [...new Set(nodes.flatMap((node) => {
+            const style = getComputedStyle(node);
+            return [style.color, style.fill, style.stroke, style.backgroundColor, style.backgroundImage]
+              .filter((value) => /rgb\((255, 179, 0|0, 200, 83)\)/.test(value));
+          }))]);
+          assert.deepEqual(bright, [], `диаграмма в светлой теме, ${tag}`);
+        }
         if (index === 1 && shots) {
           await page.locator(".cab-radar").scrollIntoViewIfNeeded();
           await shot(page, `res-${tag}-radar`);
