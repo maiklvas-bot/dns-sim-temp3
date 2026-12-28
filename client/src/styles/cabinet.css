@@ -79,7 +79,7 @@
 /* ── Страница ── */
 .cab2 { position: fixed; inset: 0; z-index: 1; display: flex; overflow: hidden; background: var(--cab-base); }
 .cab2 .cab-scene { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: var(--cab-bg); }
-.cab2 .cab-scene img { position: absolute; inset: -90px; width: calc(100% + 180px); height: calc(100% + 180px); object-fit: cover; filter: var(--cab-photo-filter); opacity: var(--cab-photo-opacity); }
+.cab2 .cab-scene img { position: absolute; inset: -90px; width: calc(100% + 180px); height: calc(100% + 180px); max-width: none; object-fit: cover; filter: var(--cab-photo-filter); opacity: var(--cab-photo-opacity); }
 .cab2 .cab-scene i { position: absolute; border-radius: 50%; }
 .cab2 .cab-scene .cab-glow-warm { width: 74vw; height: 74vw; right: -26vw; bottom: -40vw; background: var(--cab-glow-warm); }
 .cab2 .cab-scene .cab-glow-cool { width: 80vw; height: 80vw; left: -30vw; top: -44vw; background: var(--cab-glow-cool); }
@@ -186,3 +186,5 @@
 .cab-scope .cab-dialog-body { max-height: 82vh; overflow-y: auto; padding: 2px; }
 .cab-scope .cab-dialog-title { font-size: 24px; font-weight: 900; }
 .cab-scope.cab-dialog > button svg { color: var(--glass-ink); }
+/* Строки входа под карточкой лежат на фото: цвет основной, а не приглушённый. */
+.cab2 .cab-join-body > small, .cab2 .cab-join-body .dns-product-footer * { color: var(--glass-ink); }

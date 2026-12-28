@@ -367,7 +367,7 @@
   --cab-photo-filter: blur(44px) grayscale(0.7) brightness(1.9);
   --cab-photo-opacity: 0.16;
   --cab-entry-filter: blur(8px) saturate(0.8) brightness(1.7);
-  --cab-entry-opacity: 0.45;
+  --cab-entry-opacity: 0.18;
   --cab-ink2: #414858;
   --cab-fill: rgba(92, 108, 142, 0.115);
   --cab-fill-hover: rgba(92, 108, 142, 0.2);

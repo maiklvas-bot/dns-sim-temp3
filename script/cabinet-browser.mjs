@@ -96,6 +96,64 @@ const shot = async (page, name) => {
   await page.screenshot({ path: path.join(shots, `${name}.png`) });
 };
 
+/**
+ * Контраст строки к тому, что под ней на самом деле (фото, свечение, стекло):
+ * текст прячется, фон снимается с экрана, берётся худший пиксель.
+ */
+async function contrast(page, probe, locator) {
+  const color = await locator.evaluate((node) => {
+    const value = getComputedStyle(node).color;
+    node.dataset.probe = "1";
+    node.style.setProperty("color", "transparent", "important");
+    node.style.setProperty("text-decoration-color", "transparent", "important");
+    for (const icon of node.querySelectorAll("svg")) icon.style.visibility = "hidden";
+    return value;
+  });
+  await page.waitForTimeout(250);
+  const png = await page.screenshot({ clip: await locator.boundingBox() });
+  await locator.evaluate((node) => {
+    node.style.removeProperty("color");
+    node.style.removeProperty("text-decoration-color");
+    for (const icon of node.querySelectorAll("svg")) icon.style.visibility = "";
+  });
+  return probe.evaluate(async ({ data, color }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const luminance = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ink = luminance(color.match(/[\d.]+/g).slice(0, 3).map(Number));
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let worst = 21;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const back = luminance([pixels[i], pixels[i + 1], pixels[i + 2]]);
+      worst = Math.min(worst, (Math.max(ink, back) + 0.05) / (Math.min(ink, back) + 0.05));
+    }
+    return Math.round(worst * 100) / 100;
+  }, { data: png.toString("base64"), color });
+}
+
+/** Строки под карточкой входа лежат прямо на фоне — каждая не ниже 4,5:1; фон доходит до краёв. */
+async function assertReadable(page, browser, where) {
+  const probe = await browser.newPage();
+  const low = [];
+  const lines = page.locator(".cab-join-body > small, .cab-join-body .dns-product-footer > *, .cab-join-body > .cab-row > .cab-btn");
+  for (let index = 0; index < await lines.count(); index += 1) {
+    const line = lines.nth(index);
+    if (!(await line.isVisible())) continue;
+    const ratio = await contrast(page, probe, line);
+    if (ratio < 4.5) low.push(`${(await line.innerText()).slice(0, 30)}: ${ratio}`);
+  }
+  await probe.close();
+  assert.deepEqual(low, [], `контраст ниже 4,5:1, ${where}`);
+  const photo = await page.locator(".cab-scene img").boundingBox();
+  const { width, height } = page.viewportSize();
+  assert.ok(photo.x <= 0 && photo.y <= 0 && photo.x + photo.width >= width && photo.y + photo.height >= height, `фото не доходит до краёв, ${where}: ${JSON.stringify(photo)}`);
+}
+
 async function joinScreens(browser, base, scene) {
   for (const size of scene === "on" ? SIZES : [SIZES[0]]) {
     for (const theme of scene === "on" ? THEMES : ["dark"]) {
@@ -107,6 +165,7 @@ async function joinScreens(browser, base, scene) {
       assert.equal(await page.getByTestId("cab2").count(), scene === "on" ? 1 : 0, `вид главной при STORE_SCENE=${scene}`);
       await assertNoSideScroll(page, `главная ${tag}`);
       await shot(page, `home-${tag}`);
+      if (scene === "on") await assertReadable(page, browser, `главная ${tag}`);
       if (scene === "off") await page.getByTestId("role-participant").click();
       expected.push(["/api/zrd/match/join", 404], ["/api/live-sessions/join", 404]);
       await page.getByTestId("student-live-access-code").fill("zzzzzz");
@@ -131,6 +190,7 @@ async function joinScreens(browser, base, scene) {
       await page.getByRole("alert").waitFor();
       await assertNoSideScroll(page, `служебный вход ${tag}`);
       await shot(page, `login-${tag}`);
+      if (scene === "on") await assertReadable(page, browser, `служебный вход ${tag}`);
       await page.getByTestId("staff-login-password").fill(password);
       await page.getByTestId("staff-login-submit").click();
       await page.waitForURL(/#\/evaluator/);
