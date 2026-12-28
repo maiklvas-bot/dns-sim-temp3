@@ -7,11 +7,14 @@ import express from "express";
 import { storeSceneFlag } from "../server/feature-flags";
 import { serveStatic } from "../server/static";
 
-assert.equal(storeSceneFlag({}), "off");
-assert.equal(storeSceneFlag({ STORE_SCENE: "off" }), "off");
-assert.equal(storeSceneFlag({ STORE_SCENE: "1" }), "off");
-assert.equal(storeSceneFlag({ STORE_SCENE: "on" }), "on");
-console.log("ок: флаг STORE_SCENE по умолчанию off");
+assert.equal(storeSceneFlag({}), "on");
+for (const value of ["", "on", "1", "false", "0", "выкл"]) {
+  assert.equal(storeSceneFlag({ STORE_SCENE: value }), "on", `STORE_SCENE=${JSON.stringify(value)}`);
+}
+for (const value of ["off", "OFF", "Off", " off ", "off\r"]) {
+  assert.equal(storeSceneFlag({ STORE_SCENE: value }), "off", `STORE_SCENE=${JSON.stringify(value)}`);
+}
+console.log("ок: флаг STORE_SCENE по умолчанию on, выключается только off");
 
 // лицензии раздаются вместе с материалами: полные тексты, а не ссылки
 const notices = fs.readFileSync("client/public/THIRD_PARTY_NOTICES.txt", "utf8");

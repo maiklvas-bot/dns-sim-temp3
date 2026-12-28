@@ -145,6 +145,8 @@ const server = spawn(
     env: {
       ...process.env,
       NODE_ENV: "development",
+      // Сценарий проверяет прежний вид; новый проверяют test:desk, test:cabinet и test:admin.
+      STORE_SCENE: "off",
       HOST: "127.0.0.1",
       PORT: String(port),
       SQLITE_PATH: path.join(tempDir, "browser.db"),
