@@ -58,28 +58,31 @@ function JoinBody({ join, briefingHtml, onSubmit, onStaffLogin, onManual, onBack
     if (!isJoining) onSubmit();
   };
   return (
-    <div className="cab-join">
+    <div className="cab-join cab-welcome">
       <div className="cab-join-body">
         <CabLogo />
         <main className="cab-join-main cab-pn">
-          <h1>Рабочий день заместителя управляющего</h1>
-          <p className="cab-mute">Введи код, который дал оценщик. Он подходит и для смены в магазине, и для матча ЗРД.</p>
+          <h1>Рабочая Симуляция</h1>
+          <p className="cab-mute">Ты в роли руководителя, тебя ждут интересные задачи и атмосфера рабочего пространства.</p>
           <form className="cab-stack" onSubmit={submit} noValidate data-testid="role-participant">
-            <div className={`cab-code${joinError ? " cab-code-error" : ""}`}>
-              {Array.from({ length: 6 }, (_, index) => (
-                <span key={index} className={index === Math.min(accessCode.length, 5) ? "cab-caret" : undefined} aria-hidden="true">{accessCode[index] ?? ""}</span>
-              ))}
-              <input
-                value={accessCode}
-                onChange={(event) => setAccessCode(event.target.value.toUpperCase())}
-                maxLength={6}
-                autoFocus
-                autoComplete="off"
-                spellCheck={false}
-                aria-label="Код сессии"
-                aria-invalid={Boolean(joinError)}
-                data-testid="student-live-access-code"
-              />
+            <div className="cab-pair">
+              <label htmlFor="cab-access-code">Код от оценщика</label>
+              <div className={`cab-code${joinError ? " cab-code-error" : ""}`}>
+                {Array.from({ length: 6 }, (_, index) => (
+                  <span key={index} className={index === Math.min(accessCode.length, 5) ? "cab-caret" : undefined} aria-hidden="true">{accessCode[index] ?? ""}</span>
+                ))}
+                <input
+                  id="cab-access-code"
+                  value={accessCode}
+                  onChange={(event) => setAccessCode(event.target.value.toUpperCase())}
+                  maxLength={6}
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={Boolean(joinError)}
+                  data-testid="student-live-access-code"
+                />
+              </div>
             </div>
             {joinError && <p className="cab-bad" role="alert"><b>{joinError}</b></p>}
             <div className="cab-row">
