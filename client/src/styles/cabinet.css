@@ -128,19 +128,20 @@
 .cab2 .cab-art .cab-art-theme { position: absolute; right: 18px; top: 18px; z-index: 1; }
 .cab2.cab-entry .cab-scene img { filter: var(--cab-entry-filter); opacity: var(--cab-entry-opacity); }
 
-/* Экран входа участника (.cab-welcome): лёгкие начертания и одна группа по общему левому краю.
+/* Экраны входа участника и служебного (.cab-welcome): лёгкие начертания и одна группа по общему левому краю.
    У DNS RotondaC есть только 400, 700 и 900; весь экран набран 400 без синтеза. */
 .cab2 .cab-welcome .cab-join-body { font-synthesis: none; }
 .cab2 .cab-welcome .cab-join-body > .cab-logo { flex: none; }
 .cab2 .cab-welcome .cab-join-main { max-width: 640px; margin: auto 0 0; }
 .cab2 .cab-welcome .cab-join-main h1 { font-size: clamp(38px, 3.2vw, 52px); font-weight: 400; line-height: 1.15; letter-spacing: 0.005em; white-space: nowrap; }
 .cab2 .cab-welcome .cab-join-main > p { font-size: 19px; line-height: 1.45; letter-spacing: 0; text-wrap: balance; }
-.cab2 .cab-welcome label { display: block; margin-bottom: 6px; line-height: 1.35; color: var(--cab-ink2); }
+.cab2 .cab-welcome .cab-pair > label { display: block; margin-bottom: 6px; line-height: 1.35; color: var(--cab-ink2); }
 .cab2 .cab-welcome .cab-code { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .cab2 .cab-welcome .cab-code > span { padding-top: 8px; font-weight: 400; }
 .cab2 .cab-welcome .cab-bad b { display: block; font-weight: 400; text-wrap: balance; }
 .cab2 .cab-welcome .cab-field, .cab2 .cab-welcome .cab-btn.cab-primary { height: 54px; }
-.cab2 .cab-welcome .cab-btn { font-weight: 400; }
+.cab2 .cab-welcome .cab-btn, .cab2 .cab-welcome .cab-sg button, .cab2 .cab-welcome .cab-label { font-weight: 400; }
+.cab2 .cab-welcome .cab-label > span { color: var(--cab-ink2); }
 /* Ссылки и подвал стоят сразу под карточкой и начинаются от её левого края. */
 .cab2 .cab-welcome .cab-join-body > .cab-row { column-gap: 24px; row-gap: 0; }
 .cab2 .cab-welcome .cab-btn.cab-text { padding: 0; }

@@ -12,10 +12,10 @@ export default function StaffLoginCab({ login, onBack }: { login: ReturnType<typ
   const { role, setRole, username, setUsername, password, setPassword, fieldErrors, setFieldErrors, error, setError, loading, handleSubmit } = login;
   return (
     <CabShell entry>
-      <div className="cab-join">
+      <div className="cab-join cab-welcome">
         <div className="cab-join-body">
           <CabLogo />
-          <main className="cab-join-main cab-pn" style={{ maxWidth: 480 }}>
+          <main className="cab-join-main cab-pn">
             <h1>Служебный вход</h1>
             <p className="cab-mute">{role === "evaluator" ? "Оценщик сопровождает запуск сессии." : "Администратор поддерживает рабочую среду."}</p>
             <div className="cab-sg" role="tablist" aria-label="Роль доступа">

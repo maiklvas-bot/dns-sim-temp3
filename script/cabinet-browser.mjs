@@ -205,11 +205,13 @@ async function oneWindowScreens(browser, base) {
       await page.goto(`${base}/#/staff-login`);
       await page.getByTestId("staff-login-username").waitFor();
       await assertOneWindow(page, `служебный вход ${tag}`);
+      await assertStaffStyle(page, tag);
       await page.getByTestId("staff-login-username").fill(`no-such-${width}x${height}-${theme}`);
       await page.getByTestId("staff-login-password").fill("wrong-password-123");
       await page.getByTestId("staff-login-submit").click();
       await page.locator(".cab-join-main [role=alert]").waitFor();
       await assertOneWindow(page, `служебный вход с ошибкой ${tag}`);
+      await assertStaffStyle(page, `с ошибкой ${tag}`);
       await shot(page, `window-staff-${width}x${height}-${theme}`);
       assert.deepEqual(errors, [], `ошибки страницы, вход ${tag}`);
       await context.close();
@@ -231,6 +233,28 @@ async function oneWindowScreens(browser, base) {
   const box = await staff.boundingBox();
   assert.ok(box.y >= 0 && box.y + box.height <= 360, "клавиатурой нижние ссылки недостижимы");
   await context.close();
+}
+
+/** Служебный вход оформлен как вход участника: лёгкие надписи, та же ширина карточки, общий левый край. */
+async function assertStaffStyle(page, where) {
+  const found = await page.evaluate(() => {
+    const bad = [];
+    const card = document.querySelector(".cab-join-main").getBoundingClientRect();
+    const title = document.querySelector(".cab-join-main h1").getBoundingClientRect();
+    if (title.height >= 80) bad.push("заголовок не в одну строку");
+    if (Math.abs(card.width - Math.min(640, document.querySelector(".cab-join-body").clientWidth - card.left - parseFloat(getComputedStyle(document.querySelector(".cab-join-body")).paddingRight))) > 1) bad.push(`ширина карточки ${card.width}`);
+    for (const node of document.querySelectorAll(".cab-join-body > small, .cab-join-body .dns-product-footer > :first-child")) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const left = range.getClientRects()[0].left;
+      if (Math.abs(left - card.left) > 1) bad.push(`левый край ${node.textContent.slice(0, 20)}: ${left} и ${card.left}`);
+    }
+    for (const node of document.querySelectorAll(".cab-join-body h1, .cab-join-body p, .cab-join-body button, .cab-join-body label > span, .cab-join-body input, .cab-join-body small, .cab-join-body p b")) {
+      if (getComputedStyle(node).fontWeight !== "400") bad.push(`жирное: ${node.textContent.slice(0, 20)}`);
+    }
+    return bad;
+  });
+  assert.deepEqual(found, [], `служебный вход, ${where}`);
 }
 
 /** Строки под карточкой входа лежат прямо на фоне — каждая не ниже 4,5:1; фон доходит до краёв. */
