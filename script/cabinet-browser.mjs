@@ -968,6 +968,8 @@ async function cabinetScreens(browser, base) {
   await page.getByRole("group", { name: "Фильтр смен" }).getByRole("button", { name: /^Все/ }).click();
   await page.getByTestId("shifts-table").getByRole("button", { name: "Наблюдать" }).first().click();
   await page.waitForURL(/#\/simulation/);
+  // Страница смены открывается целиком, кабинет размонтируется: очередь должна это пережить.
+  await page.getByTestId("cab2").waitFor({ state: "detached" });
   await page.goto(`${base}/#/evaluator`);
   await page.getByTestId("cab2").waitFor();
 
@@ -1035,8 +1037,36 @@ async function cabinetScreens(browser, base) {
   await menu("roles");
   await page.getByTestId("role-participant").waitFor();
   await page.goto(`${base}/#/evaluator`);
+  // Участник, по которому смена уже создана, не возвращается в очередь после «Наблюдать».
+  await menu("start");
+  await screen("new");
+  await page.getByTestId("input-assessor-name").fill("Оценщик");
+  await page.getByTestId("input-participant-name").fill("Запущенный З. З.");
+  await page.getByTestId("mode-easy").click();
+  await page.getByRole("button", { name: "Пустой", exact: true }).click();
+  await page.getByTestId("input-participant-name").fill("Ждущий Ж. Ж.");
+  await page.getByTestId("button-start").click();
+  await page.getByTestId("last-launch").waitFor();
+  await menu("shifts");
+  await page.getByTestId("shifts-table").getByRole("button", { name: "Наблюдать" }).first().click();
+  await page.waitForURL(/#\/simulation/);
+  await page.getByTestId("cab2").waitFor({ state: "detached" });
+  await page.goto(`${base}/#/evaluator`);
+  await page.getByTestId("cab2").waitFor();
+  await menu("start");
+  await screen("new");
+  assert.equal(await page.getByTestId("input-participant-name").inputValue(), "Ждущий Ж. Ж.", "незапущенный остался в очереди");
+  assert.equal(await page.getByTestId("cab2").getByText("Запущенный З. З.").count(), 0, "запущенный участник вернулся в очередь");
   await menu("logout");
   await page.waitForURL(/#\/staff-login/);
+  // После выхода ФИО из очереди не остаются следующему, кто войдёт в этой вкладке.
+  await page.getByTestId("staff-login-username").fill("evaluator");
+  await page.getByTestId("staff-login-password").fill(password);
+  await page.getByTestId("staff-login-submit").click();
+  await page.getByTestId("cab2").waitFor();
+  await menu("start");
+  await screen("new");
+  assert.equal(await page.getByTestId("input-participant-name").inputValue(), "", "ФИО из очереди пережило выход");
   assert.deepEqual(errors.filter((text) => !/Failed to load resource|elevat/i.test(text)), [], "кабинет оценщика");
   await staff.context.close();
 
@@ -1108,8 +1138,15 @@ async function results(browser, base) {
   await view.goto(`${base}/#/results/999999`);
   await view.getByText("Не удалось загрузить результат").waitFor();
   await shot(view, "res-staff-error");
+  // Ответ контента после выхода задержан: прежний вход не должен мелькать, пока он идёт.
+  let release = () => {};
+  const held = new Promise((resolve) => { release = resolve; });
+  await view.route("**/api/simulation-content", async (route) => { await held; await route.continue(); });
   await view.getByTestId("cab-menu-logout").click();
   await view.waitForURL(/#\/staff-login/);
+  await view.getByTestId("staff-login-username").waitFor();
+  assert.equal(await view.locator(".dns-ios-login").count(), 0, "после выхода мелькает прежний вход");
+  release();
   assert.deepEqual(staff.errors, [], "ошибка загрузки и выход");
   await staff.context.close();
   return saved.id;

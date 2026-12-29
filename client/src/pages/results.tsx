@@ -28,6 +28,9 @@ import { DNS_COLORS, DNS_GRADIENTS } from "@/styles/dns-theme";
 import { BrandMark, BrandVisualBackdrop } from "@/components/brand-access-shell";
 import storeBg from "@assets/store_bg.png";
 import LinkBanner from "@/components/link-banner";
+import AwaitingResult from "@/components/awaiting-result";
+import { SkippedList, SkippedNotice } from "@/components/skipped-tasks";
+import { NOTHING_FOUND_YET, ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 
 // ============================================================
 // Иконки для компетенций
@@ -202,6 +205,14 @@ export default function ResultsPage(props: any) {
     );
   }
 
+  if (persistedSessionId == null && !results.isReadOnly && report.awaitingServer) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-background text-foreground">
+        <AwaitingResult />
+      </div>
+    );
+  }
+
   return (
     <div
       className="dns-product-shell dns-visual-shell dns-visual-shell--results relative"
@@ -312,7 +323,7 @@ export default function ResultsPage(props: any) {
               </div>
               {/* Общий балл */}
               <div className="text-right flex-shrink-0">
-                <div className="text-3xl font-bold tabular-nums" style={{ color: verdict.color }}>{overallAvg}/5</div>
+                <div className="text-3xl font-bold tabular-nums" style={{ color: verdict.color }}>{report.noData ? "—" : `${overallAvg}/5`}</div>
                 <div className="text-xs" style={{ color: DNS_COLORS.textMuted }}>Общий балл</div>
               </div>
             </div>
@@ -336,6 +347,15 @@ export default function ResultsPage(props: any) {
               </div>
             </div>
           </div>
+
+          {/* Пропущенные задачи: участнику число и баллы, оценщику список */}
+          <SkippedNotice skipped={report.skipped} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-6 text-white" />
+          {(persistedSessionId != null || results.isReadOnly) && (
+            <>
+              <p className="text-xs mb-2" style={{ color: DNS_COLORS.textSecondary }}>{ruleLabel(report.scoringRule)}</p>
+              <SkippedList report={report.taskReport} calls={report.calls} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-6 text-white" />
+            </>
+          )}
 
           {/* ═══════════════════════════════════════════
               ОЖИДАЕМЫЙ vs ФАКТИЧЕСКИЙ — сравнение
@@ -366,11 +386,13 @@ export default function ResultsPage(props: any) {
                       className="text-xs font-bold tabular-nums w-10 text-right flex-shrink-0"
                       style={{ color: getScoreColor(c.avg) }}
                     >
-                      {actual > 0 ? actual.toFixed(1) : '—'}
+                      {actual > 0 || report.measuredIds.includes(c.id) ? actual.toFixed(1) : '—'}
                     </span>
                     {/* Статус */}
-                    <span className="text-[10px] w-24 flex-shrink-0 flex items-center gap-1">
-                      {isGood ? (
+                    <span className="text-xs w-24 flex-shrink-0 flex items-center gap-1">
+                      {report.scoringRule === SCORING_RULE && !report.measuredIds.includes(c.id) ? (
+                        <span style={{ color: DNS_COLORS.textMuted }}>Недостаточно данных</span>
+                      ) : isGood ? (
                         <><CheckCircle className="w-3 h-3" style={{ color: DNS_COLORS.success }} /> <span style={{ color: DNS_COLORS.success }}>На уровне</span></>
                       ) : isClose ? (
                         <><AlertTriangle className="w-3 h-3" style={{ color: DNS_COLORS.warning }} /> <span style={{ color: DNS_COLORS.warning }}>Ниже</span></>
@@ -509,6 +531,7 @@ export default function ResultsPage(props: any) {
                   <TrendingUp className="w-4 h-4" /> Сильные стороны
                 </h3>
                 <div className="space-y-2">
+                  {strengths.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
                   {strengths.map(c => (
                     <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ background: `${DNS_COLORS.success}08`, borderColor: `${DNS_COLORS.success}15` }}>
                       <div className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.success}15`, color: DNS_COLORS.success }}>
@@ -527,6 +550,7 @@ export default function ResultsPage(props: any) {
                   <TrendingDown className="w-4 h-4" /> Зоны развития
                 </h3>
                 <div className="space-y-2">
+                  {sortedWeaknesses.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
                   {sortedWeaknesses.map(c => (
                     <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border" style={{ background: `${DNS_COLORS.error}08`, borderColor: `${DNS_COLORS.error}15` }}>
                       <div className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.error}15`, color: DNS_COLORS.error }}>
@@ -740,12 +764,21 @@ export default function ResultsPage(props: any) {
                 </div>
                 <h2 className="text-lg font-bold" style={{ color: verdict.color }}>{verdict.level}</h2>
               </div>
-              <span className="text-2xl font-bold tabular-nums" style={{ color: verdict.color }}>{overallAvg}/5</span>
+              <span className="text-2xl font-bold tabular-nums" style={{ color: verdict.color }}>{report.noData ? "—" : `${overallAvg}/5`}</span>
             </div>
             <p className="text-sm leading-relaxed" style={{ color: DNS_COLORS.textSecondary }}>{verdict.description}</p>
           </div>
 
           {/* KPI Summary */}
+          {/* Пропущенные задачи: участнику число и баллы, оценщику список */}
+          <SkippedNotice skipped={report.skipped} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-4 text-white" />
+          {(persistedSessionId != null || results.isReadOnly) && (
+            <>
+              <p className="text-xs mb-2" style={{ color: DNS_COLORS.textSecondary }}>{ruleLabel(report.scoringRule)}</p>
+              <SkippedList report={report.taskReport} calls={report.calls} className="rounded-xl border border-[#2a3a4e] bg-[#1A2634] p-5 mb-4 text-white" />
+            </>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[{
               label: "Решений", value: totalDecisions,
@@ -797,7 +830,7 @@ export default function ResultsPage(props: any) {
                     </div>
                     <span className="text-xs w-36 truncate flex-shrink-0" style={{ color: DNS_COLORS.textSecondary }}>{c.name}</span>
                     <GradientProgressBar score={c.avg} />
-                    <span className="text-xs font-bold tabular-nums w-8 text-right flex-shrink-0" style={{ color: getScoreColor(c.avg) }}>{c.avg > 0 ? c.avg.toFixed(1) : "—"}</span>
+                    <span className="text-xs font-bold tabular-nums w-8 text-right flex-shrink-0" style={{ color: getScoreColor(c.avg) }}>{c.avg > 0 || report.measuredIds.includes(c.id) ? c.avg.toFixed(1) : "—"}</span>
                   </div>
                 ))}
               </div>
@@ -810,6 +843,7 @@ export default function ResultsPage(props: any) {
               <h3 className="text-sm font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: DNS_COLORS.success }}>
                 <TrendingUp className="w-4 h-4" /> Сильные стороны
               </h3>
+              {strengths.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
               {strengths.map(c => (
                 <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border mb-1.5" style={{ background: `${DNS_COLORS.success}08`, borderColor: `${DNS_COLORS.success}15` }}>
                   <div className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.success}15`, color: DNS_COLORS.success }}>
@@ -824,6 +858,7 @@ export default function ResultsPage(props: any) {
               <h3 className="text-sm font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: DNS_COLORS.error }}>
                 <TrendingDown className="w-4 h-4" /> Зоны развития
               </h3>
+              {sortedWeaknesses.length === 0 && <p className="text-sm" style={{ color: DNS_COLORS.textSecondary }}>{NOTHING_FOUND_YET}</p>}
               {sortedWeaknesses.map(c => (
                 <div key={c.id} className="flex items-center gap-3 p-2.5 rounded-lg border mb-1.5" style={{ background: `${DNS_COLORS.error}08`, borderColor: `${DNS_COLORS.error}15` }}>
                   <div className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0" style={{ background: `${DNS_COLORS.error}15`, color: DNS_COLORS.error }}>

@@ -83,6 +83,14 @@ for (const requiredComposeLine of [
   );
 }
 
+// Строка STORE_SCENE в environment перекрывает env_file: откат через .env молча не действует.
+for (const file of ["docker-compose.yml", "docker-compose.prod.yml", "docker-compose.staging.yml"]) {
+  assertCondition(
+    !/^\s*-?\s*STORE_SCENE\s*[:=]/m.test(readText(file)),
+    `${file} must not set STORE_SCENE: it overrides the value from env_file`,
+  );
+}
+
 for (const requiredIgnoreRule of [".env", "data/", "storage/", "backups/", "*.key", "*.pem"]) {
   assertCondition(
     dockerignore.split("\n").some((line) => line.trim() === requiredIgnoreRule),

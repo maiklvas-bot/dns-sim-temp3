@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/queryClient";
-import type { DecideRequest, DecideResponse } from "@shared/simulation-content";
+import type { DecideRequest, DecideResponse, ServerResultSummary, TaskEventsPayload } from "@shared/simulation-content";
 import {
   buildSimulationAccessHeaders,
   setSimulationSessionCredential,
@@ -50,7 +50,7 @@ export function updatePersistedSession(
   payload: unknown,
   options?: { keepalive?: boolean },
 ) {
-  return sessionRequest("PATCH", sessionId, "", payload, options);
+  return sessionRequest("PATCH", sessionId, "", payload, { timeoutMs: REQUEST_TIMEOUT_MS, ...options });
 }
 
 export async function sendDecision(sessionId: number, payload: DecideRequest): Promise<DecideResponse> {
@@ -62,6 +62,26 @@ export function appendPersistedMetrics(sessionId: number, payload: unknown) {
   return sessionRequest("POST", sessionId, "/metrics", payload);
 }
 
-export function savePersistedResult(sessionId: number, payload: unknown) {
-  return sessionRequest("PUT", sessionId, "/result", payload);
+export function sendTaskEvents(sessionId: number, payload: TaskEventsPayload) {
+  return sessionRequest("POST", sessionId, "/tasks", payload, { timeoutMs: REQUEST_TIMEOUT_MS });
+}
+
+async function toResultSummary(response: Response): Promise<ServerResultSummary> {
+  const body = await response.json();
+  return {
+    scoringRule: body.scoringRule ?? null,
+    totalScore: body.totalScore,
+    averageScore: body.averageScore,
+    competencyAverages: JSON.parse(body.competencyAveragesJson || "{}"),
+    skipped: body.skipped ?? null,
+  };
+}
+
+export async function savePersistedResult(sessionId: number, payload: unknown): Promise<ServerResultSummary> {
+  return toResultSummary(await sessionRequest("PUT", sessionId, "/result", payload, { timeoutMs: REQUEST_TIMEOUT_MS }));
+}
+
+/** Уже сохранённый итог: только чтение. */
+export async function getPersistedResult(sessionId: number): Promise<ServerResultSummary> {
+  return toResultSummary(await sessionRequest("GET", sessionId, "/result", undefined, { timeoutMs: REQUEST_TIMEOUT_MS }));
 }

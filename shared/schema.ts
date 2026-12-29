@@ -405,10 +405,32 @@ export const sessionResults = sqliteTable("session_results", {
   exportedAt: text("exported_at"),
   /** "server" | "unverified"; null у результатов, сохранённых раньше */
   scoreSource: text("score_source"),
+  /** 2 — пропущенные задачи учтены; null — прежние формулы */
+  scoringRule: integer("scoring_rule"),
+  taskReportJson: text("task_report_json"),
+  shiftEndJson: text("shift_end_json"),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 }, (table) => ({
   sessionIdx: uniqueIndex("session_results_session_idx").on(table.sessionId),
 }));
+
+/** Показ задачи участнику и ошибка кейса. Одна запись на задачу и вид; время ставит сервер. */
+export const sessionTaskEvents = sqliteTable("session_task_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: integer("session_id").notNull().references(() => simulationSessions.id, { onDelete: "cascade" }),
+  taskKey: text("task_key").notNull(),
+  kind: text("kind").notNull(), // shown
+  shownElapsed: integer("shown_elapsed"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const sessionCallLog = sqliteTable("session_call_log", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sessionId: integer("session_id").notNull().references(() => simulationSessions.id, { onDelete: "cascade" }),
+  callKey: text("call_key").notNull(),
+  payloadJson: text("payload_json").notNull(),
+  createdAt: text("created_at").notNull(),
+});
 
 export const sessionMetrics = sqliteTable("session_metrics", {
   id: integer("id").primaryKey({ autoIncrement: true }),

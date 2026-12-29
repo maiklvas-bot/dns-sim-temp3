@@ -6,6 +6,8 @@ import path from "node:path";
 import express from "express";
 import { storeSceneFlag } from "../server/feature-flags";
 import { serveStatic } from "../server/static";
+import { QueryClient } from "@tanstack/react-query";
+import { clearStaffCache } from "../client/src/lib/staff-cache";
 
 assert.equal(storeSceneFlag({}), "on");
 for (const value of ["", "on", "1", "false", "0", "выкл"]) {
@@ -50,3 +52,14 @@ await import("../client/src/features/store-scene/scene/crowd.test");
 await import("../client/src/features/store-scene/hall-rules.test");
 await import("../client/src/features/store-scene/hall-sim.test");
 await import("../client/src/features/store-scene/hall.test");
+
+// Выход сотрудника: служебные данные уходят из кэша, публичный контент остаётся (иначе мелькает прежний вход).
+const cache = new QueryClient();
+cache.setQueryData(["/api/simulation-content"], { storeScene: "on" });
+cache.setQueryData(["/api/staff/me"], { role: "admin" });
+cache.setQueryData(["/api/admin/results", 1], { participantName: "x" });
+cache.getMutationCache().build(cache, { mutationFn: async () => null });
+clearStaffCache(cache);
+assert.deepEqual(cache.getQueryCache().getAll().map((query) => query.queryKey), [["/api/simulation-content"]]);
+assert.equal(cache.getMutationCache().getAll().length, 0);
+console.log("ок: выход сотрудника сохраняет в кэше только контент симуляции");

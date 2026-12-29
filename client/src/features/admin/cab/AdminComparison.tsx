@@ -13,19 +13,25 @@ import {
   formatDifficultyLabel,
   formatScoreValue,
   formatTechnicalStatus,
+  getComparisonCardScore,
   getComparisonOverallScore,
   getParticipantInitials,
   type KnownScore,
 } from "../admin-model";
 import { factOf } from "./words";
+import { mixedRulesWarning } from "@/lib/result-rules";
+import { SCORING_RULE } from "@shared/skipped-tasks";
 import type { AdminWorkspaceApi } from "../hooks/useAdminWorkspace";
 
 // Настоящий ноль — измерение: различаем по записи в итогах и числу ответов.
-const known: KnownScore = (row, id) => Number(row.competencyAverages[id] || 0) > 0
-  || factOf(row.detail?.result?.competencyAverages, id, row.answersCount) !== null;
+const known: KnownScore = (row, id) => (row.report?.scoringRule === SCORING_RULE
+  ? row.report.measuredIds.includes(id)
+  : Number(row.competencyAverages[id] || 0) > 0
+    || factOf(row.detail?.result?.competencyAverages, id, row.answersCount) !== null);
 const none = <span className="adm-none">не измерялось</span>;
 // Есть что показать как оценку. Детали не загрузились — это не «не измерялось».
-const rated = (row: { answersCount: number; isError: boolean }, score: number) => score > 0 || (!row.isError && row.answersCount > 0);
+const rated = (row: { answersCount: number; isError: boolean; report?: { skipped: { count: number } | null } | null }, score: number) =>
+  score > 0 || (!row.isError && (row.answersCount > 0 || Boolean(row.report?.skipped?.count)));
 const absent = (row: { isError: boolean }) => (row.isError ? <span className="adm-none">—</span> : none);
 
 const bar = (value: number) => (
@@ -39,6 +45,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
   const conclusion = buildComparisonGroupConclusion(insights);
   const mailRow = mailDialog && comparisonRows.find((row) => row.id === mailDialog.rowId);
   const pair = comparisonRows.length === 2;
+  const mixed = mixedRulesWarning(comparisonRows.filter((row) => row.report).map((row) => row.report!.scoringRule));
   const names = comparisonRows.map((row) => <th key={row.id} scope="col">{row.participantName}</th>);
 
   return (
@@ -48,6 +55,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
         <button type="button" className="cab-btn" onClick={() => setComparisonSelection([])} disabled={comparisonSelection.length === 0} data-testid="adm-compare-clear"><X />Очистить</button>
         <button type="button" className="cab-btn" onClick={onPick} data-testid="adm-compare-pick">Изменить состав</button>
       </header>
+      {mixed && <div className="cab-note" role="alert" data-testid="adm-compare-rules">{mixed}</div>}
       {comparisonRows.length === 0 ? (
         <section className="cab-pn"><p className="cab-mute" data-testid="adm-compare-empty">
           {completedResults.length === 0 ? "Нет завершенных симуляций для сравнения." : "Отметьте сотрудников в списке прохождений, чтобы собрать сравнительную таблицу."}
@@ -56,7 +64,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
         <>
           <div className="adm-people" data-testid="adm-compare-people">
             {comparisonRows.map((row) => {
-              const score = Number(row.report?.overallAvg || row.averageScore || 0);
+              const score = getComparisonCardScore(row);
               return (
                 <section key={row.id} className="cab-pn adm-person">
                   <div className="adm-person-head">
@@ -137,7 +145,7 @@ export default function AdminComparison({ admin, onPick }: { admin: AdminWorkspa
                     <div key={title}>
                       <h3>{title}</h3>
                       <ul className="adm-ul">
-                        {items.length > 0 ? items.map((item) => <li key={item.id}>{formatComparisonInsightItem(item)}</li>) : <li>Недостаточно данных по компетенциям.</li>}
+                        {items.length > 0 ? items.map((item) => <li key={item.id}>{formatComparisonInsightItem(item)}</li>) : <li>{insight.emptyHighlights}</li>}
                       </ul>
                     </div>
                   ))}

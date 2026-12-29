@@ -8,6 +8,8 @@ import { buildSimulationAccessHeaders } from "@/lib/simulation-session-access";
 import { getSimulationSettingsSnapshot } from "@/lib/runtime-content";
 import { clearLiveSimulationRole, closeRemoteLiveSimulation, getLiveSimulationConfig, resetLiveSimulation } from "@/lib/live-session";
 import type { SimulationRuntimeSettings } from "@shared/simulation-content";
+import { ruleLabel, skippedNotice } from "@shared/skipped-tasks";
+import { skippedSheets } from "@/lib/skipped-export";
 import { buildPdfPayloadFromReport, buildReportFromSessionDetails, buildReportFromState } from "@/lib/report-data";
 
 /** Данные и действия итогов: один вызов на страницу, оба вида получают его результат. */
@@ -94,7 +96,7 @@ export function useResultsReport(persistedSessionId: number | null) {
     setPdfLoading(true);
     setPdfError(null);
     try {
-      const payload = buildPdfPayloadFromReport(report);
+      const payload = buildPdfPayloadFromReport(report, { staff: persistedSessionId != null });
       const response = await apiRequest("POST", "/api/export-pdf", payload, {
         headers: payload.sessionId ? buildSimulationAccessHeaders(payload.sessionId) : {},
       });
@@ -154,6 +156,8 @@ export function useResultsReport(persistedSessionId: number | null) {
         ["Статус прохождения", session?.technicalStatus || "completed"],
         ["Итоговый балл", totalScore],
         ["Средний балл", avgScore],
+        ["Правило оценки", ruleLabel(report.scoringRule)],
+        ...(report.skipped?.count ? [["Пропуски", skippedNotice(report.skipped)!]] : []),
         ["Кейсы", reportDecisions.map((item: any) => item.caseTitle).join(" | ")],
         ["Просрочки", reportDecisions.filter((item: any) => item.timer?.wasOverdue).length],
         ["Сработавшие таймеры", timerRows.length],
@@ -186,6 +190,8 @@ export function useResultsReport(persistedSessionId: number | null) {
         sheets: [
           { name: "Результат", rows: summaryRows },
           { name: "Кейсы", rows: detailRows },
+          // Список пропущенных есть только в служебном просмотре: участнику сервер его не отдаёт.
+          ...(persistedSessionId != null ? skippedSheets(report.taskReport, report.calls) : []),
           ...(timerRows.length > 0
             ? [{
               name: "Таймеры",

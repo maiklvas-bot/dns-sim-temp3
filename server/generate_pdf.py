@@ -11,6 +11,7 @@ import io
 import urllib.request
 import tempfile
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 from datetime import datetime
 
 from reportlab.lib.pagesizes import A4
@@ -20,7 +21,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, HRFlowable, Flowable
+    PageBreak, HRFlowable, Flowable, KeepTogether
 )
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfbase import pdfmetrics
@@ -205,8 +206,9 @@ def make_styles():
 
 # ─── Radar chart as Flowable ────────────────────────────────────────────────
 class RadarChart(Flowable):
-    def __init__(self, competencies, scores, expected_scores=None, size=180):
+    def __init__(self, competencies, scores, expected_scores=None, size=180, measured=None):
         Flowable.__init__(self)
+        self.measured = set(scores) if measured is None else measured
         self.competencies = competencies  # list of {id, name, shortName}
         self.scores = scores              # dict id - score (0–5)
         self.expected_scores = expected_scores or {}
@@ -252,9 +254,11 @@ class RadarChart(Flowable):
             c.setLineWidth(0.35)
             c.line(x1, y1, x2, y2)
 
-        def score_points(source):
+        def score_points(source, only=None):
             points = []
             for idx, comp in enumerate(self.competencies):
+                if only is not None and comp["id"] not in only:
+                    continue
                 score = float(source.get(comp["id"], 0) or 0)
                 frac = max(0, min(score, 5)) / 5.0
                 points.append(pt(idx, frac))
@@ -278,12 +282,12 @@ class RadarChart(Flowable):
                 c.setDash()
 
         # Expected and actual areas mirror the in-app results screen:
-        # dashed "НАДО" threshold and solid "ФАКТ" profile.
+        # dashed expected threshold and solid result profile.
         expected_source = self.expected_scores or {comp["id"]: 4.0 for comp in self.competencies}
         expected_pts = score_points(expected_source)
         draw_polygon(expected_pts, Color(0.39, 0.45, 0.55, alpha=0.05), HexColor("#64748B"), 1.25, dashed=True, fill=False)
 
-        data_pts = score_points(self.scores)
+        data_pts = score_points(self.scores, self.measured)
         draw_polygon(data_pts, Color(1.0, 0.42, 0, alpha=0.15), C_ORANGE, 1.8)
 
         # Dots
@@ -305,22 +309,24 @@ class RadarChart(Flowable):
         c.setStrokeColor(HexColor("#64748B"))
         c.setLineWidth(1.2)
         c.setDash(4, 3)
-        c.line(cx - 38, legend_y, cx - 23, legend_y)
+        c.line(cx - 60, legend_y, cx - 45, legend_y)
         c.setDash()
         c.setFillColor(HexColor("#64748B"))
         c.setFont(FONT_BOLD, 6.5)
-        c.drawString(cx - 19, legend_y - 2, "НАДО")
+        c.drawString(cx - 41, legend_y - 2, "Ожидание")
         c.setStrokeColor(C_ORANGE)
         c.setLineWidth(2.0)
         c.line(cx + 14, legend_y, cx + 29, legend_y)
         c.setFillColor(C_ORANGE)
-        c.drawString(cx + 33, legend_y - 2, "ФАКТ")
+        c.drawString(cx + 33, legend_y - 2, "Результат")
 
         # Numbered labels match the final results screen: full names live in the legend table.
         c.setFont(FONT_BOLD, 6.5)
         for i, comp in enumerate(self.competencies):
             score = self.scores.get(comp["id"], 0)
             fg, _ = score_color(score)
+            if comp["id"] not in self.measured:
+                fg = HexColor("#6f7d90")
             lx, ly = label_pt(i)
             c.setFillColor(HexColor("#101826"))
             c.setStrokeColor(fg)
@@ -328,6 +334,19 @@ class RadarChart(Flowable):
             c.circle(lx, ly, 6.0, fill=1, stroke=1)
             c.setFillColor(C_WHITE)
             c.drawCentredString(lx, ly - 2.2, str(i + 1))
+
+
+class ScoreBar(Flowable):
+    """Полоса оценки 0–5 одной строкой."""
+    def __init__(self, score, color, width):
+        Flowable.__init__(self)
+        self.score, self.color, self.width, self.height = score, color, width, 4
+
+    def draw(self):
+        self.canv.setFillColor(HexColor("#dfe6ef"))
+        self.canv.rect(0, 0, self.width, self.height, fill=1, stroke=0)
+        self.canv.setFillColor(self.color)
+        self.canv.rect(0, 0, self.width * max(0, min(self.score, 5)) / 5.0, self.height, fill=1, stroke=0)
 
 
 # ─── Score pill helper ───────────────────────────────────────────────────────
@@ -504,6 +523,7 @@ def build_ipr_section(weak_comps, competencies_map, styles, retest_date):
         # Section header
         fg, bg = score_color(comp_score)
         story.append(Spacer(1, 8))
+        start = len(story)
 
         # Colored header row
         header_data = [[
@@ -569,6 +589,7 @@ def build_ipr_section(weak_comps, competencies_map, styles, retest_date):
             ParagraphStyle("rt", fontName=FONT_BODY, fontSize=8,
                            textColor=HexColor("#666666"), spaceAfter=4, spaceBefore=3)
         ))
+        story[start:] = [KeepTogether(story[start:])]
 
     return story
 
@@ -611,6 +632,8 @@ def generate(data: dict) -> bytes:
         {"id": "product_knowledge", "name": "Знание продукта",      "shortName": "Продукт"},
         {"id": "it_tools",          "name": "ИТ-инструменты",       "shortName": "ИТ"},
     ]
+    # Набор компетенций тот же, что на экране; список выше — запас для старых запросов.
+    competencies_list = data.get("competencies") or competencies_list
     comp_map = {c["id"]: c for c in competencies_list}
 
     buf = io.BytesIO()
@@ -636,6 +659,17 @@ def generate(data: dict) -> bytes:
     v_level = verdict.get("level", "—")
     v_desc  = verdict.get("description", "")
     v_score = f"{avg_score:.1f}/5"
+    if verdict.get("color"):
+        styles["hero_verdict"].textColor = HexColor(verdict["color"])
+
+    # Правило оценки 2: измеренный ноль — оценка, неизмеренное нулём не показывается.
+    rule2 = data.get("scoringRule", 1) == 2
+    measured_ids = set(data.get("measuredIds", []))
+    if rule2 and v_level == "Недостаточно данных":
+        v_score = "—"
+    skipped_notice = data.get("skippedNotice", "")
+    skipped_sections = data.get("skippedSections", [])
+    calls = data.get("calls", [])
 
     decisions_count = len(decisions_raw)
     strong = sum(1 for d in decisions_raw if d.get("score", 0) >= 4)
@@ -707,6 +741,26 @@ def generate(data: dict) -> bytes:
     ]))
     story.append(kpi_t)
 
+    if skipped_notice:
+        story.append(Spacer(1, 4*mm))
+        note_t = Table([[[
+            Paragraph(skipped_notice, styles["hero_body"]),
+            Paragraph("Непройденное снижает средний балл.", styles["hero_body"]),
+        ]]], colWidths=[164*mm])
+        note_t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), C_NAVY_2),
+            ("BOX", (0, 0), (-1, -1), 0.8, C_ORANGE),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ("LEFTPADDING", (0, 0), (-1, -1), 13),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 13),
+        ]))
+        story.append(note_t)
+    rule_note = data.get("ruleLabel", "")
+    if rule_note:
+        story.append(Spacer(1, 3*mm))
+        story.append(Paragraph(rule_note, styles["meta_dark"]))
+
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 2 — Competency Profile: radar chart + table + strengths/weaknesses
     # ══════════════════════════════════════════════════════════════════════════
@@ -714,35 +768,36 @@ def generate(data: dict) -> bytes:
     story.append(Paragraph("Профиль компетенций", styles["h1"]))
     story.append(HRFlowable(width="100%", thickness=0.5, color=HexColor("#e0e0e0"), spaceAfter=6))
 
-    radar = RadarChart(competencies_list, comp_scores, expected_scores=expected_scores, size=160)
+    drawn = measured_ids if rule2 else {cid for cid, sc in comp_scores.items() if sc > 0}
+    radar = RadarChart(competencies_list, comp_scores, expected_scores=expected_scores, size=160, measured=drawn)
 
     # Competency score table
     comp_rows = []
     for index, comp in enumerate(competencies_list):
         score = comp_scores.get(comp["id"], 0.0)
+        unmeasured = rule2 and comp["id"] not in measured_ids
         fg, bg = score_color(score)
-        bar_filled = int(score / 5 * 20)
-        bar = "█" * bar_filled + "░" * (20 - bar_filled)
+        if unmeasured:
+            fg = HexColor("#6f7d90")
         comp_rows.append([
             Paragraph(str(index + 1), ParagraphStyle(
                 "ci", fontName=FONT_BOLD, fontSize=7.5, textColor=fg, alignment=TA_CENTER)),
             Paragraph(comp["name"], ParagraphStyle(
                 "cn", fontName=FONT_BOLD, fontSize=7.8, leading=9.5, textColor=HexColor("#203049"))),
-            Paragraph(bar, ParagraphStyle(
-                "cb", fontName="Courier", fontSize=6.4, textColor=fg)),
-            Paragraph(f"{score:.1f}", ParagraphStyle(
+            ScoreBar(0 if unmeasured else score, fg, 12*mm),
+            Paragraph("—" if unmeasured else f"{score:.1f}", ParagraphStyle(
                 "cs", fontName=FONT_BOLD, fontSize=8.2, textColor=fg, alignment=TA_RIGHT)),
-            Paragraph(level_label(score), ParagraphStyle(
+            Paragraph("Не измерялось" if unmeasured else level_label(score), ParagraphStyle(
                 "cl", fontName=FONT_BODY, fontSize=7.2, leading=8.2, textColor=fg)),
         ])
 
-    comp_t = Table(comp_rows, colWidths=[8*mm, 38*mm, 22*mm, 9*mm, 15*mm])
+    comp_t = Table(comp_rows, colWidths=[7*mm, 39*mm, 14*mm, 9*mm, 23*mm])
     row_style = [
         ("GRID", (0, 0), (-1, -1), 0.3, HexColor("#e8e8e8")),
         ("TOPPADDING", (0, 0), (-1, -1), 4),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]
     for i in range(len(comp_rows)):
@@ -761,9 +816,15 @@ def generate(data: dict) -> bytes:
 
     # Strengths & Weaknesses
     sorted_comps = sorted(comp_scores.items(), key=lambda x: x[1], reverse=True)
-    top3    = [(cid, sc) for cid, sc in sorted_comps if sc > 0][:3]
-    bottom3 = [(cid, sc) for cid, sc in sorted_comps if sc > 0][-3:]
+    counted = [(cid, sc) for cid, sc in sorted_comps if (cid in measured_ids if rule2 else sc > 0)]
+    top3    = counted[:3]
+    bottom3 = counted[-3:]
     bottom3 = [b for b in bottom3 if b[1] < 4.0]
+    if rule2:
+        # По правилу 2 выбор сделан там же, где для экрана: ноль не сильная сторона, списки не пересекаются.
+        top3 = [(cid, comp_scores.get(cid, 0.0)) for cid in data.get("strengthIds", [])]
+        bottom3 = [(cid, comp_scores.get(cid, 0.0)) for cid in data.get("weaknessIds", [])]
+    nothing = "Пока не выявлены" if rule2 and counted else "—"
 
     sw_data = [[
         Paragraph("Сильные стороны", ParagraphStyle(
@@ -771,12 +832,12 @@ def generate(data: dict) -> bytes:
         Paragraph("Зоны развития", ParagraphStyle(
             "sz_h", fontName=FONT_BOLD, fontSize=10, textColor=HexColor("#b71c1c"))),
     ]]
-    strong_lines = "\n".join(
+    strong_lines = "<br/>".join(
         f"• {comp_map.get(cid,{}).get('name', cid)} — {sc:.1f}/5" for cid, sc in top3
-    ) or "—"
-    weak_lines = "\n".join(
+    ) or nothing
+    weak_lines = "<br/>".join(
         f"• {comp_map.get(cid,{}).get('name', cid)} — {sc:.1f}/5" for cid, sc in bottom3
-    ) or "—"
+    ) or nothing
     sw_data.append([
         Paragraph(strong_lines, styles["body"]),
         Paragraph(weak_lines, styles["body"]),
@@ -796,8 +857,10 @@ def generate(data: dict) -> bytes:
 
     if red_flags:
         story.append(Spacer(1, 6*mm))
-        story.append(Paragraph("Критические зоны внимания", styles["h1"]))
-        story.append(HRFlowable(width="100%", thickness=0.5, color=HexColor("#e0e0e0"), spaceAfter=6))
+        red_head = [
+            Paragraph("Критические зоны внимания", styles["h1"]),
+            HRFlowable(width="100%", thickness=0.5, color=HexColor("#e0e0e0"), spaceAfter=6),
+        ]
         red_rows = [[
             Paragraph(comp_map.get(flag.get("id"), {}).get("name", flag.get("id", "—")), styles["body"]),
             Paragraph(f"{float(flag.get('score', 0)):.1f}/5", ParagraphStyle("rf_score", fontName=FONT_BOLD, fontSize=9, textColor=HexColor("#b71c1c"), alignment=TA_RIGHT)),
@@ -812,8 +875,31 @@ def generate(data: dict) -> bytes:
             ("LEFTPADDING", (0, 0), (-1, -1), 8),
             ("RIGHTPADDING", (0, 0), (-1, -1), 8),
         ]))
-        story.append(red_t)
-        story.append(Paragraph("Порог критического флага: ниже 2.0/5. Зона требует отдельного разбора и не компенсируется средним результатом профиля.", ParagraphStyle("rf_note", parent=styles["body"], fontSize=7.5, textColor=HexColor("#7f1d1d"), spaceBefore=4)))
+        story.append(KeepTogether(red_head + [red_t, Paragraph("Порог критического флага: ниже 2.0/5. Зона требует отдельного разбора и не компенсируется средним результатом профиля.", ParagraphStyle("rf_note", parent=styles["body"], fontSize=7.5, textColor=HexColor("#7f1d1d"), spaceBefore=4))]))
+
+    # Список оценщика: что пропущено и почему не учтено. В отчёт участника не передаётся.
+    if skipped_sections or calls:
+        story.append(PageBreak())
+        cell = styles["body"]
+
+        def listing(heading, rows, widths):
+            story.append(Paragraph(heading, styles["h1"]))
+            story.append(HRFlowable(width="100%", thickness=0.5, color=HexColor("#e0e0e0"), spaceAfter=6))
+            table = Table([[Paragraph(xml_escape(str(value)), cell) for value in row] for row in rows], colWidths=widths)
+            table.setStyle(TableStyle([
+                ("GRID", (0, 0), (-1, -1), 0.3, HexColor("#e0e0e0")),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story.append(table)
+            story.append(Spacer(1, 6*mm))
+
+        for section in skipped_sections:
+            listing(section["title"], [[row["time"] or "—", row["title"]] for row in section["rows"]], [24*mm, 140*mm])
+        if calls:
+            listing("Звонки без ответа (на балл не влияют)",
+                    [[c["time"], c["title"], c["outcome"]] for c in calls], [24*mm, 90*mm, 50*mm])
 
     # ══════════════════════════════════════════════════════════════════════════
     # PAGE 3 — Behavioral Patterns + Final Store Metrics (combined)
@@ -938,7 +1024,7 @@ def generate(data: dict) -> bytes:
                     "imv", fontName=FONT_BOLD, fontSize=8.5, textColor=C_ORANGE, alignment=TA_CENTER)),
                 Paragraph(str(item.get("optionText", ""))[:140], styles["caption"]),
             ])
-        impact_t = Table(impact_rows, colWidths=[36*mm, 24*mm, 16*mm, 18*mm, 70*mm])
+        impact_t = Table(impact_rows, colWidths=[34*mm, 22*mm, 16*mm, 22*mm, 70*mm])
         impact_style = [
             ("BACKGROUND", (0, 0), (-1, 0), C_DARK),
             ("GRID", (0, 0), (-1, -1), 0.3, HexColor("#e0e0e0")),
@@ -989,7 +1075,7 @@ def generate(data: dict) -> bytes:
                     textColor=fg, alignment=TA_CENTER)),
             ])
 
-        dec_t = Table(dec_rows, colWidths=[14*mm, 30*mm, 14*mm, 89*mm, 13*mm])
+        dec_t = Table(dec_rows, colWidths=[17*mm, 28*mm, 14*mm, 88*mm, 13*mm])
         dec_style = [
             ("BACKGROUND", (0, 0), (-1, 0), C_DARK),
             ("GRID", (0, 0), (-1, -1), 0.3, HexColor("#e0e0e0")),
@@ -1010,7 +1096,7 @@ def generate(data: dict) -> bytes:
     # LAST PAGES — ИПР (Individual Development Plan)
     # ══════════════════════════════════════════════════════════════════════════
     weak_comps = [(cid, sc) for cid, sc in sorted(comp_scores.items(), key=lambda x: x[1])
-                  if sc < 5.0 and sc > 0]
+                  if sc < 5.0 and (cid in measured_ids if rule2 else sc > 0)]
 
     if weak_comps:
         story.append(PageBreak())

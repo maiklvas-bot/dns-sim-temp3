@@ -14,8 +14,11 @@ import {
   getTimerPenalty,
   resolveDecisionScore,
   type SimulationDifficulty,
+  type SimulationScoringDecision,
   type SimulationScoringSettings,
 } from "@shared/simulation-scoring";
+import { SCORING_RULE } from "@shared/skipped-tasks";
+import { decisionDeadlineSeconds } from "@shared/simulation-timing";
 import type { CaseOption, MetricEffects, PublicSimulationContent, SessionSourceType } from "@shared/simulation-content";
 import { toCycleMeta, type CycleMeta } from "@shared/case-flow";
 import { publicOptionId } from "./option-id";
@@ -50,6 +53,13 @@ export interface SnapshotItem {
   /** Есть обратная ссылка на цикл — участник может законно пройти его повторно. */
   repeatable: boolean;
   cycleMeta?: CycleMeta[];
+  /** Ниже — для правила 2: название, компетенции и срок решения каждого этапа на момент старта. */
+  primaryCompetencies?: string[];
+  /**
+   * deadlineSeconds — срок, по которому идёт таймер участника (или null); boundarySeconds — граница
+   * «успел/не успел» для пропуска у задачи без таймера. Таймера и штрафов она не даёт.
+   */
+  tasks?: Array<{ title: string; deadlineSeconds: number | null; boundarySeconds: number; texts: string[] }>;
 }
 
 export interface ScoringSnapshot {
@@ -66,6 +76,8 @@ export interface ScoringSnapshot {
   resultFromAnswers?: boolean;
   /** Смену восстанавливали: в очередь попали все неотвеченные этапы, достижимость не проверяется. */
   openCycles?: boolean;
+  /** 2 — пропущенные задачи входят в итог; нет поля — прежние формулы. */
+  scoringRule?: number;
 }
 
 export interface DecisionRef {
@@ -93,6 +105,19 @@ const snapshotOption = (sourceType: SessionSourceType, contentId: string) => (op
   competencyScores: option.competency_scores || {},
 });
 
+/** Название и срок сигнала канала. У писем срока нет: движок участника его не заводит. */
+function channelTask(sourceType: "email" | "messenger" | "video", item: any) {
+  const boundarySeconds = decisionDeadlineSeconds(sourceType, item.timing);
+  if (sourceType === "email") return { title: `Письмо: ${item.subject}`, deadlineSeconds: null, boundarySeconds, texts: [] };
+  const messenger = sourceType === "messenger";
+  return {
+    title: messenger ? `ТёрКограмм: ${item.senderName}` : `Видео: ${item.title}`,
+    deadlineSeconds: item.timing?.decisionDeadlineSeconds ?? null,
+    boundarySeconds,
+    texts: messenger ? [item.senderName, item.message] : [item.title, item.situation],
+  };
+}
+
 export function buildScoringSnapshot(
   content: PublicSimulationContent & { settings?: SimulationScoringSettings },
   difficulty: SimulationDifficulty,
@@ -108,6 +133,14 @@ export function buildScoringSnapshot(
         cycle.options.filter((option) => (option.status || "active") === "active")
           .map(snapshotOption("main_case", caseItem.id))),
       cycleMeta: caseItem.cycles.map(toCycleMeta),
+      primaryCompetencies: caseItem.primaryCompetencies || [],
+      // Те же тексты и тот же срок, что берёт движок участника при показе.
+      tasks: caseItem.cycles.map((cycle) => ({
+        title: cycle.title || caseItem.title,
+        deadlineSeconds: (cycle.timing || caseItem.timing)?.decisionDeadlineSeconds ?? null,
+        boundarySeconds: decisionDeadlineSeconds("main_case", cycle.timing, caseItem.timing),
+        texts: [cycle.situation, cycle.signal.content, caseItem.trigger.text, caseItem.description],
+      })),
       repeatable: caseItem.cycles.some((cycle, index) => cycle.options.some((option) => {
         const target = caseItem.cycles.findIndex((item) => item.id === option.nextCycleId);
         return target >= 0 && target <= index;
@@ -126,7 +159,13 @@ export function buildScoringSnapshot(
     const selected = selectedChannelItemIds?.[sourceType] || [];
     for (const item of list) {
       if (selected.length > 0 && !selected.includes(item.id)) continue;
-      items[`${sourceType}:${item.id}`] = { cycles: [item.options.map(snapshotOption(sourceType, item.id))], repeatable: false };
+      items[`${sourceType}:${item.id}`] = {
+        cycles: [item.options.filter((option) => (option.status || "active") === "active")
+          .map(snapshotOption(sourceType, item.id))],
+        repeatable: false,
+        primaryCompetencies: item.primaryCompetency ? [item.primaryCompetency] : [],
+        tasks: [channelTask(sourceType, item)],
+      };
     }
   }
 
@@ -134,6 +173,7 @@ export function buildScoringSnapshot(
     version: 2,
     optionOrder: "shuffled-v1",
     resultFromAnswers: true,
+    scoringRule: SCORING_RULE,
     difficulty,
     settings: {
       caseWeights: content.settings?.caseWeights || {},
@@ -176,7 +216,12 @@ export function resolveDecision(snapshot: ScoringSnapshot, ref: DecisionRef) {
   };
 }
 
-export function scoreDecisions(snapshot: ScoringSnapshot, refs: DecisionRef[]) {
+export function scoreDecisions(
+  snapshot: ScoringSnapshot,
+  refs: DecisionRef[],
+  /** правило 2: нули за игнорированные задачи, с весом кейса */
+  ignored: SimulationScoringDecision[] = [],
+) {
   const seen = new Set<string>();
   const visits = new Map<string, number>();
   let unmatched = 0;
@@ -205,7 +250,7 @@ export function scoreDecisions(snapshot: ScoringSnapshot, refs: DecisionRef[]) {
   });
 
   const summary = calculateSimulationScoreSummary({
-    decisions,
+    decisions: [...decisions, ...ignored],
     difficulty: snapshot.difficulty,
     settings: snapshot.settings,
   });

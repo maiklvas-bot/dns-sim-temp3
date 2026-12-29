@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { clearStaffCache } from "@/lib/staff-cache";
 
 export function useStaffExit(staffRole: "admin" | "evaluator") {
   const [, navigate] = useLocation();
@@ -12,7 +13,7 @@ export function useStaffExit(staffRole: "admin" | "evaluator") {
 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/staff/logout");
-    queryClient.clear();
+    clearStaffCache(queryClient);
     navigate("/staff-login");
   };
 

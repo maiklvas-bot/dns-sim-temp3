@@ -71,7 +71,8 @@ async function main() {
     return list.find((o: any) => o.id === id);
   };
 
-  function shift(desk: boolean) {
+  /** answerUntil — с этой секунды участник не отвечает, а на 2400-й завершает смену сам. */
+  function shift(desk: boolean, answerUntil = Infinity) {
     engine.setDeskViewFlag(desk);
     played.length = 0;
     // Пояснения к последствиям выбираются случайно: оба прогона идут с одним зерном.
@@ -156,7 +157,7 @@ async function main() {
           order += 1;
         }
       }
-      const ready = tasks.find((task) => due.get(task.key)! <= second);
+      const ready = second < answerUntil ? tasks.find((task) => due.get(task.key)! <= second) : undefined;
       if (ready) {
         if (ready.sourceType === "main_case") act({ type: "SELECT_SIGNAL", payload: ready.signal.id, ...(desk ? { silent: true } : {}) });
         else act({ type: ready.sourceType === "email" ? "OPEN_EMAIL" : ready.sourceType === "messenger" ? "OPEN_MESSENGER" : "OPEN_VIDEO", payload: ready.contentId });
@@ -177,12 +178,14 @@ async function main() {
         act({ type: "DISMISS_CONSEQUENCE" });
       }
       trace.push([state.elapsedSeconds, state.nextSignalAt, state.caseQueue.join(",")]);
-      if (engine.shouldAutoCompleteSimulation(state)) act({ type: "COMPLETE_SIMULATION" });
+      if (engine.shouldAutoCompleteSimulation(state)) act({ type: "COMPLETE_SIMULATION", reason: "auto" });
+      if (answerUntil < Infinity && second >= 2400) act({ type: "COMPLETE_SIMULATION" });
     }
     engine.stopCurrentAudio();
     engine.setDeskViewFlag(false);
     return {
       state,
+      shown: engine.buildShownTasks(state, desk).shown,
       played: [...played],
       result: {
         decisions: state.decisions.map(({ timestamp, ...rest }: any) => rest),
@@ -216,6 +219,55 @@ async function main() {
   for (const key of ["decisions", "competencyTotals", "metrics", "deadlines", "trace", "summary"] as const) {
     check(`совпадает: ${key}`, () => assert.deepStrictEqual(desk.result[key], old.result[key]));
   }
+  check("с пропусками: оба вида сообщают серверу одни и те же задачи и причину конца", () => {
+    const left = shift(false, 900);
+    const right = shift(true, 900);
+    assert.ok(left.shown.length > 3, `открытых задач ${left.shown.length}`);
+    assert.deepStrictEqual(right.shown, left.shown);
+    assert.deepStrictEqual(right.result.decisions, left.result.decisions);
+    assert.deepStrictEqual([left.state.endReason, right.state.endReason], ["manual", "manual"]);
+  });
+
+  check("причина конца смены: по времени и по пределу пауз", () => {
+    let state = engine.reducer(engine.getInitialState(), { type: "BOOTSTRAP_SIMULATION", payload: { participantName: "p", timeLimit: 1 } });
+    for (let second = 0; second < 61; second += 1) state = engine.reducer(state, { type: "TICK" });
+    assert.equal(state.endReason, "time_up");
+    state = engine.reducer(state, { type: "START_SIMULATION" });
+    assert.equal(state.endReason, null);
+    for (let n = 0; n < 11 && !state.isCompleted; n += 1) state = engine.reducer(state, { type: "TOGGLE_PAUSE" });
+    assert.equal(state.endReason, "pause_limit");
+  });
+
+  /** Смена на столе с двумя звонками: второй ждёт в очереди и ещё не показан. */
+  function twoCalls() {
+    engine.setDeskViewFlag(true);
+    const started = engine.reducer(engine.getInitialState(), { type: "START_SIMULATION" });
+    const signal = (caseId: string, arrivedAt: number) => ({ id: `s-${caseId}`, type: "call", caseId, cycle: 1, arrivedAt, isExpired: false, isAcknowledged: false });
+    return { ...started, sessionId: 1, elapsedSeconds: 100, activeSignals: [signal("FIRST", 10), signal("QUEUED", 20)] };
+  }
+  const shownIds = (payload: any) => payload.shown.map((task: any) => task.contentId);
+
+  check("показанное фиксируется в момент конца смены: уход со стола не открывает очередь звонков", () => {
+    const state = engine.reducer(twoCalls(), { type: "COMPLETE_SIMULATION" });
+    engine.setDeskViewFlag(false);
+    assert.deepEqual(shownIds(state.endShown ?? engine.buildShownTasks(state, false)), ["FIRST"]);
+  });
+  check("ответ без связи: причина конца по времени не меняется, время без возможности ответить передаётся серверу", () => {
+    const pending = { ...twoCalls(), pendingDecision: { body: {}, at: {} } };
+    const ticked = engine.reducer(engine.reducer(pending, { type: "TICK", payload: { stepSeconds: 5 } }), { type: "TICK", payload: { stepSeconds: 5 } });
+    assert.deepEqual(ticked.blockedSpans, [[100, 110]]);
+    const offline = engine.reducer(ticked, { type: "LINK_LOST" });
+    assert.equal(offline.linkLost, true);
+    // Конец по времени: обрыв до конца и после него причину не меняет.
+    const timeUp = (state: any) => engine.reducer({ ...state, timeRemaining: 5 }, { type: "TICK", payload: { stepSeconds: 5 } });
+    assert.equal(timeUp(offline).endReason, "time_up");
+    assert.equal(engine.reducer(timeUp(ticked), { type: "LINK_LOST" }).endReason, "time_up");
+    // «Завершить» при висящем ответе без связи — отдельная причина; без обрыва — обычная.
+    assert.equal(engine.reducer(offline, { type: "COMPLETE_SIMULATION" }).endReason, "link_lost");
+    assert.equal(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }).endReason, "manual");
+    assert.equal(engine.reducer(engine.reducer(ticked, { type: "COMPLETE_SIMULATION" }), { type: "LINK_LOST" }).endReason, "manual");
+  });
+
   check("молчаливое открытие не играет запись, ответ на звонок играет", () => {
     const answered = (desk.state.callLog ?? []).filter((c: any) => c.outcome === "answered" && c.caseId && c.cycle === 1);
     const voices = desk.played.filter((src) => src.startsWith("/voice/"));

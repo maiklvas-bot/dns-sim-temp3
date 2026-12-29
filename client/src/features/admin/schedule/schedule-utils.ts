@@ -1,3 +1,4 @@
+import { decisionDeadlineSeconds } from "@shared/simulation-timing";
 import type { EmailCase, MessengerCase, SimCase, VideoCase } from "@shared/simulation-content";
 
 export type ScheduleSourceType = "main_case" | "email" | "messenger" | "video";
@@ -36,7 +37,7 @@ export function buildScheduleRows(content: any): ScheduleRow[] {
     arrivalMinute: item.timing?.arrivalMinute ?? null,
     minIntervalSeconds: item.timing?.minIntervalSeconds ?? 45,
     maxIntervalSeconds: item.timing?.maxIntervalSeconds ?? 90,
-    decisionDeadlineSeconds: item.timing?.decisionDeadlineSeconds ?? 180,
+    decisionDeadlineSeconds: decisionDeadlineSeconds("main_case", item.timing),
     reminderIntervalSeconds: item.timing?.reminderIntervalSeconds ?? 180,
   }));
   const emails = ((content?.emailCases || []) as EmailCase[]).map((item) => ({
@@ -49,7 +50,7 @@ export function buildScheduleRows(content: any): ScheduleRow[] {
     arrivalMinute: item.timing?.arrivalMinute ?? item.arrivalMinute ?? null,
     minIntervalSeconds: null,
     maxIntervalSeconds: null,
-    decisionDeadlineSeconds: item.timing?.decisionDeadlineSeconds ?? 300,
+    decisionDeadlineSeconds: decisionDeadlineSeconds("email", item.timing),
     reminderIntervalSeconds: item.timing?.reminderIntervalSeconds ?? 180,
   }));
   const messages = ((content?.messengerCases || []) as MessengerCase[]).map((item) => ({
@@ -62,7 +63,7 @@ export function buildScheduleRows(content: any): ScheduleRow[] {
     arrivalMinute: item.timing?.arrivalMinute ?? item.arrivalMinute ?? null,
     minIntervalSeconds: null,
     maxIntervalSeconds: null,
-    decisionDeadlineSeconds: item.timing?.decisionDeadlineSeconds ?? 180,
+    decisionDeadlineSeconds: decisionDeadlineSeconds("messenger", item.timing),
     reminderIntervalSeconds: item.timing?.reminderIntervalSeconds ?? 5,
   }));
   const videos = ((content?.videoCases || []) as VideoCase[]).map((item) => ({
@@ -75,7 +76,7 @@ export function buildScheduleRows(content: any): ScheduleRow[] {
     arrivalMinute: item.timing?.arrivalMinute ?? item.arrivalMinute ?? null,
     minIntervalSeconds: null,
     maxIntervalSeconds: null,
-    decisionDeadlineSeconds: item.timing?.decisionDeadlineSeconds ?? 240,
+    decisionDeadlineSeconds: decisionDeadlineSeconds("video", item.timing),
     reminderIntervalSeconds: item.timing?.reminderIntervalSeconds ?? 180,
   }));
 

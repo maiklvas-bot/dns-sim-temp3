@@ -13,6 +13,9 @@ export interface StaffResultRow {
   startedAt: string | number | null;
   completedAt: string | number | null;
   averageScore: number;
+  scoringRule?: number;
+  ignoredCount?: number;
+  competencyAverages?: Record<string, number>;
 }
 
 /** Одна выборка для таблицы «Результаты» и счётчика в меню: смены из памяти сервера и отчёты из базы, без повторов. */

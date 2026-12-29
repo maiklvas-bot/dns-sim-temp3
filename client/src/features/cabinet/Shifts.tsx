@@ -1,5 +1,7 @@
 /** «Смены» и «Результаты»: таблицы, фильтры, коды, переход к наблюдению и отчёту. */
-import { completedSolo } from "@/hooks/useStaffShifts";
+import { completedSolo, type StaffResultRow } from "@/hooks/useStaffShifts";
+import { hasResultScore } from "@/lib/result-rules";
+import { ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 import { ClipboardCheck, Eye, FileText, Plus, Trash2 } from "lucide-react";
 import type { AssessorWorkspaceState } from "@/features/assessor/hooks/useAssessorWorkspace";
 import type { EvaluatorCabState } from "@/hooks/useEvaluatorCab";
@@ -155,6 +157,10 @@ export function ShiftsScreen({ workspace, cab, go }: Props) {
   );
 }
 
+/** Сохранённый балл правила 2, в том числе нулевой; иначе null — действует прежний показ. */
+const storedScore = (item: StaffResultRow | undefined) =>
+  (item?.scoringRule === SCORING_RULE && hasResultScore(item) ? item.averageScore.toFixed(1) : null);
+
 export function ResultsScreen({ workspace, cab, go }: Props) {
   const w = workspace;
   // Завершённые смены из памяти сервера и сохранённые отчёты из базы; одна смена — одна строка.
@@ -162,16 +168,20 @@ export function ResultsScreen({ workspace, cab, go }: Props) {
   const completed = completedSolo(w.monitorSessions, stored);
   const storedById = new Map(stored.map((item) => [item.id, item]));
   const rows = [
+    // У завершённой смены верен сохранённый итог: монитор не знает о пропусках.
     ...completed.live.map((item) => ({
+      rule: storedById.get(item.runtimeSessionId ?? -1)?.scoringRule,
       key: item.liveSessionId, name: item.participantName, date: storedById.get(item.runtimeSessionId ?? -1)?.completedAt ?? item.endedAt,
       mode: difficultyLabel(item.difficulty), decisions: String(item.decisionsCount),
-      score: item.decisionsCount > 0 ? item.currentAverageScore.toFixed(1) : "—",
+      score: storedScore(storedById.get(item.runtimeSessionId ?? -1))
+        ?? (item.decisionsCount > 0 ? item.currentAverageScore.toFixed(1) : "—"),
       assessor: item.assessorName, reportId: item.runtimeSessionId, session: item as LiveSimulationMonitorSummary | null,
     })),
     ...completed.stored.map((item) => ({
       key: `saved-${item.id}`, name: item.participantName, date: item.completedAt ?? item.startedAt,
       mode: difficultyLabel(item.difficulty), decisions: "нет данных",
-      score: item.averageScore ? item.averageScore.toFixed(1) : "—",
+      score: storedScore(item) ?? (item.averageScore ? item.averageScore.toFixed(1) : "—"),
+      rule: item.scoringRule,
       assessor: item.evaluatorName ?? "", reportId: item.id as number | null, session: null as LiveSimulationMonitorSummary | null,
     })),
   ].filter((row) => matches(row.name, cab.search));
@@ -198,7 +208,7 @@ export function ResultsScreen({ workspace, cab, go }: Props) {
           {rows.length === 0 ? <p className="cab-mute">{cab.search ? "Никого не нашли." : "Завершённых прохождений пока нет."}</p> : (
             <div className="cab-tbl-wrap">
               <table data-testid="staff-results-table">
-                <thead><tr><th>Участник</th><th>Дата</th><th>Режим</th><th>Решений</th><th>Средний балл</th><th>Оценщик</th><th aria-label="Действия" /></tr></thead>
+                <thead><tr><th>Участник</th><th>Дата</th><th>Режим</th><th>Решений</th><th>Средний балл</th><th>Правило</th><th>Оценщик</th><th aria-label="Действия" /></tr></thead>
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.key}>
@@ -207,6 +217,7 @@ export function ResultsScreen({ workspace, cab, go }: Props) {
                       <td>{row.mode}</td>
                       <td className="cab-n">{row.decisions}</td>
                       <td className="cab-n"><b>{row.score}</b></td>
+                      <td>{row.rule ? ruleLabel(row.rule) : "—"}</td>
                       <td>{row.assessor || "—"}</td>
                       <td><div className="cab-row cab-end">
                         {row.reportId != null && <button type="button" className="cab-btn" onClick={() => w.navigate(`/results/${row.reportId}`)}><FileText />Открыть отчёт</button>}

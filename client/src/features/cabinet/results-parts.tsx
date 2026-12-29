@@ -1,4 +1,5 @@
 /** Блоки итогов нового вида: из них собраны пять вкладок и предпросмотр. */
+import { NOTHING_FOUND_YET } from "@shared/skipped-tasks";
 import { BookOpen } from "lucide-react";
 import CompetencyRadar from "@/components/competency-radar";
 import { EXTENDED_IPR, TYPE_ICONS, getLearningBenefit } from "@/components/development-plan";
@@ -32,7 +33,8 @@ export function splitMeasured(results: ResultsReport) {
     }
   }
   const all = results.report.compScores;
-  const isMeasured = (item: { id: string; avg: number }) => item.avg > 0 || seen.has(item.id);
+  const isMeasured = (item: { id: string; avg: number }) =>
+    item.avg > 0 || seen.has(item.id) || results.report.measuredIds.includes(item.id);
   return {
     total: all.length,
     measured: all.filter(isMeasured),
@@ -47,7 +49,7 @@ export function Verdict({ results }: PartProps) {
     <section className="cab-pn">
       <div className="cab-row cab-wrap" style={{ alignItems: "flex-start", gap: 28 }}>
         <div>
-          <div className={`cab-score cab-n ${verdictTone(overallAvg)}`}>{overallAvg}</div>
+          <div className={`cab-score cab-n ${verdictTone(overallAvg)}`}>{results.report.noData ? "—" : overallAvg}</div>
           <small>общий балл из 5</small>
         </div>
         <div className="cab-stack" style={{ flex: "1 1 280px" }}>
@@ -127,7 +129,7 @@ export function Impactful({ results }: PartProps) {
 
 export function Strengths({ results }: PartProps) {
   const { strengths } = results.report;
-  const list = (items: typeof strengths, className: string) => items.map((item) => (
+  const list = (items: typeof strengths, className: string) => items.length === 0 ? <p className="cab-mute">{NOTHING_FOUND_YET}</p> : items.map((item) => (
     <div key={item.id} className="cab-row cab-line">
       <span className="cab-sp">{item.name}</span>
       <b className={`cab-n ${className}`}>{one(item.avg)}</b>

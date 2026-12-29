@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { decisionDeadlineSeconds } from "@shared/simulation-timing";
 import { nanoid } from "nanoid";
 import {
   caseCycles,
@@ -70,20 +71,6 @@ function getDefaultReminderInterval(sourceType: TimingSourceType) {
   return sourceType === "messenger" ? 5 : 180;
 }
 
-function getDefaultDecisionDeadlineSeconds(sourceType: TimingSourceType) {
-  switch (sourceType) {
-    case "email":
-      return 300;
-    case "messenger":
-      return 180;
-    case "video":
-      return 240;
-    case "main_case":
-    default:
-      return 180;
-  }
-}
-
 function buildPublicTiming(
   sourceType: TimingSourceType,
   timing: typeof caseTimings.$inferSelect | null | undefined,
@@ -93,7 +80,7 @@ function buildPublicTiming(
     arrivalMinute: timing?.arrivalMinute ?? fallbackArrivalMinute,
     minIntervalSeconds: timing?.minIntervalSeconds ?? (sourceType === "main_case" ? 45 : null),
     maxIntervalSeconds: timing?.maxIntervalSeconds ?? (sourceType === "main_case" ? 90 : null),
-    decisionDeadlineSeconds: timing?.decisionDeadlineSeconds ?? getDefaultDecisionDeadlineSeconds(sourceType),
+    decisionDeadlineSeconds: decisionDeadlineSeconds(sourceType, timing),
     reminderIntervalSeconds: timing?.reminderIntervalSeconds ?? getDefaultReminderInterval(sourceType),
   };
 }
@@ -103,7 +90,7 @@ function normalizeTiming(sourceType: TimingSourceType, timing?: EditableTiming |
     arrivalMinute: timing?.arrivalMinute ?? null,
     minIntervalSeconds: timing?.minIntervalSeconds ?? null,
     maxIntervalSeconds: timing?.maxIntervalSeconds ?? null,
-    decisionDeadlineSeconds: timing?.decisionDeadlineSeconds ?? getDefaultDecisionDeadlineSeconds(sourceType),
+    decisionDeadlineSeconds: decisionDeadlineSeconds(sourceType, timing),
     reminderIntervalSeconds: timing?.reminderIntervalSeconds ?? getDefaultReminderInterval(sourceType),
   };
 }

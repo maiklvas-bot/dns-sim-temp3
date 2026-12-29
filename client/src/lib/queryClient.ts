@@ -1,4 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { clearQueueDraft } from "@/features/assessor/queue-draft";
 
 export const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
 const CSRF_STORAGE_KEY = "dns-simcenter.csrfToken";
@@ -108,6 +109,8 @@ export async function apiRequest(
   });
 
   await throwIfResNotOk(res);
+  // Черновик очереди с ФИО не переходит к другому сотруднику.
+  if (url === "/api/staff/login" || url === "/api/staff/logout") clearQueueDraft();
   if (url === "/api/staff/login" || url === "/api/staff/elevate") {
     try {
       const payload = await res.clone().json();

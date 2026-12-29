@@ -2,7 +2,8 @@
 import type { ReactNode } from "react";
 import type { ChatInfo, CompetencyDefinition, EmailCase, MessengerCase, SimCase, VideoCase } from "@shared/simulation-content";
 import type { NotificationChannelKey } from "@/data/audio-map";
-import { buildReportFromSessionDetails } from "@/lib/report-data";
+import { buildReportFromSessionDetails, EXPECTED_COMPETENCY_LEVEL } from "@/lib/report-data";
+import { NOTHING_FOUND_YET, pickHighlights, ruleLabel, SCORING_RULE } from "@shared/skipped-tasks";
 import { DEFAULT_SIMULATION_BRIEFING_HTML } from "@/lib/runtime-content";
 import type { AdminChannelTab as ChannelTab, SystemSoundSettingKey } from "./admin-types";
 import type { AdminTabKey as TabKey } from "./admin-types";
@@ -45,6 +46,8 @@ export interface ComparisonParticipantInsight {
   summary: string;
   strongCompetencies: ComparisonCompetencyInsight[];
   weakCompetencies: ComparisonCompetencyInsight[];
+  /** Что писать вместо пустого списка. */
+  emptyHighlights: string;
   leaderNotes: string[];
   risks: string[];
   questions: string[];
@@ -589,7 +592,16 @@ export function formatCompetencyHighlights(
   competencies: CompetencyDefinition[],
   mode: "strong" | "growth",
   known: (id: string) => boolean = (id) => Number(scores[id] || 0) > 0,
+  rule = 1,
 ) {
+  if (rule === SCORING_RULE) {
+    const measured = competencies.filter((item) => known(item.id))
+      .map((item) => ({ name: item.name, avg: Number(scores[item.id] || 0) }));
+    if (measured.length === 0) return "—";
+    const picked = pickHighlights(measured, 2, EXPECTED_COMPETENCY_LEVEL);
+    const names = (mode === "strong" ? picked.strengths : picked.weaknesses).map((item) => item.name);
+    return names.length > 0 ? names.join(", ") : NOTHING_FOUND_YET;
+  }
   const rows = competencies
     .map((competency) => ({
       id: competency.id,
@@ -604,12 +616,23 @@ export function formatCompetencyHighlights(
 }
 
 export function getComparisonOverallScore(row: ComparisonResultRow) {
+  // Правило 2: без измеренных компетенций общей оценкой служит средний балл.
+  if (row.report?.scoringRule === SCORING_RULE && row.report.measuredIds.length === 0) return row.averageScore;
   return Number(row.report?.overallAvg ?? row.averageScore ?? 0);
+}
+
+/** Балл на карточке сравнения: у правила 1 нулевая сводка, как и раньше, уступает среднему баллу. */
+export function getComparisonCardScore(row: ComparisonResultRow) {
+  return row.report?.scoringRule === SCORING_RULE
+    ? getComparisonOverallScore(row)
+    : Number(row.report?.overallAvg || row.averageScore || 0);
 }
 
 /** Какие баллы считать измеренными. Прежний вид: только выше нуля. */
 export type KnownScore = (row: ComparisonResultRow, competencyId: string) => boolean;
-const hasScore: KnownScore = (row, id) => Number(row.competencyAverages[id] || 0) > 0;
+const hasScore: KnownScore = (row, id) => (row.report?.scoringRule === SCORING_RULE
+  ? row.report.measuredIds.includes(id)
+  : Number(row.competencyAverages[id] || 0) > 0);
 
 export function buildComparisonCompetencyInsights(
   row: ComparisonResultRow,
@@ -734,8 +757,10 @@ export function buildComparisonQuestions(risks: string[], weak: ComparisonCompet
 export function buildComparisonInsights(rows: ComparisonResultRow[], competencies: CompetencyDefinition[], known?: KnownScore): ComparisonParticipantInsight[] {
   return rows.map((row) => {
     const points = buildComparisonCompetencyInsights(row, rows, competencies, known);
-    const strongCompetencies = [...points].sort((left, right) => right.value - left.value).slice(0, 3);
-    const weakCompetencies = [...points].sort((left, right) => left.value - right.value).slice(0, 3);
+    const rule2 = row.report?.scoringRule === SCORING_RULE;
+    const picked = rule2 ? pickHighlights(points.map((item) => ({ ...item, avg: item.value })), 3, EXPECTED_COMPETENCY_LEVEL) : null;
+    const strongCompetencies = picked?.strengths ?? [...points].sort((left, right) => right.value - left.value).slice(0, 3);
+    const weakCompetencies = picked?.weaknesses ?? [...points].sort((left, right) => left.value - right.value).slice(0, 3);
     const leaderNotes = strongCompetencies
       .filter((item) => item.isGroupBest)
       .slice(0, 2)
@@ -750,6 +775,7 @@ export function buildComparisonInsights(rows: ComparisonResultRow[], competencie
       summary: getComparisonSummary(row, overallScore, strongCompetencies),
       strongCompetencies,
       weakCompetencies,
+      emptyHighlights: rule2 && points.length > 0 ? NOTHING_FOUND_YET : "Недостаточно данных по компетенциям.",
       leaderNotes,
       risks,
       questions: buildComparisonQuestions(risks, weakCompetencies, strongCompetencies),
@@ -967,11 +993,11 @@ export function buildComparisonMetricRows(
     },
     {
       label: "Сильные компетенции",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "strong", (id) => known(row, id)),
+      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "strong", (id) => known(row, id), row.report?.scoringRule),
     },
     {
       label: "Зоны роста",
-      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "growth", (id) => known(row, id)),
+      render: (row: ComparisonResultRow) => row.isLoading ? "..." : formatCompetencyHighlights(row.competencyAverages, competencies, "growth", (id) => known(row, id), row.report?.scoringRule),
     },
   ];
 }
@@ -979,6 +1005,8 @@ export function buildComparisonMetricRows(
 export const COMPARISON_CHARACTERISTICS = [
     { label: "Код результата", render: (row: ComparisonResultRow) => `#${row.id}` },
     { label: "Статус", render: (row: ComparisonResultRow) => formatTechnicalStatus(row.technicalStatus) },
+    { label: "Правило оценки", render: (row: ComparisonResultRow) => ruleLabel(row.report?.scoringRule) },
+    { label: "Пропущено задач", render: (row: ComparisonResultRow) => (row.report?.scoringRule === SCORING_RULE ? String(row.report.skipped?.count ?? 0) : "не учитывались") },
     { label: "Сложность", render: (row: ComparisonResultRow) => formatDifficultyLabel(row.difficulty) },
     { label: "Оценщик", render: (row: ComparisonResultRow) => row.evaluatorName || "—" },
     { label: "Старт", render: (row: ComparisonResultRow) => formatDateTimeLabel(row.startedAt) },

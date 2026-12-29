@@ -273,6 +273,35 @@ export const upsertSessionResultSchema = z.object({
   exportedAt: utcDateTimeSchema.nullable().optional().default(null),
   /** нет у вкладки, открытой до обновления: тогда решения берутся из сохранённых ответов */
   decisions: z.array(resultDecisionSchema).max(MAX_SESSION_DECISIONS).optional(),
+  /** правило 2: чем кончилась смена и на какой её секунде */
+  endReason: z.enum(["manual", "time_up", "pause_limit", "auto", "link_lost"]).nullable().optional().default(null),
+  elapsedSeconds: z.number().int().min(0).max(1_000_000).nullable().optional().default(null),
+  blocked: z.array(z.tuple([z.number().int().min(0).max(1_000_000), z.number().int().min(0).max(1_000_000)])).max(500).optional().default([]),
+});
+
+const shiftSecond = z.number().int().min(0).max(1_000_000);
+
+/** Что участнику показано и чем кончились звонки. Баллов здесь нет. */
+export const taskEventsSchema = z.object({
+  shown: z.array(z.object({
+    sourceType: z.enum(["main_case", "email", "messenger", "video"]),
+    contentId: z.string().min(1).max(200),
+    cycle: z.number().int().min(1).max(100).default(1),
+    elapsed: shiftSecond,
+  })).max(500).optional().default([]),
+  calls: z.array(z.object({
+    key: z.string().min(1).max(300),
+    kind: z.enum(["call", "video"]),
+    caseId: z.string().max(200).optional(),
+    contentId: z.string().max(200).optional(),
+    cycle: z.number().int().min(1).max(100).optional(),
+    outcome: z.enum(["answered", "message", "missed"]),
+    message: z.string().max(200).optional(),
+    afterSeconds: z.number().min(0).max(10_000),
+    simTime: z.string().max(20),
+    elapsed: shiftSecond,
+    hall: z.array(z.string().max(200)).max(3).default([]),
+  })).max(200).optional().default([]),
 });
 
 /**
@@ -639,6 +668,7 @@ const pdfPauseSchema = z.object({
 const pdfVerdictSchema = z.object({
   level: pdfSafeText(120).optional().default(""),
   description: pdfSafeText(1000).optional().default(""),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 }).strict();
 
 const pdfImpactfulDecisionSchema = z.object({
@@ -673,6 +703,19 @@ export const pdfExportSchema = z.object({
   retestDate: pdfSafeText(120).optional().default(""),
   impactfulDecisions: z.array(pdfImpactfulDecisionSchema).max(100).optional().default([]),
   redFlags: z.array(pdfRedFlagSchema).max(20).optional().default([]),
+  scoringRule: z.number().int().min(1).max(100).optional().default(1),
+  measuredIds: z.array(pdfSafeText(120)).max(60).optional().default([]),
+  competencies: z.array(z.object({ id: pdfSafeText(120), name: pdfSafeText(200) }).strict()).max(60).optional().default([]),
+  strengthIds: z.array(pdfSafeText(120)).max(10).optional().default([]),
+  weaknessIds: z.array(pdfSafeText(120)).max(10).optional().default([]),
+  ruleLabel: pdfSafeText(120).optional().default(""),
+  skippedNotice: pdfSafeText(400).optional().default(""),
+  skippedSections: z.array(z.object({
+    title: pdfSafeText(120),
+    rows: z.array(z.object({ time: pdfSafeText(80), title: pdfSafeText(400) }).strict()).max(500),
+  }).strict()).max(3).optional().default([]),
+  calls: z.array(z.object({ time: pdfSafeText(80), title: pdfSafeText(400), outcome: pdfSafeText(200) }).strict())
+    .max(200).optional().default([]),
 }).strict();
 
 /** «Отправить обратную связь на почту» — итоги/отчёт участнику, PDF формируется на сервере из того же payload, что и /api/export-pdf. */
