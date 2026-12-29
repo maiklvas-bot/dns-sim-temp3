@@ -163,6 +163,76 @@ async function assertWelcome(page, where) {
   assert.equal(field.height, button.height, `высота почты и кнопки, ${where}`);
 }
 
+/** Вход и служебный вход целиком в окне: без прокрутки, нижние строки видны, мелкого текста нет. */
+async function assertOneWindow(page, where) {
+  const found = await page.evaluate(() => {
+    const bad = [];
+    const body = document.querySelector(".cab-join-body");
+    for (const node of [document.documentElement, body]) {
+      if (node.scrollHeight > node.clientHeight) bad.push(`высота ${node.scrollHeight}>${node.clientHeight}`);
+      if (node.scrollWidth > node.clientWidth) bad.push(`ширина ${node.scrollWidth}>${node.clientWidth}`);
+    }
+    for (const node of body.querySelectorAll(".cab-row > .cab-btn, :scope > small, .dns-product-footer > *, .cab-join-main")) {
+      const box = node.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth) bad.push(`не виден целиком: ${node.textContent.slice(0, 20)}`);
+    }
+    for (const node of body.querySelectorAll("*")) {
+      const text = [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim());
+      if (text && parseFloat(getComputedStyle(node).fontSize) < 12) bad.push(`мельче 12px: ${node.textContent.slice(0, 20)}`);
+    }
+    return bad;
+  });
+  assert.deepEqual(found, [], `вход не в одно окно, ${where}`);
+}
+
+async function oneWindowScreens(browser, base) {
+  for (const [width, height] of [[1024, 600], [1366, 600], [1366, 650], [1536, 740], [1827, 852], [1920, 950]]) {
+    for (const theme of THEMES) {
+      const tag = `${width}x${height} ${theme}`;
+      const { context, page, errors, expected } = await openPage(browser, { width, height }, theme);
+      expected.push(["/api/zrd/match/join", 404], ["/api/live-sessions/join", 404], ["/api/staff/login", 401]);
+      for (const route of ["/", "/student"]) {
+        await page.goto(`${base}/#${route}`);
+        await page.getByTestId("student-live-access-code").waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        await assertOneWindow(page, `${route} ${tag}`);
+        await page.getByTestId("student-live-access-code").fill("zzzzzz");
+        await page.getByTestId("student-join-live-session").click();
+        await page.getByText("Код не найден").waitFor();
+        await assertOneWindow(page, `${route} с ошибкой ${tag}`);
+        await shot(page, `window${route === "/" ? "-home" : "-student"}-${width}x${height}-${theme}`);
+      }
+      await page.goto(`${base}/#/staff-login`);
+      await page.getByTestId("staff-login-username").waitFor();
+      await assertOneWindow(page, `служебный вход ${tag}`);
+      await page.getByTestId("staff-login-username").fill(`no-such-${width}x${height}-${theme}`);
+      await page.getByTestId("staff-login-password").fill("wrong-password-123");
+      await page.getByTestId("staff-login-submit").click();
+      await page.locator(".cab-join-main [role=alert]").waitFor();
+      await assertOneWindow(page, `служебный вход с ошибкой ${tag}`);
+      await shot(page, `window-staff-${width}x${height}-${theme}`);
+      assert.deepEqual(errors, [], `ошибки страницы, вход ${tag}`);
+      await context.close();
+    }
+  }
+  // Очень низкое окно: полосы нет, но до подвала доходят колесом и клавиатурой.
+  const { context, page } = await openPage(browser, { width: 1024, height: 360 }, "dark");
+  await page.goto(`${base}/#/student`);
+  await page.getByTestId("student-live-access-code").waitFor();
+  const body = page.locator(".cab-join-body");
+  assert.equal(await body.evaluate((node) => node.offsetWidth - node.clientWidth), 0, "на низком окне видна полоса прокрутки");
+  await body.hover();
+  await page.mouse.wheel(0, 2000);
+  await page.waitForFunction(() => { const node = document.querySelector(".cab-join-body"); return node.scrollTop > 0 && node.scrollTop + node.clientHeight >= node.scrollHeight - 1; });
+  await body.evaluate((node) => { node.scrollTop = 0; });
+  await page.getByTestId("student-live-access-code").focus();
+  const staff = page.getByRole("button", { name: "Служебный вход" });
+  for (let step = 0; step < 12 && !(await staff.evaluate((node) => node === document.activeElement)); step += 1) await page.keyboard.press("Tab");
+  const box = await staff.boundingBox();
+  assert.ok(box.y >= 0 && box.y + box.height <= 360, "клавиатурой нижние ссылки недостижимы");
+  await context.close();
+}
+
 /** Строки под карточкой входа лежат прямо на фоне — каждая не ниже 4,5:1; фон доходит до краёв. */
 async function assertReadable(page, browser, where) {
   const probe = await browser.newPage();
@@ -1174,6 +1244,7 @@ try {
     try {
       if (!process.env.ONLY || process.env.ONLY === "join") {
         await joinScreens(browser, server.base, scene);
+        if (scene === "on") await oneWindowScreens(browser, server.base);
         console.log(`Вход при STORE_SCENE=${scene}: проверен.`);
       }
       if (scene === "on" && process.env.ONLY !== "join") {

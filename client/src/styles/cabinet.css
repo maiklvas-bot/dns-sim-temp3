@@ -150,6 +150,24 @@
 @media (max-width: 1500px) {
   .cab2 .cab-welcome .cab-join-main > p { font-size: 17px; }
   .cab2 .cab-welcome .cab-field, .cab2 .cab-welcome .cab-btn.cab-primary { height: 50px; }
+  .cab2 .cab-welcome .cab-join-main { padding-top: 28px; }
+}
+.cab2 .cab-welcome .dns-product-footer > a, .cab2 .cab-welcome .dns-product-footer > :last-child { letter-spacing: 0; text-transform: none; }
+
+/* Оба экрана входа помещаются в окно. На низком окне и при крупном масштабе колонка прокручивается
+   колесом и клавиатурой, но без видимой полосы. */
+.cab2 .cab-join-body { scrollbar-width: none; }
+.cab2 .cab-join-body::-webkit-scrollbar { display: none; }
+.cab2 .cab-join .dns-product-footer > * { font-size: 12px; }
+@media (max-height: 780px) {
+  .cab2 .cab-join-body { gap: 6px; padding-top: 12px; padding-bottom: 8px; }
+  .cab2 .cab-join .cab-join-main { gap: 9px; padding-top: 20px; padding-bottom: 16px; }
+  .cab2 .cab-join .cab-join-main .cab-stack { gap: 10px; }
+  .cab2 .cab-join .cab-join-main .cab-field, .cab2 .cab-join .cab-join-main .cab-btn.cab-primary { height: 46px; }
+  .cab2 .cab-join .cab-join-main .cab-sg button { height: 36px; }
+  .cab2 .cab-join .dns-product-footer { padding-top: 4px; padding-bottom: 4px; }
+  .cab2 .cab-welcome .cab-join-main { padding-top: 26px; }
+  .cab2 .cab-welcome .dns-product-footer { padding: 0; }
 }
 
 /* ── Порталы: подсказка и окно ── */
