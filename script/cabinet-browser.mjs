@@ -151,6 +151,18 @@ async function contrast(page, probe, locator) {
   }, { data: png.toString("base64"), color });
 }
 
+/** Экран входа участника: текст владельца, подпись кода и одна ширина у кода и ряда с почтой. */
+async function assertWelcome(page, where) {
+  assert.equal(await page.locator(".cab-join-main h1").innerText(), "Рабочая Симуляция", `заголовок, ${where}`);
+  assert.equal(await page.locator(".cab-join-main > p").innerText(), "Ты в роли руководителя, тебя ждут интересные задачи и атмосфера рабочего пространства.", `пояснение, ${where}`);
+  assert.equal(await page.getByLabel("Код от оценщика").getAttribute("data-testid"), "student-live-access-code", `подпись кода, ${where}`);
+  const box = (selector) => page.locator(selector).boundingBox();
+  const [title, code, row, field, button] = await Promise.all([".cab-join-main h1", ".cab-code", ".cab-join-main form .cab-row", ".cab-join-main .cab-field", ".cab-join-main .cab-primary"].map(box));
+  assert.ok(title.height < 80, `заголовок не в одну строку, ${where}`);
+  assert.ok(Math.abs(code.x - row.x) < 1 && Math.abs(code.x + code.width - button.x - button.width) < 1, `код и ряд с почтой разной ширины, ${where}`);
+  assert.equal(field.height, button.height, `высота почты и кнопки, ${where}`);
+}
+
 /** Строки под карточкой входа лежат прямо на фоне — каждая не ниже 4,5:1; фон доходит до краёв. */
 async function assertReadable(page, browser, where) {
   const probe = await browser.newPage();
@@ -180,7 +192,10 @@ async function joinScreens(browser, base, scene) {
       assert.equal(await page.getByTestId("cab2").count(), scene === "on" ? 1 : 0, `вид главной при STORE_SCENE=${scene}`);
       await assertNoSideScroll(page, `главная ${tag}`);
       await shot(page, `home-${tag}`);
-      if (scene === "on") await assertReadable(page, browser, `главная ${tag}`);
+      if (scene === "on") {
+        await assertWelcome(page, `главная ${tag}`);
+        await assertReadable(page, browser, `главная ${tag}`);
+      }
       if (scene === "off") await page.getByTestId("role-participant").click();
       expected.push(["/api/zrd/match/join", 404], ["/api/live-sessions/join", 404]);
       await page.getByTestId("student-live-access-code").fill("zzzzzz");
